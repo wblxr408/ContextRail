@@ -90,7 +90,8 @@ class OpenAICompatibleModel:
     """Configurable standard-library client for `/chat/completions` endpoints."""
 
     def __init__(self, *, base_url: str, api_key: str, model: str, timeout_seconds: int = 120,
-                 model_revision: str | None = None, provider: str | None = None, stream: bool = False):
+                 model_revision: str | None = None, provider: str | None = None, stream: bool = False,
+                 thinking_mode: str | None = None):
         if not base_url.strip() or not api_key.strip() or not model.strip():
             raise ValueError("base_url, api_key and model are required for an API evaluation run.")
         self.base_url = base_url.rstrip("/")
@@ -100,6 +101,9 @@ class OpenAICompatibleModel:
         identifier(self.provider)
         self.stream = stream
         self.model_revision = model_revision.strip() if isinstance(model_revision, str) and model_revision.strip() else None
+        if thinking_mode not in (None, "enabled", "disabled"):
+            raise ValueError("thinking_mode must be enabled, disabled, or None")
+        self.thinking_mode = thinking_mode
         self.timeout_seconds = timeout_seconds
 
     @classmethod
@@ -111,7 +115,8 @@ class OpenAICompatibleModel:
         return cls(base_url=base_url, api_key=api_key, model=model,
                    model_revision=os.environ.get("CONTEXT_RAIL_EVAL_MODEL_REVISION"),
                    provider=os.environ.get("CONTEXT_RAIL_EVAL_PROVIDER"),
-                   stream=os.environ.get("CONTEXT_RAIL_EVAL_STREAM", "1") != "0")
+                   stream=os.environ.get("CONTEXT_RAIL_EVAL_STREAM", "1") != "0",
+                   thinking_mode=os.environ.get("CONTEXT_RAIL_EVAL_THINKING_MODE"))
 
     @property
     def endpoint(self) -> str:
@@ -124,6 +129,8 @@ class OpenAICompatibleModel:
         wire_tools, wire_to_dotted = self._wire_tools(tools)
         wire_messages = self._wire_messages(messages, wire_to_dotted)
         payload = {"model": self.model, "messages": wire_messages, "temperature": 0}
+        if self.thinking_mode is not None:
+            payload["thinking"] = {"type": self.thinking_mode}
         # A tool-free turn (e.g. the forced final answer) sends no tools; some
         # providers reject an empty ``tools`` array, so omit the key entirely.
         if wire_tools:
