@@ -275,7 +275,7 @@ class AdvancedContextTests(RailTest):
                                         after=lambda item: observed.append(("after", item.id)))
         prepared = lifecycle.begin(self.scope, self.lease, sid, reason="context window threshold")
         summary = lifecycle.complete(self.scope, self.lease, prepared.id, title="Version invariant",
-                                     text="Preserve revision and hash before a handoff.", spans=(source,))
+                                     text="Keep original constraints. Pass exact evidence checks. Preserve revision and hash before a handoff.", spans=(source,))
         self.assertEqual(observed, [("before", "prepared"), ("after", summary.id)])
         tools = ContextTools(self.store, self.scope, self.a.session)
         found = tools.call("context.summary_search", {"query": "revision"})

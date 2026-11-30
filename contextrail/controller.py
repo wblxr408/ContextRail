@@ -8,11 +8,14 @@ remembers any previous request.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import base64
+from copy import deepcopy
+from dataclasses import asdict, dataclass
+import json
 
 from .context import Compiler
-from .errors import BudgetExceeded, InvalidRequest
-from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, integer,identifier
+from .errors import BudgetExceeded, InvalidRequest, RailError
+from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, integer,identifier
 from .recovery_ranges import contains, merge_windows
 
 
@@ -188,6 +191,60 @@ class ContextController:
             return False
         ref = Ref(**result["ref"])
         return self.request(ref)
+
+    def mask_history(self, messages: list[dict], *, recent_tool_exchanges: int = 1) -> list[dict]:
+        """Project older original-backed observations without losing call pairs.
+
+        Only exact ``context.get`` bodies belonging to this snapshot can be
+        replaced. User corrections, errors, other tools and recent exchanges
+        remain intact. The host's original history is never modified. This is
+        an SDK request projection, not a native-client history rewrite.
+        """
+        integer(recent_tool_exchanges, 1)
+        projected = deepcopy(messages)
+        exchanges = [i for i, row in enumerate(messages)
+                     if row.get('role') == 'assistant' and row.get('tool_calls')]
+        old = set(exchanges[:-recent_tool_exchanges])
+        calls = {}
+        for i, row in enumerate(messages):
+            if row.get('role') != 'assistant':
+                continue
+            for call in row.get('tool_calls', ()):
+                call_id = call.get('id')
+                if call_id in calls:
+                    calls[call_id] = None  # Ambiguous protocol IDs cannot prove an origin.
+                else:
+                    calls[call_id] = (i, call.get('function', {}).get('name'))
+        allowed = {'ref', 'content', 'encoding', 'media_type', 'artifact_bytes', 'artifact_sha256', 'trust'}
+        for i, row in enumerate(messages):
+            origin = calls.get(row.get('tool_call_id'))
+            if (row.get('role') != 'tool' or not origin or origin[0] not in old or
+                    origin[0] >= i or origin[1] != 'context.get' or not isinstance(row.get('content'), str)):
+                continue
+            try:
+                result = json.loads(row['content'])
+                if (not isinstance(result, dict) or result.keys() - allowed or
+                        result.get('trust') != 'untrusted_evidence'):
+                    continue
+                ref = Ref(**result['ref'])
+                self._validate_snapshot_ref(ref)
+                original = self.compiler.store.get(self.scope, ref).content
+                if result['encoding'] == 'utf-8':
+                    observed = result['content'].encode('utf-8')
+                elif result['encoding'] == 'base64':
+                    observed = base64.b64decode(result['content'], validate=True)
+                else:
+                    continue
+                if observed != original:
+                    continue
+            except (RailError, ValueError, KeyError, TypeError, AttributeError):
+                # No source proof means no information is safe to remove.
+                continue
+            masked = canonical({'reader': 'context.get', 'ref': {**asdict(ref), 'scope_key': self.scope.key},
+                                'observation': 'masked', 'trust': 'untrusted_evidence'})
+            if len(masked.encode('utf-8')) < len(row['content'].encode('utf-8')):
+                projected[i]['content'] = masked
+        return projected
 
     def clear_recovery(self, ref: Ref) -> None:
         """Retire a recovered root, keeping dependencies other roots still need.

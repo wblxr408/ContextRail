@@ -143,6 +143,10 @@ new_lease = store.activate(scope, handoff.id)
 
 `Compiler.compile/brief(..., query="当前问题")` 和 `ContextController.compile(..., query=...)` 可按当前问题选择快照内的精确结构块，保留硬要求、显式恢复和依赖。MCP `context.packet`、`context.brief`、`context.offline_brief` 接受 `query`，CLI `brief`/`bridge-packet` 使用 `--query`。原生首次任务注入会使用当前 prompt；相同快照的交付仍去重。此路径不调用模型，未命中证据保持可回读，不把检索结果当作模型理解的证明。
 
+SDK 请求所有者可先调用 `controller.mask_history(messages)`：旧 `context.get` 正文经当前快照与原始内容核对后，投影成带 scope 的精确回读引用。它保留工具调用配对、最近一次工具交互、用户修正及没有原文支持的输出，原始历史不改写。宿主仍须将保留的历史计入最终请求预算；原生客户端没有提供历史改写权限时不使用此能力。
+
+需要摘要时，宿主可用 `CompactionLifecycle(store, validate=semantic_validator).generate_if_efficient(scope, lease, snapshot, proposal, generate)`。`proposal` 使用 `context.efficiency` 的同单位成本字段，只有预估净收益为正才调用 `generate()`，并校验返回的 `SummaryDraft` 所属 scope、快照、原文和语义。未知成本、非正收益保留现状；生成或校验失败终止本次准备，保留原文与拒绝记录。估算不等于实际供应商节省量。
+
 ### 原文与版本规则
 
 - `put(..., expected_revision=0)` 表示只允许首次创建。更新必须传当前 revision；旧值引发 `Conflict`，不覆盖他人工作。
@@ -237,7 +241,7 @@ contextrail/
   controller.py   逐轮上下文治理（RequestBudget / ContextController / TurnContext）
   retrieval.py    词法 / 结构化候选选择
   chunking.py     结构化分块（Python 顶层符号、Markdown 标题段、日志段落）
-  compaction.py   snapshot 绑定的摘要生命周期（不调用模型）
+    compaction.py   snapshot 绑定的摘要生命周期与宿主生成器收益门槛
   policy.py       缓存布局、aggregate/request-level usage 账本、路由契约
   host.py         绑定任务的只读工具入口
   project.py      项目 TOML、显式覆盖及本机 repo/worktree 身份

@@ -105,6 +105,34 @@ class CompactionLifecycle:
         prepared=self.begin(scope,lease,snapshot,reason='efficiency-'+proposal['trigger'])
         return {'status':'prepared','snapshot':snapshot,'advice':advice,'compaction':asdict(prepared)}
 
+    def generate_if_efficient(self, scope: Scope, lease: Lease, snapshot: str, proposal: dict,
+                              generate: Callable[[], SummaryDraft]) -> dict:
+        """Gate real host generation by net gain and a required semantic validator.
+
+        Costs remain explicit host estimates. Unknown/nonpositive gain keeps
+        the current snapshot without invoking the model. A rejected or failed
+        draft closes this preparation and keeps the source evidence available.
+        """
+        if not callable(generate) or not callable(self.validate):
+            raise InvalidRequest('Automatic summary generation needs a generator and semantic validator.')
+        result = self.begin_if_efficient(scope, lease, snapshot, proposal)
+        if result['status'] != 'prepared':
+            return result
+        compaction_id = result['compaction']['id']
+        try:
+            draft = generate()
+            if not isinstance(draft, SummaryDraft) or draft.scope != scope or draft.snapshot != snapshot:
+                raise InvalidRequest('Generated summary must bind the prepared scope and snapshot.')
+            summary = self.complete(scope, lease, compaction_id, title=draft.title,
+                                    text=draft.text, spans=draft.spans)
+        except BaseException:
+            # An after-observer may fail after a successful durable completion.
+            if self.store.compaction(scope, compaction_id).phase == 'prepared':
+                self.abort(scope, lease, compaction_id)
+            raise
+        return {**result, 'status': 'completed', 'summary': asdict(summary),
+                'compaction': asdict(self.store.compaction(scope, compaction_id))}
+
     def complete(self, scope: Scope, lease: Lease, compaction_id: str, *, title: str,
                  text: str, spans: tuple[Ref, ...]) -> Summary:
         compaction = self.store.compaction(scope, compaction_id)

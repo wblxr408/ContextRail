@@ -174,16 +174,16 @@ class MinimalApiAgent:
                 tool_calls = 0
                 answer = ""
                 context_tools = ContextTools(store, scope, target.session)
-                last_transaction: list[dict] = []
+                history: list[dict] = []
                 for turn in range(self.max_turns):
                     if strategy == "C":
                         # Recompile the actual context slot before every
-                        # request.  Only the immediately preceding, completed
-                        # tool transaction is retained for protocol continuity.
+                        # request. Keep call pairs and recoverable references;
+                        # only old, source-backed observations may be masked.
                         packet = controller.compile("modify").packet
                         messages = [messages[0], {"role": "user", "content": canonical({
                             "task_id": task_id, "strategy": strategy, "objective": objective,
-                            "context": packet.body})}, *last_transaction]
+                            "context": packet.body})}, *controller.mask_history(history)]
                     record, reply = self._request(store, scope, packet, messages, definitions,
                                                   run_id=run_id, task_id=task_id, attempt=1, strategy=strategy, phase="task",
                                                   previous_inputs=previous_inputs)
@@ -221,7 +221,7 @@ class MinimalApiAgent:
                         trace.append(self._event("tool.result", name=call.name, ok=ok))
                         transaction.append({"role": "tool", "tool_call_id": call.id, "content": canonical(result)})
                     if strategy == "C":
-                        last_transaction = transaction
+                        history.extend(transaction)
                     else:
                         messages.extend(transaction)
                 diff = workspace.call("workspace.run", {"command": "git diff --binary"})
@@ -310,7 +310,7 @@ class MinimalApiAgent:
                         trace.append(self._event("context.uncontainable", turn=turn, packet_sha256=packet.sha256))
                 messages = [system, {"role": "user", "content": canonical({
                     "task_id": task.id, "strategy": strategy, "objective": task.objective,
-                    "context": packet.body})}, *history]
+                    "context": packet.body})}, *(controller.mask_history(history) if controller else history)]
                 forced = turn == self.max_turns
                 if forced:
                     trace.append(self._event("agent.timeout", max_turns=self.max_turns))
@@ -356,7 +356,7 @@ class MinimalApiAgent:
                                 trace.append(self._event("context.recovery_declined", turn=turn, code=exc.code))
                     trace.append(self._event("tool.result", **details))
                     transaction.append({"role": "tool", "tool_call_id": call.id, "content": canonical(result)})
-                history = transaction if controller else [*history, *transaction]
+                history.extend(transaction)
 
             elapsed = round((time.perf_counter() - started) * 1000)
             facts_ok = facts_present(answer, oracle.required_facts)
