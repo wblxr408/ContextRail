@@ -55,7 +55,7 @@ class ContextTools:
         if name == "context.offline_brief":
             from .offline import offline_brief
             self._keys(arguments, required={"snapshot"}, optional={
-                "budget", "requested", "offset", "limit", "trace_offset", "trace_limit", "queue_offset", "queue_limit"})
+                "budget", "requested", "offset", "limit", "trace_offset", "trace_limit", "queue_offset", "queue_limit", "query"})
             options = dict(arguments)
             budget = options.pop("budget", min(16384, self.max_read_bytes))
             offset = options.pop("queue_offset", 0)
@@ -64,7 +64,7 @@ class ContextTools:
         if name in {'context.brief','context.explain'}:
             from .context import Compiler
             import json
-            self._keys(arguments,required={'snapshot'},optional={'budget','requested','offset','limit','trace_offset','trace_limit'})
+            self._keys(arguments,required={'snapshot'},optional={'budget','requested','offset','limit','trace_offset','trace_limit','query'})
             budget=arguments.get('budget',min(16384,self.max_read_bytes));integer(budget,1)
             if budget>self.max_read_bytes:raise InvalidRequest('Brief budget exceeds the bound reader limit')
             requested=arguments.get('requested',[])
@@ -239,6 +239,7 @@ class ContextTools:
             {"name": "context.offline_brief", "description": "Read the exact task brief and original pending learning jobs through local storage only.",
              "input_schema": {"type": "object", "properties": {
                  "snapshot": {"type": "string"}, "budget": {"type": "integer", "minimum": 1},
+                 "query": {"type": "string", "minLength": 1, "maxLength": 2048},
                  "requested": {"type": "array", "items": {"type": "object"}, "maxItems": 100},
                  "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100},
                  "trace_offset": {"type": "integer", "minimum": 0}, "trace_limit": {"type": "integer", "minimum": 1, "maximum": 20},
@@ -255,6 +256,7 @@ class ContextTools:
                 **{key:{'type':['integer','null'],'minimum':0} for key in ('before_input','after_input','future_turns','generation_cost','validation_cost','expected_recovery_cost','cache_loss_cost','cache_write_cost')}},'required':['action','trigger','unit'],'additionalProperties':False}},
             *[{'name':name,'description':'Generate an exact snapshot layered brief and explain this generated selection, source gaps, Bridge requirements, action states and timeline navigation. No model calls; previews are not full evidence or consumption proof.',
                'input_schema':{'type':'object','properties':{'snapshot':{'type':'string'},'budget':{'type':'integer','minimum':1,'maximum':65536},
+                   'query':{'type':'string','minLength':1,'maxLength':2048},
                    'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},
                    'trace_offset':{'type':'integer','minimum':0},'trace_limit':{'type':'integer','minimum':1,'maximum':20},
                    'requested':{'type':'array','maxItems':100,'items':{'type':'object','properties':{'name':{'type':'string'},'revision':{'type':'integer'},'start':{'type':'integer'},'end':{'type':['integer','null']}},'required':['name','revision'],'additionalProperties':False}}},

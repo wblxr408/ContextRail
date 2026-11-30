@@ -368,7 +368,10 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                         # compaction. Keep the original memory hook's result,
                         # rather than appending the same task again on submit.
                         return original
-            task = bridge.packet(sid, budget=binding["context_bytes"],intent_details=False)
+            from .retrieval import _terms
+            prompt = payload.get('prompt')
+            query = prompt[:2048] if isinstance(prompt, str) and _terms(prompt[:2048]) else None
+            task = bridge.packet(sid, budget=binding["context_bytes"],intent_details=False,query=query)
         specific = original.get("hookSpecificOutput", {})
         if not isinstance(specific, dict) or not isinstance(specific.get("additionalContext", ""), str):
             raise InvalidRequest("Existing memory hook context has an invalid shape.")
@@ -426,7 +429,7 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                 task_budget-=overflow
                 if task_budget<=0:break
                 with Store(binding['store']) as store:
-                    smaller=BridgeEvidence(store,scope,binding['session']).packet(sid,budget=task_budget,intent_details=False)
+                    smaller=BridgeEvidence(store,scope,binding['session']).packet(sid,budget=task_budget,intent_details=False,query=query)
                 task=smaller;context['task']=compact(smaller)
         if not fits(0):
             raise BudgetExceeded("Complete current task context does not fit the native hook byte/inline budget.")

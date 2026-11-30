@@ -25,16 +25,17 @@ class Compiler:
         return size
 
     def brief(self, scope: Scope, snapshot: str, session: str, *, budget: int,
-              requested: tuple[Ref, ...] = (), offset=0, limit=20, trace_offset=0, trace_limit=5) -> Packet:
+              requested: tuple[Ref, ...] = (), offset=0, limit=20, trace_offset=0, trace_limit=5,
+              query: str | None = None) -> Packet:
         from .layered import compile_brief
         with self.store.read_transaction():
             return compile_brief(self,scope,snapshot,session,budget=budget,requested=requested,
-                                 offset=offset,limit=limit,trace_offset=trace_offset,trace_limit=trace_limit)
+                                 offset=offset,limit=limit,trace_offset=trace_offset,trace_limit=trace_limit,query=query)
 
     def compile(self, scope: Scope, snapshot: str, session: str, *, budget: int,
                 requested: tuple[Ref, ...] = (), layout: CacheLayout | None = None,
                 index: IndexPolicy | None = None, prefer_frequent_reads: bool = False,
-                cold: tuple[Ref, ...] = ()) -> Packet:
+                cold: tuple[Ref, ...] = (), query: str | None = None) -> Packet:
         """Requested pages are mandatory for this view, without mutating the snapshot.
 
         The budget covers the entire rendered JSON body, including the cold index.
@@ -43,12 +44,12 @@ class Compiler:
         """
         with self.store.read_transaction():
             return self._compile(scope, snapshot, session, budget=budget, requested=requested,
-                                 layout=layout, index=index, prefer_frequent_reads=prefer_frequent_reads, cold=cold)
+                                 layout=layout, index=index, prefer_frequent_reads=prefer_frequent_reads, cold=cold,query=query)
 
     def _compile(self, scope: Scope, snapshot: str, session: str, *, budget: int,
                  requested: tuple[Ref, ...], layout: CacheLayout | None,
                  index: IndexPolicy | None, prefer_frequent_reads: bool = False,
-                 cold: tuple[Ref, ...] = ()) -> Packet:
+                 cold: tuple[Ref, ...] = (), query: str | None = None) -> Packet:
         integer(budget, 1)
         if layout is not None and not isinstance(layout, CacheLayout):
             raise InvalidRequest("Cache layout must be a CacheLayout value.")
@@ -71,6 +72,10 @@ class Compiler:
         entries = state.pop("evidence")
         groups = state.pop("selection_groups", None)
         entries, requested, suppressed = prepare_recovery(entries, groups or (), requested, cold)
+        from .query_selection import prepare_query
+        entries, groups, suppressed, selection = prepare_query(self.store, scope, entries, groups or (), requested, suppressed, query)
+        if selection is not None:
+            state['query_selection'] = selection
         # Stable evidence must be required (validated by Selection) and stays at
         # the beginning of the packet. Dynamic task data and cold navigation are
         # rendered afterwards, preserving a provider-cache-friendly prefix.
@@ -83,6 +88,8 @@ class Compiler:
         else:
             entries.sort(key=lambda e: (not e.get("cache_stable", False), not e["required"],
                                         -e["priority"], canonical(e["ref"])))
+        if query is not None:
+            entries.sort(key=lambda entry: Ref(**entry['ref']) in suppressed)
         if groups:
             return self._compile_grouped(scope, snapshot, target, state, entries, groups,
                                          requested=requested, budget=budget, context_budget=context_budget,

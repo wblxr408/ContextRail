@@ -141,6 +141,8 @@ new_lease = store.activate(scope, handoff.id)
 
 成功的 `context.get` 只恢复当前快照同版本授权范围内的字节窗口，重叠窗口合并，未读正文保持可回读。窗口继承父选择的依赖；硬约束和原子证据组仍完整装入，预算不足明确失败。默认连续两次成功编译后没有再次请求的恢复项转冷；再次 `request(ref)` 会续期。宿主可用 `recovery_idle_turns=None` 保持显式恢复直到 `clear_recovery`。`Compiler.compile(..., cold=(ref,))` 可抑制可选预取，但不能覆盖硬要求或本轮显式请求。
 
+`Compiler.compile/brief(..., query="当前问题")` 和 `ContextController.compile(..., query=...)` 可按当前问题选择快照内的精确结构块，保留硬要求、显式恢复和依赖。MCP `context.packet`、`context.brief`、`context.offline_brief` 接受 `query`，CLI `brief`/`bridge-packet` 使用 `--query`。原生首次任务注入会使用当前 prompt；相同快照的交付仍去重。此路径不调用模型，未命中证据保持可回读，不把检索结果当作模型理解的证明。
+
 ### 原文与版本规则
 
 - `put(..., expected_revision=0)` 表示只允许首次创建。更新必须传当前 revision；旧值引发 `Conflict`，不覆盖他人工作。

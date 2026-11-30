@@ -32,6 +32,7 @@ async def run_stdio(tools: ContextTools):
         definitions.append({"name": "context.packet", "description": "Read a source-checked Bridge task packet at an exact snapshot. No refresh or write access.",
             "input_schema": {"type": "object", "properties": {"snapshot": {"type": "string", "minLength": 1},
                 "budget": {"type": "integer", "minimum": 1, "maximum": tools.max_read_bytes},
+                "query": {"type": "string", "minLength": 1, "maxLength": 2048},
                 "prefer_frequent_reads": {"type": "boolean"}},
                 "required": ["snapshot"], "additionalProperties": False}})
         result=[]
@@ -55,12 +56,12 @@ async def run_stdio(tools: ContextTools):
                 if name=='context.packet':
                     from .bridge import BridgeEvidence
                     from .models import integer
-                    tools._keys(arguments,required={'snapshot'},optional={'budget','prefer_frequent_reads'})
+                    tools._keys(arguments,required={'snapshot'},optional={'budget','prefer_frequent_reads','query'})
                     budget=arguments.get('budget',default_packet_budget);integer(budget,1)
                     if budget>tools.max_read_bytes:raise InvalidRequest('Packet context budget exceeds the bound reader limit.')
                     packet = BridgeEvidence(tools.store,tools.scope,tools.session_id).packet(
                         arguments['snapshot'], budget=budget,
-                        prefer_frequent_reads=arguments.get('prefer_frequent_reads', False))
+                        prefer_frequent_reads=arguments.get('prefer_frequent_reads', False),query=arguments.get('query'))
                     if tools.query_binding is not None:
                         from .federation import bound_sources
                         from .profile_brief import attach_profile

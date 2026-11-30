@@ -269,6 +269,7 @@ def parser() -> argparse.ArgumentParser:
                 sub.add_argument("--snapshot", required=True, help="Exact Rail snapshot returned by bridge-import")
                 if command == "bridge-packet":
                     sub.add_argument("--budget", type=int)
+                    sub.add_argument("--query", help="Select relevant original spans inside this snapshot")
                     sub.add_argument("--prefer-frequent-reads", action="store_true")
                 else:
                     sub.add_argument("--receipt", type=Path, required=True)
@@ -324,6 +325,7 @@ def parser() -> argparse.ArgumentParser:
             if command == "continue":
                 sub.add_argument("--prefer-frequent-reads", action="store_true")
             if command in ('brief','explain'):
+                sub.add_argument('--query',help='Select relevant original spans inside this snapshot')
                 sub.add_argument('--offset',type=int,default=0)
                 sub.add_argument('--limit',type=int,default=20)
                 sub.add_argument('--trace-offset',type=int,default=0)
@@ -773,7 +775,7 @@ def project_command(args):
                 output = bridge.import_bundle(args.bundle, args.bridge_scope, Lease(args.session, args.epoch))
             elif args.command == "bridge-packet":
                 output = bridge.packet(args.snapshot, budget=packet_budget,
-                                       prefer_frequent_reads=args.prefer_frequent_reads)
+                                       prefer_frequent_reads=args.prefer_frequent_reads,query=args.query)
                 if query_binding is not None:
                     from .profile_brief import attach_profile
                     output=attach_profile(output,query_binding,output['context']['task'],packet_budget)
@@ -786,6 +788,7 @@ def project_command(args):
             tools = ContextTools(store, config.scope, args.session, max_read_bytes=config.read_bytes, query_binding=query_binding)
             options = {'snapshot':args.snapshot,'budget':packet_budget,'offset':args.offset,'limit':args.limit,
                        'trace_offset':args.trace_offset,'trace_limit':args.trace_limit,'requested':requested}
+            if args.query is not None:options['query']=args.query
             if getattr(args, 'offline', False):
                 options.update(queue_offset=args.queue_offset, queue_limit=args.queue_limit)
                 output = tools.call("context.offline_brief", options)

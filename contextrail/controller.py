@@ -101,7 +101,7 @@ class ContextController:
         # still-active root is retained without special-casing.
         self._recovery_roots: set[Ref] = set()
 
-    def compile(self, phase: str, *, prefer_frequent_reads: bool = False) -> TurnContext:
+    def compile(self, phase: str, *, prefer_frequent_reads: bool = False, query: str | None = None) -> TurnContext:
         if phase not in _PHASES:
             raise InvalidRequest("Unsupported task phase.")
         if self.recovery_idle_turns is not None:
@@ -119,7 +119,7 @@ class ContextController:
             packet = self.compiler.compile(self.scope, self.snapshot, self.session,
                                            budget=self.budget.compiler_budget, requested=requested,
                                            layout=layout, index=self.index,
-                                           prefer_frequent_reads=prefer_frequent_reads, cold=tuple(self._cold))
+                                           prefer_frequent_reads=prefer_frequent_reads, cold=tuple(self._cold),query=query)
         except BudgetExceeded as exc:
             raise BudgetExceeded("Required task state or recovered evidence cannot fit the final request budget.") from exc
         self._turn += 1

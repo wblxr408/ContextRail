@@ -44,7 +44,7 @@ def trace(store,scope,snapshot,offset,limit):
 
 
 def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0,limit=20,trace_offset=0,trace_limit=5,
-                  prefer_frequent_reads=False):
+                  prefer_frequent_reads=False,query=None):
     integer(budget,1);integer(offset);integer(limit,1);integer(trace_offset);integer(trace_limit,1)
     if limit>100 or trace_limit>20 or offset>1000000 or trace_offset>1000000:raise InvalidRequest('Brief page limits exceeded')
     if not isinstance(requested,(tuple,list)) or any(not isinstance(r,Ref) for r in requested) or len(set(requested))!=len(requested):raise InvalidRequest('Requested pages must be unique exact refs')
@@ -53,6 +53,9 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
     store=compiler.store;target=store.session(scope,session);state=store.load_snapshot(scope,snapshot)
     entries=state.pop('evidence');groups=state.pop('selection_groups',[])
     entries,requested,suppressed=prepare_recovery(entries,groups,requested)
+    from .query_selection import prepare_query
+    entries,groups,suppressed,selection=prepare_query(store,scope,entries,groups,requested,suppressed,query)
+    if selection is not None:state['query_selection']=selection
     if prefer_frequent_reads:
         from .read_heat import ReadHeat
         heat = ReadHeat(store, scope)
@@ -60,6 +63,7 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         entries.sort(key=lambda entry: heat.entry_key(entry, pinned))
     else:
         entries.sort(key=lambda e:(not e['required'],-e['priority'],canonical(e['ref'])))
+    if query is not None:entries.sort(key=lambda entry:Ref(**entry['ref']) in suppressed)
     refs=[Ref(**e['ref']) for e in entries];by_ref=dict(zip(refs,entries))
     if any(r not in by_ref for r in requested):raise AccessDenied('Requested evidence is outside this exact snapshot')
     # Union all overlapping groups before promotion; components own L2 atomicity.
@@ -88,7 +92,9 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         base={'ref':asdict(r),'tier':'directory','reason':'optional_budget','priority':by_ref[r]['priority'],
               'required':by_ref[r]['required'],'groups':group_ids[r],'trust':'untrusted_evidence','source_bytes':len(raw),'read_tool':'context.get'}
         variants[r]={'directory':base}
-        if r in suppressed:continue
+        if r in suppressed:
+            if query is not None:base['reason']='query_not_selected'
+            continue
         try:
             if len(raw)>MAX_EXPANSION:raise InvalidRequest('expansion_source_over_1mib')
             text=raw.decode('utf-8')
@@ -142,6 +148,7 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
                     'offset':offset,'shown':len([r for r in page if r in exposed]),
                     'next_offset':offset+len(page) if offset+len(page)<len(optional) else None,
                     'list_tool':'context.list','read_tool':'context.get','range_unit':'bytes'}
+        if query is not None:navigation['arguments']['query']=query
         losses={'task_evidence':report('task_evidence','refs',total=len(refs),selected=len(selected),
                     truncated=sum(tiers[r] in ('L0','L1') for r in exposed),unsupported=len(unsupported&exposed),unknown=len(refs)-len(exposed),
                     reasons={'not_in_directory_page':len(refs)-len(exposed),'body_not_loaded':len(refs)-len(selected)},scope='declared_snapshot',recover=navigation),
