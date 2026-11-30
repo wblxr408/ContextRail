@@ -97,6 +97,49 @@ class BridgeHookComposition(unittest.TestCase):
         self.assertIn('exactly one business effect', recovered.get('hookSpecificOutput', {}).get('additionalContext', ''))
         self.assertEqual(self.consume(), {})
 
+    def test_bound_task_truncation_and_original_compaction_control_memory_delivery(self):
+        from tests.test_native_client_context import NativeContextTests
+        from contextrail import Store
+        fixture = NativeContextTests()
+        fixture.setUp(); self.addCleanup(fixture.doCleanups)
+        fixture.prepare('--context-bytes', '6000')
+        registry = json.loads(fixture.registry_path.read_text(encoding='utf-8'))
+        registry['memory'] = json.loads(self.registry.read_text(encoding='utf-8'))['memory']
+        for binding in registry['bindings']:
+            binding['hook_bytes'] = 7500
+        self.registry = fixture.registry_path
+        self.registry.write_text(json.dumps(registry), encoding='utf-8')
+        self.payload.update(cwd=str(fixture.workspace), task_id='untrusted-payload-task')
+        path = self.vault / 'current.md'
+        body = 'ORBIT refund requires exactly one business effect. ' + '引用完整原文。' * 900
+        path.write_text(markdown({'title': 'current', 'scope': str(fixture.workspace), 'permalink': 'main/current'}, body), encoding='utf-8')
+        note = parse_note(path, self.vault)
+        review(self.memory.db, note, 'accepted', str(fixture.workspace), 'Reviewed moved project source',
+               {'current_spans': [note['content']], 'effective_metadata': {'status': 'verified', 'type': 'preference'}})
+        initial = self.consume()
+        self.assertIn('hookSpecificOutput', initial, initial)
+        truncated = json.loads(initial['hookSpecificOutput']['additionalContext'])
+        self.assertTrue(truncated['memory']['truncated'])
+        for binding in registry['bindings']:
+            binding['hook_bytes'] = 24576
+        self.registry.write_text(json.dumps(registry), encoding='utf-8')
+        complete = json.loads(self.consume()['hookSpecificOutput']['additionalContext'])
+        self.assertIn('exactly one business effect', complete['memory']['text'])
+        self.assertFalse(complete['memory']['truncated'])
+        repeated = json.loads(self.consume({**self.payload, 'task_id': 'another-untrusted-task'})['hookSpecificOutput']['additionalContext'])
+        self.assertEqual(repeated['memory']['text'], '')
+        for notification in range(2):
+            with Store(fixture.initial['store']) as store:
+                with store.transaction():
+                    store._event(fixture.scope, 'native_compact.pending', client='claude', native_session=self.payload['session_id'])
+                    store._event(fixture.scope, 'native_compact.returned', client='claude', native_session=self.payload['session_id'],
+                                 source_event='original-compact-1')
+            result = json.loads(self.consume()['hookSpecificOutput']['additionalContext'])
+            if notification == 0:
+                self.assertIn('exactly one business effect', result['memory']['text'])
+            else:
+                self.assertEqual(result['memory']['text'], '', 'A replay of one original compaction is still the same generation.')
+
 
 if __name__ == '__main__':
     unittest.main()

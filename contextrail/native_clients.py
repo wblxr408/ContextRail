@@ -402,11 +402,11 @@ def host_hook(path, client, payload, *, native_memory=False):
         # delivery generation even when the client reuses the native session.
         if Path(binding['store']).is_file():
             with Store(binding['store']) as store:
-                row = store.db.execute("SELECT MAX(sequence) FROM events WHERE scope=? AND kind='native_compact.pending' "
-                    "AND json_extract(metadata,'$.client')=? AND json_extract(metadata,'$.native_session')=?",
+                row = store.db.execute("SELECT json_extract(metadata,'$.source_event') FROM events WHERE scope=? AND kind='native_compact.returned' "
+                    "AND json_extract(metadata,'$.client')=? AND json_extract(metadata,'$.native_session')=? ORDER BY sequence DESC LIMIT 1",
                     (scope.key, client, payload['session_id'])).fetchone()
             memory_payload['task_id'] = scope.task
-            memory_payload['context_generation'] = [binding['base_snapshot'], binding['owner']['epoch'], row[0] or 0]
+            memory_payload['context_generation'] = [binding['base_snapshot'], binding['owner']['epoch'], row[0] if row else 0]
     original, memory_status = ({}, "provided_by_existing_native_hook_not_observed") if native_memory else _memory_hook(memory, memory_payload)
     if not matches or not matches[0]["enabled"] or original.get("decision") == "block" or original.get("continue") is False:
         return original
