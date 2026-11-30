@@ -250,8 +250,10 @@ class ContextTools:
             raise InvalidRequest("Missing or unsupported tool arguments.")
 
     @staticmethod
-    def definitions() -> list[dict]:
-        return [
+    def definitions(profile: str = "full") -> list[dict]:
+        if profile not in ("daily", "full"):
+            raise InvalidRequest("Unknown tool profile.")
+        definitions = [
             {"name": "context.offline_brief", "description": "Read the exact task brief and original pending learning jobs through local storage only.",
              "input_schema": {"type": "object", "properties": {
                  "snapshot": {"type": "string"}, "budget": {"type": "integer", "minimum": 1},
@@ -399,3 +401,8 @@ class ContextTools:
             {"name":"context.workscene","description":"Read source-linked workspace facts, task declarations and host jobs. Stored status is not current process liveness; no execution or cancellation.",
              "input_schema":{"type":"object","properties":{"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":1000},"budget":{"type":"integer","minimum":1},"query":{"type":"string","minLength":1,"maxLength":2048},"category":{"type":"string","minLength":1},"topic":{"type":"string","minLength":1}},"additionalProperties":False}},
         ]
+        if profile == "full":
+            return definitions
+        daily = {"context.query", "context.get", "context.list", "context.material_get",
+                 "context.native_history_get", "context.brief", "context.batch", "context.status"}
+        return [item for item in definitions if item["name"] in daily]

@@ -121,9 +121,12 @@ def read_registry(path):
 
 
 def prepare_clients(store, config, lease, base_snapshot, output, *, clients=CLIENTS, memory_command=None,
-                    context_bytes=None, hook_bytes=None, task_memory_command=None, native_memory_clients=(), query_binding=None, context_assistance=False):
+                    context_bytes=None, hook_bytes=None, task_memory_command=None, native_memory_clients=(), query_binding=None, context_assistance=False,
+                    tool_profile="daily"):
     from dataclasses import asdict
     settings = config.context_settings()
+    if tool_profile not in ("daily", "full"):
+        raise InvalidRequest("Unknown tool profile.")
     for key, override in (("context_bytes", context_bytes), ("hook_bytes", hook_bytes)):
         if override is not None:
             integer(override, 1)
@@ -180,7 +183,7 @@ def prepare_clients(store, config, lease, base_snapshot, output, *, clients=CLIE
         for client, reader in zip(clients, readers):
             args = ["-u", str(output / "entry.py"), "mcp", "--workspace", str(config.workspace), "--store", str(config.store),
                     "--project-id", config.scope.project, "--tenant", config.scope.tenant, "--task", config.scope.task,
-                    "--session", reader.session]
+                    "--session", reader.session, "--tool-profile", tool_profile]
             if config.config:
                 args += ["--config", str(config.config)]
             if config.defaults and config.defaults_explicit:

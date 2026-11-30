@@ -134,3 +134,7 @@ stdin 仍是原生 UserPromptSubmit JSON。默认 mode=hybrid；显式 text 使�
 当前行为用例：`python -m unittest tests.test_native_client_context`。真实客户端验收脚本为 examples/native_client_acceptance.py，沿用用户当前模型与登录，不带模型替换、权限/Hook 信任绕过或新 daemon 参数。它单独记录真实工具传输是否精确，以及模型最终回显是否精确，不能混为同一个结论。
 
 原生验收原文日志保存在本地忽略目录 `.artifact-work/native-client-acceptance-*/`，不作为分发包内容。实际结果与剩余激活工作见 openspec/changes/native-client-context/verification.md。
+
+## 日常工具集
+
+`client-prepare` 新生成的 Codex 和 Claude MCP 配置采用 `--tool-profile daily`。它向模型列出查询、原文回读、目录、简报、批读、状态及 MCP 本身的包和能力入口。专项审阅或历史诊断需要完整列表时，生成配置时传 `--tool-profile full`。现有配置和直接启动 `mcp` 时未指定配置项的调用继续使用完整列表。选项控制工具发现，不授予读写权限。CLI 可用 `contextrail tools --tool-profile daily` 查看宿主中立的 schema。

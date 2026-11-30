@@ -105,7 +105,8 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="ContextRail local evidence runtime")
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("demo", help="Run an isolated A -> B -> A local simulation")
-    commands.add_parser("tools", help="Print host-neutral read tool definitions")
+    tools = commands.add_parser("tools", help="Print host-neutral read tool definitions")
+    tools.add_argument("--tool-profile", choices=("daily", "full"), default="full")
     restore = commands.add_parser("backup-restore", help="Restore a local backup to a new review directory")
     restore.add_argument("--backup", type=Path, required=True)
     restore.add_argument("--output", type=Path, required=True)
@@ -122,6 +123,9 @@ def parser() -> argparse.ArgumentParser:
         sub.add_argument("--read-bytes", type=int)
         if command in ("project-info", "client-prepare", "mcp"):
             sub.add_argument("--context-bytes", type=int)
+        if command in ("client-prepare", "mcp"):
+            sub.add_argument("--tool-profile", choices=("daily", "full"),
+                             default="daily" if command == "client-prepare" else "full")
         if command in ("project-info", "client-prepare"):
             sub.add_argument("--hook-bytes", type=int)
         if command in {'mcp','query','status','brief','metrics','file-history','history-details','history-neighborhood','deliverables','deliverable','bridge-packet','continue'}:sub.add_argument('--query-binding',type=Path,help='Trusted task/workspace source selection; never supplied by model arguments')
@@ -779,7 +783,8 @@ def project_command(args):
             result = prepare_clients(store, config, Lease(args.session, args.epoch), args.snapshot, args.output,
                                       clients=args.client or ("codex", "claude"), memory_command=args.memory_command,
                                       task_memory_command=args.task_memory_command,
-                                      native_memory_clients=args.native_memory_client,query_binding=args.query_binding,context_assistance=args.context_assistance)
+                                      native_memory_clients=args.native_memory_client,query_binding=args.query_binding,context_assistance=args.context_assistance,
+                                      tool_profile=args.tool_profile)
             print(canonical(result))
         elif args.command.startswith("bridge-"):
             from .bridge import BridgeEvidence
@@ -898,7 +903,7 @@ def project_command(args):
             from .mcp_server import run_stdio
             mcp_tools = ContextTools(store, config.scope, args.session, max_read_bytes=config.read_bytes,query_binding=query_binding)
             mcp_tools.config_view = config.describe()
-            asyncio.run(run_stdio(mcp_tools))
+            asyncio.run(run_stdio(mcp_tools, tool_profile=args.tool_profile))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -948,7 +953,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "demo":
             print(canonical(demo()))
         elif args.command == "tools":
-            print(canonical(ContextTools.definitions()))
+            print(canonical(ContextTools.definitions(args.tool_profile)))
         elif args.command == "backup-restore":
             from .maintenance import restore_backup
             print(canonical(restore_backup(args.backup, args.output)))

@@ -1,12 +1,17 @@
 """Deterministic, recoverable context selection; no summary/model calls."""
 
 from dataclasses import asdict
+from itertools import islice
 from typing import Callable
 
 from .errors import BudgetExceeded, InvalidRequest
 from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, digest, identifier, integer
 from .store import Store
 from .recovery_ranges import prepare_recovery
+
+def _utf8_size(text):
+    return len(text.encode('utf-8'))
+
 
 # 确定的、可恢复的上下文选择；不进行摘要/模型调用。
 class Compiler:
@@ -16,7 +21,7 @@ class Compiler:
         if measure is None and unit != "utf8_bytes":
             raise InvalidRequest("A custom budget unit requires an explicit measurement function.")
         self.store = store
-        self.measure = measure if measure is not None else lambda value: len(value.encode("utf-8"))
+        self.measure = measure if measure is not None else _utf8_size
         self.unit = unit
 
     def _size(self, text: str) -> int:
@@ -117,29 +122,9 @@ class Compiler:
                     optional.append(entry)
                 omitted.append(entry)
 
-        def render() -> str:
-            return self._render(scope, snapshot, target, state, selected, omitted, layout, index)
-
-        body = render()
-        if self._size(body) > context_budget:
-            raise BudgetExceeded("Mandatory evidence and navigation exceed the context budget; nothing was silently dropped.")
-        for entry in optional:
-            try:
-                page = self._load(scope, entry)
-            except InvalidRequest:
-                # Binary/unaligned optional pages remain exactly recoverable through context.get.
-                continue
-            selected.append(page)
-            original_index = omitted.index(entry)
-            omitted.remove(entry)
-            candidate = render()
-            if self._size(candidate) <= context_budget:
-                body = candidate
-            else:
-                selected.pop()
-                omitted.insert(original_index, entry)
-        # Re-render after selection to ensure metadata ordering and accounting match exactly.
-        body = render()
+        candidates = ((Ref(**entry["ref"]),) for entry in optional)
+        body, omitted = self._pack_optional(scope, snapshot, target, state, selected, omitted,
+                                            candidates, layout, index, context_budget)
         stable_digest = None
         if layout is not None:
             stable_digest = digest(canonical({"scope": asdict(scope),
@@ -148,6 +133,65 @@ class Compiler:
         return Packet(snapshot, target, body, digest(body.encode("utf-8")), self._size(body), budget,
                       self.unit, tuple(Ref(**e["ref"]) for e in selected), tuple(Ref(**e["ref"]) for e in omitted),
                       reserve, layout.cache_key if layout else None, stable_digest)
+
+    def _pack_optional(self, scope, snapshot, target, state, selected, omitted, candidates,
+                       layout, index, budget):
+        """Price each complete promotion against the same packet the host will receive."""
+        cold = {Ref(**entry["ref"]): entry for entry in omitted}
+        def render(hot, remaining):
+            return self._render(scope, snapshot, target, state, hot, remaining, layout, index)
+
+        current = self._size(render(selected, omitted))
+        if current > budget:
+            raise BudgetExceeded("Mandatory evidence and navigation exceed the context budget; no group was split.")
+        version_two = layout is not None or index is not None
+        # Stable evidence is always required and already present. Only the dynamic
+        # array gains entries in v2. Model-specific counters may span JSON fields.
+        dynamic_count = sum(not v.get("cache_stable") for v in selected) if version_two else len(selected)
+        additive = self.measure is _utf8_size
+        cold_sizes = {ref: _utf8_size(canonical(entry)) for ref, entry in cold.items()} if additive else {}
+
+        def commas(n):
+            return max(0, n - 1)
+
+        def navigation_delta(promoted):
+            before = len(cold)
+            after = before - len(promoted)
+            if index is None:
+                delta = -sum(cold_sizes[ref] for ref in promoted) + commas(after) - commas(before)
+            else:
+                limit = index.max_entries
+                previous = islice(cold, limit)
+                following = islice((ref for ref in cold if ref not in promoted), limit)
+                delta = sum(cold_sizes[r] for r in following) - sum(cold_sizes[r] for r in previous)
+                delta += commas(min(after, limit)) - commas(min(before, limit))
+                # JSON false occupies one more byte than true.
+                delta += int(after <= limit) - int(before <= limit)
+            if version_two:
+                delta += len(str(after)) - len(str(before))
+            return delta
+
+        for members in candidates:
+            try:
+                pages = [self._load(scope, cold[ref]) for ref in members]
+            except InvalidRequest:
+                continue  # An undecodable optional member leaves its complete group cold.
+            promoted = set(members)
+            if additive:
+                added = sum(_utf8_size(canonical(page)) for page in pages)
+                added += commas(dynamic_count + len(pages)) - commas(dynamic_count)
+                candidate = current + added + navigation_delta(promoted)
+            else:
+                remaining = [entry for ref, entry in cold.items() if ref not in promoted]
+                candidate = self._size(render(selected + pages, remaining))
+            if candidate <= budget:
+                selected.extend(pages)
+                dynamic_count += len(pages)
+                current = candidate
+                for ref in members:
+                    del cold[ref]
+        omitted = list(cold.values())
+        return render(selected, omitted), omitted
 
     def _render(self, scope: Scope, snapshot: str, target, state: dict, selected: list[dict],
                 omitted: list[dict], layout: CacheLayout | None, index: IndexPolicy | None) -> str:
@@ -255,13 +299,6 @@ class Compiler:
         if heat is not None:
             omitted.sort(key=heat.entry_key)
 
-        def render() -> str:
-            return self._render(scope, snapshot, target, state, selected, omitted, layout, index)
-
-        body = render()
-        if self._size(body) > context_budget:
-            raise BudgetExceeded("Mandatory groups and navigation exceed the context budget; no group was split.")
-
         # 2. Optional groups, highest priority first, load whole or not at all.
         def group_key(item):
             group, members = item
@@ -275,31 +312,9 @@ class Compiler:
                 for entry in ungrouped if (ref := Ref(**entry["ref"])) not in loaded_refs and ref not in suppressed
             )
             optional_groups.sort(key=group_key)
-        for group, members in optional_groups:
-            if suppressed.intersection(members):
-                continue
-            new_members = [ref for ref in members if ref not in loaded_refs]
-            snapshot_selected = list(selected)
-            snapshot_omitted = list(omitted)
-            try:
-                pages = [load_member(ref) for ref in new_members]
-            except InvalidRequest:
-                # A non-injectable member keeps the whole optional group cold;
-                # its bytes stay exactly recoverable through context.get.
-                continue
-            for page in pages:
-                selected.append(page)
-            group_ref_set = set(members)
-            omitted[:] = [entry for entry in omitted if Ref(**entry["ref"]) not in group_ref_set]
-            candidate = render()
-            if self._size(candidate) <= context_budget:
-                body = candidate
-                loaded_refs.update(new_members)
-            else:
-                # Reject the whole group atomically; restore prior selection.
-                selected[:] = snapshot_selected
-                omitted[:] = snapshot_omitted
-        body = render()
+        candidates = (members for _, members in optional_groups if not suppressed.intersection(members))
+        body, omitted = self._pack_optional(scope, snapshot, target, state, selected, omitted,
+                                            candidates, layout, index, context_budget)
 
         # 3. Completeness gate: every included group must be whole.  A member
         # missing from the final included set is a compiler bug, never a

@@ -15,7 +15,7 @@ class QueryCancelled(RailError):
     code = "query_cancelled"
 
 
-async def run_stdio(tools: ContextTools):
+async def run_stdio(tools: ContextTools, *, tool_profile="full"):
     try:
         from mcp import types
         from mcp.server.lowlevel import NotificationOptions, Server
@@ -32,7 +32,7 @@ async def run_stdio(tools: ContextTools):
     default_packet_budget = min(project.get("context_bytes", CONTEXT_DEFAULTS["context_bytes"]), tools.max_read_bytes)
 
     async def list_tools():
-        definitions = ContextTools.definitions() + [{"name": "context.capabilities",
+        definitions = ContextTools.definitions(tool_profile) + [{"name": "context.capabilities",
             "description": "Report trusted adapter capabilities and explicit unknown host controls.",
             "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}}]
         definitions.append({"name": "context.packet", "description": "Read a source-checked Bridge task packet at an exact snapshot. No refresh or write access.",
