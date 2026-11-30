@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import subprocess
+import sqlite3
 import sys
 import tempfile
 import time
@@ -249,34 +250,83 @@ def remove_project_clients(workspace, *, clients=CLIENTS):
     return change_clients(workspace, clients)
 
 
-def existing_memory_hook(home, payload, *, mode="hybrid"):
+class MemoryHookResult(dict):
+    """Private transport receipt; ordinary JSON contains only native output."""
+    def __init__(self, output, home, receipt):
+        super().__init__(output)
+        self.memory_home = str(home)
+        self.memory_receipt = receipt
+        self.memory_text = output.get('hookSpecificOutput', {}).get('additionalContext', '')
+
+
+def memory_hook_transport(result):
+    nonce = os.environ.get('CONTEXTRAIL_MEMORY_DELIVERY')
+    if nonce and isinstance(result, MemoryHookResult):
+        return {'transport': 'contextrail.memory-prepared.v1', 'nonce': nonce,
+                'output': dict(result), 'home': result.memory_home, 'receipt': result.memory_receipt}
+    return result
+
+
+def acknowledge_memory_return(result):
+    """Only full optional evidence successfully flushed by its final owner counts."""
+    if not isinstance(result, MemoryHookResult) or not result.memory_receipt:
+        return
+    if result.get('decision') == 'block' or result.get('continue') is False:
+        return
+    text = result.get('hookSpecificOutput', {}).get('additionalContext', '')
+    if text != result.memory_text:
+        try:
+            context = json.loads(text)
+        except (ValueError, TypeError):
+            return
+        memory = context.get('memory', {}) if isinstance(context, dict) else {}
+        if not isinstance(context, dict) or context.get('schema') != 'contextrail.native-context/v1' or memory.get('truncated') or memory.get('text') != result.memory_text:
+            return
+    application = str(Path(result.memory_home) / 'app')
+    sys.path.insert(0, application)
+    try:
+        from memory_integration import acknowledge_hook
+        from resource_client import RemoteRuntime
+        runtime = RemoteRuntime(result.memory_home)
+        try:
+            acknowledge_hook(runtime, result.memory_receipt)
+        finally:
+            runtime.close()
+    except (OSError, RuntimeError, TimeoutError, sqlite3.Error):
+        # Prepared remains retryable if recording delivery itself fails.
+        pass
+    finally:
+        sys.path.pop(0)
+
+
+def existing_memory_hook(home, payload, *, mode="adaptive", deadline=None):
     """Reuse the installed Hook formatter and its existing shared main runtime.
 
-    Explicit text mode is useful for a native 30-second Hook deadline. It
-    does not change global retrieval defaults, spawn a private model service,
-    or claim semantic ranking when only keyword/graph retrieval was requested.
+    The installed Bridge owns scoped retrieval, optional deadlines and receipts.
+    Its caller acknowledges only after the final native stdout has flushed.
     """
-    if mode not in {"hybrid", "text"}:
-        raise InvalidRequest("Choose hybrid or explicit text retrieval.")
+    if mode not in {"adaptive", "hybrid", "text"}:
+        raise InvalidRequest("Choose adaptive, hybrid or explicit text retrieval.")
+    deadline = min(deadline, time.monotonic() + 2) if deadline is not None else time.monotonic() + 2
     home = Path(home).resolve()
     application = home / "app"
     if not (application / "memory_integration.py").is_file() or not (application / "resource_client.py").is_file():
         raise Unavailable("The existing main-memory Hook and shared runtime are required.")
     sys.path.insert(0, str(application))
     try:
-        from memory_integration import hook_context
+        from memory_integration import prepare_hook
         from resource_client import RemoteRuntime
         runtime = RemoteRuntime(home)
-        class HookView:
-            @property
-            def db(self):
-                return runtime.db
-
-            def recall(self, query, **options):
-                return runtime.recall(query, mode=mode, **options)
         try:
             try:
-                return hook_context(HookView(), payload)
+                # Older Bridge adapters cannot enforce the shared optional
+                # deadline. Preserve required Rail context and skip that work.
+                from inspect import signature
+                if 'deadline' not in signature(prepare_hook).parameters:
+                    return MemoryHookResult({}, home, None)
+                prepared = prepare_hook(runtime, payload, deadline=deadline,
+                                        mode='adaptive' if mode == 'hybrid' else mode)
+                return MemoryHookResult(prepared['output'], home, prepared['receipt'])
             except (RuntimeError, ConnectionError, TimeoutError) as exc:
                 raise Unavailable("The existing shared main-memory runtime could not complete this Hook.") from exc
         finally:
@@ -289,9 +339,12 @@ def _memory_hook(memory, payload):
     if memory is None:
         return {}, "not_configured"
     try:
-        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        nonce = uuid.uuid4().hex
+        deadline = time.monotonic() + min(2, memory.get('timeout_seconds', 18))
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", CONTEXTRAIL_MEMORY_DELIVERY=nonce,
+                   CONTEXTRAIL_OPTIONAL_DEADLINE=str(deadline))
         completed = run_local(memory["command"], input=canonical(payload).encode("utf-8"),
-                              env=env, timeout=memory.get("timeout_seconds", 18))
+                              env=env, timeout=max(.001, deadline-time.monotonic()))
         if completed.stderr:
             print(completed.stderr[:4096].decode("utf-8", errors="replace").rstrip(), file=sys.stderr)
         if completed.returncode:
@@ -301,6 +354,10 @@ def _memory_hook(memory, payload):
         result = json.loads(completed.stdout)
         if not isinstance(result, dict):
             raise ValueError()
+        if result.get('transport') == 'contextrail.memory-prepared.v1':
+            if result.get('nonce') != nonce or not isinstance(result.get('output'), dict) or not isinstance(result.get('home'), str):
+                raise ValueError()
+            result = MemoryHookResult(result['output'], result['home'], result.get('receipt'))
         return result, "returned"
     except subprocess.TimeoutExpired:
         return {"systemMessage": "The existing memory hook timed out."}, "timed_out"
@@ -337,7 +394,20 @@ def host_hook(path, client, payload, *, native_memory=False):
     memory = registry.get("memory")
     if matches and matches[0]["enabled"] and matches[0].get("memory"):
         memory = matches[0]["memory"]
-    original, memory_status = ({}, "provided_by_existing_native_hook_not_observed") if native_memory else _memory_hook(memory, payload)
+    memory_payload = dict(payload)
+    if matches and matches[0]['enabled']:
+        binding = matches[0]
+        scope = Scope(**binding['scope'])
+        # The trusted binding owns task identity. A compact event starts a new
+        # delivery generation even when the client reuses the native session.
+        if Path(binding['store']).is_file():
+            with Store(binding['store']) as store:
+                row = store.db.execute("SELECT MAX(sequence) FROM events WHERE scope=? AND kind='native_compact.pending' "
+                    "AND json_extract(metadata,'$.client')=? AND json_extract(metadata,'$.native_session')=?",
+                    (scope.key, client, payload['session_id'])).fetchone()
+            memory_payload['task_id'] = scope.task
+            memory_payload['context_generation'] = [binding['base_snapshot'], binding['owner']['epoch'], row[0] or 0]
+    original, memory_status = ({}, "provided_by_existing_native_hook_not_observed") if native_memory else _memory_hook(memory, memory_payload)
     if not matches or not matches[0]["enabled"] or original.get("decision") == "block" or original.get("continue") is False:
         return original
     return _task_context(matches[0], payload, client, original, memory_status)

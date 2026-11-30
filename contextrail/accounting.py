@@ -118,12 +118,12 @@ class HostAccounting:
             raise
         return _request_row(self.store.db.execute('SELECT * FROM request_usage WHERE scope=? AND id=?',(self.scope.key,record.id)).fetchone())
 
-    def call_tool(self,tools,name,arguments,*,observation_id=None,request_observation_id=None,invoke=None):
+    def call_tool(self,tools,name,arguments,*,observation_id=None,request_observation_id=None,invoke=None,started_at=None):
         if tools.scope!=self.scope or tools.session_id!=self.session:raise InvalidRequest('Tool meter scope/session differs')
         observation_id=observation_id or 'tool-'+uuid4().hex;identifier(observation_id)
         if request_observation_id is not None:identifier(request_observation_id)
         existing=self.store.db.execute("SELECT metadata FROM events WHERE scope=? AND kind='telemetry.tool' AND json_extract(metadata,'$.measurement_id')=?",(self.scope.key,self.session+':'+observation_id)).fetchone()
-        started=time.perf_counter();status='succeeded';result=None;code=None
+        started=time.perf_counter() if started_at is None else started_at;status='succeeded';result=None;code=None
         try:
             result=invoke() if invoke is not None else tools.call(name,arguments)
             return result

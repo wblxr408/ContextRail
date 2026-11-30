@@ -3,6 +3,7 @@
 import argparse
 from dataclasses import asdict
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -389,7 +390,7 @@ def parser() -> argparse.ArgumentParser:
             else: sub.add_argument("--input",type=Path,required=True)
         elif command == "existing-memory-hook":
             sub.add_argument("--home", type=Path, default=Path.home() / ".codex/services/engineering-memory")
-            sub.add_argument("--mode", choices=("hybrid", "text"), default="hybrid")
+            sub.add_argument("--mode", choices=("adaptive", "hybrid", "text"), default="adaptive")
         elif command == "memory-save":
             sub.add_argument("--home", type=Path, default=Path.home() / ".codex/services/engineering-memory")
             sub.add_argument("--input", required=True, help="Explicit user record JSON file, or - for stdin")
@@ -895,7 +896,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         if args.command in ("host-hook", "existing-memory-hook"):
-            from .native_clients import host_hook, existing_memory_hook
+            from .native_clients import host_hook, existing_memory_hook, memory_hook_transport, acknowledge_memory_return
             try:
                 raw = sys.stdin.buffer.read(1048577)
                 if len(raw) > 1048576:
@@ -906,8 +907,17 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "host-hook":
                 result = host_hook(args.registry, args.client, payload, native_memory=args.native_memory)
             else:
-                result = existing_memory_hook(args.home, payload, mode=args.mode)
-            print(canonical(result), flush=True)
+                optional_deadline = None
+                if os.environ.get('CONTEXTRAIL_MEMORY_DELIVERY'):
+                    try:
+                        optional_deadline = float(os.environ['CONTEXTRAIL_OPTIONAL_DEADLINE'])
+                    except (KeyError, ValueError):
+                        raise InvalidRequest('Composed memory Hook requires its owner deadline.')
+                result = existing_memory_hook(args.home, payload, mode=args.mode, deadline=optional_deadline)
+            deferred = args.command == 'existing-memory-hook' and bool(os.environ.get('CONTEXTRAIL_MEMORY_DELIVERY'))
+            print(canonical(memory_hook_transport(result) if deferred else result), flush=True)
+            if not deferred:
+                acknowledge_memory_return(result)
             if args.command == "host-hook":
                 from .native_assistance import acknowledge_return
                 acknowledge_return(args.registry, args.client, payload, result)

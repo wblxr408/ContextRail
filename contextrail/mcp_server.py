@@ -1,12 +1,18 @@
 """Optional official MCP SDK adapter. Importing core never requires the SDK."""
 
+import asyncio
 import sqlite3
+import time
 
 from .capabilities import HostCapabilities
 from .errors import InvalidRequest, RailError
 from .host import ContextTools
 from .models import canonical
 from .project import CONTEXT_DEFAULTS
+
+
+class QueryCancelled(RailError):
+    code = "query_cancelled"
 
 
 async def run_stdio(tools: ContextTools):
@@ -47,8 +53,26 @@ async def run_stdio(tools: ContextTools):
     # ContextTools validates every field and produces our stable error envelope;
     # the SDK's default validator returns free-form, non-JSON errors instead.
     async def call_tool(name, arguments, request_id):
+        cancellation = None
         try:
+            accounting_options = {}
+            query_result = None
+            query_error = None
+            if name == 'context.query':
+                from .federation import run_query_async
+                accounting_options['started_at'] = time.perf_counter()
+                try:
+                    query_result = await run_query_async(tools.query_steps(arguments))
+                except asyncio.CancelledError as exc:
+                    cancellation = exc
+                    query_error = QueryCancelled('The caller cancelled this query.')
+                except (RailError, sqlite3.Error) as exc:
+                    query_error = exc
             def invoke():
+                if name == 'context.query':
+                    if query_error is not None:
+                        raise query_error
+                    return query_result
                 if name=='context.capabilities':
                     tools.store.session(tools.scope,tools.session_id)
                     if arguments!={}:raise InvalidRequest('Capability reporting accepts no arguments.')
@@ -71,10 +95,12 @@ async def run_stdio(tools: ContextTools):
             from .accounting import HostAccounting
             if name not in {'context.metrics','context.efficiency','context.read_heat'}:
                 result=HostAccounting(tools.store,tools.scope,tools.session_id).call_tool(tools,name,arguments,
-                    observation_id='mcp-'+generation+'-'+str(request_id),invoke=invoke)
+                    observation_id='mcp-'+generation+'-'+str(request_id),invoke=invoke,**accounting_options)
             else:result=invoke()
             return types.CallToolResult(content=[types.TextContent(type='text',text=canonical(result))])
         except RailError as exc:
+            if cancellation is not None:
+                raise cancellation
             error = {"code": exc.code, "message": str(exc)}
         except sqlite3.Error:
             error = {"code": "storage_error", "message": "Local storage is unavailable."}

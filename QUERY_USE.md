@@ -39,7 +39,13 @@ CLI把同一JSON写入文件：
 
 省略input则从stdin读取。JSON显式budget优先，省略时CLI沿用项目response_bytes；服务器read_bytes仍是上界。
 
-一次1–8个查询，两种视图都查询三源。task沿用FTS5/BM25；events在精确来源范围内匹配处理后原文词项；memory沿用原recall。relevance按来源内排名合并，不比较不同引擎的原分数。timeline仅将匹配候选按已知来源时间排序，未知时间置后；不是整个历史的无遗漏时间线。
+一次可提交 1–8 个查询。默认查询 task、events 和 memory，也包含宿主已配置的 documents 和 native_memory。用 `"sources":["task"]` 只查当前任务；limits 和 offsets 只接受已选来源。task 沿用 FTS5/BM25，events 在绑定会话内匹配处理后的原文，memory 沿用原 recall。relevance 按各来源内排名合并；timeline 按匹配候选的已知发生时间排序，未知时间置后。
+
+默认返回紧凑视图。任务命中的 `preview` 标记为 `text_kind: "original_utf8"`，与其 `ref` 指定版本的 UTF-8 字节相同。将 ref 中除 reader 以外的字段原样传给 context.get 可回读同一范围；scope_key 校验租户、项目、分支和任务。返回前再次检查版本可读性。其他来源保留各自的预览语义。使用 `"explain":true` 获取排序、来源绑定以及完整导航。
+
+`text_bytes` 限制整批预览正文的 UTF-8 字节数（默认 4096，允许 0–16384），`budget` 单独限制完整 JSON。缩短任务原文时优先保留命中词，按 UTF-8 字符边界调整 ref。需要从同一结果重新取正文时可增大 text_bytes 或设置 refresh。查询共享一个 `deadline_ms`（默认 4000，允许 1–24000）；截止时保留各源已完成的查询项，在未完成项标明 deadline_exceeded。取消 MCP 请求会关闭本次查询的本地记忆连接。
+
+若宿主已知文件名，可在可信绑定 JSON 中添加 `"known_files":[{"id":"rules","path":"docs/rules.md"}]`。path 是工作区内的相对路径，模型只提交别名，例如 `{"queries":["超时"],"known_file":"rules","sources":["task"],"text_bytes":4096}`。完整 UTF-8 文件符合正文及总响应预算、且至多 8192 字节时，返回 `route: "direct_file"`、原文、版本和字节范围，跳过索引与外部召回。文件过大、非 UTF-8 或整份 JSON 超出预算时，按 queries 和 sources 查询，返回 `route: "federated"`。如指定 `file_revision`，只允许读取该精确版本。直接文件路由用于当前文件，拒绝历史时间过滤和分页。
 
 每项包含origin、task/source_session、version、time、ref和evidence_role。task只表示已归入当前任务的已保存revision，不能据此断言外部文件已同步；events和memory明确为历史，不提升成当前task事实。日期只有天、缺时区、标题推断日期都不当作精确发生时间；memory recall不提供精确历史revision时标unavailable，read_note读取其当前原件。
 

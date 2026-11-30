@@ -1,20 +1,114 @@
 """C06/C08 bounded source federation and per-reader revision-aware reuse."""
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, wait
 import copy
 import json
+from pathlib import Path
 import sqlite3
 import threading
 import time
+from types import SimpleNamespace
 from uuid import uuid4
 
-from .errors import BudgetExceeded,InvalidRequest,RailError
-from .models import Ref,canonical,unicode_text
-from .query_sources import QueryBinding,SourceFailure,ExistingMemory,connect_events,event_revision,events_search
+from .errors import AccessDenied,BudgetExceeded,InvalidRequest,RailError,StaleSnapshot,Unavailable
+from .models import canonical,digest,identifier,unicode_text
+from .query_sources import QueryBinding,QueryControl,SourceFailure,ExistingMemory,connect_events,event_revision,events_search
 from ._vendor.context_mode_unified import merge_sources
 
 BASE_SOURCES=('task','events','memory')
 SOURCES=(*BASE_SOURCES,'documents','native_memory')
+_SOURCE_SLOTS = {source: threading.BoundedSemaphore(4) for source in (*SOURCES, 'known_file')}
+
+
+def _start(source, operation):
+    # Never enqueue stale work. A stalled filesystem cannot accumulate threads
+    # or exhaust the slots reserved for a different source.
+    slot = _SOURCE_SLOTS[source]
+    future = Future()
+    if not slot.acquire(blocking=False):
+        future.set_exception(SourceFailure('source_busy'))
+        return future
+    def run():
+        try:
+            future.set_result(operation())
+        except BaseException as error:
+            future.set_exception(error)
+        finally:
+            slot.release()
+    try:
+        threading.Thread(target=run, daemon=True, name='rail-query-'+source).start()
+    except BaseException:
+        slot.release()
+        raise
+    return future
+
+
+def run_query(steps):
+    try:
+        while True:
+            futures, timeout = next(steps)
+            wait(futures, timeout=timeout)
+    except StopIteration as done:
+        return done.value
+    finally:
+        steps.close()
+
+
+async def run_query_async(steps):
+    import asyncio
+    try:
+        while True:
+            futures, timeout = next(steps)
+            # Keep third-party source futures owned by the read. Closing the
+            # generator cancels their actual I/O when the MCP call disconnects.
+            loop = asyncio.get_running_loop()
+            settled = asyncio.Event()
+            def notify(_future, loop=loop, settled=settled):
+                try:
+                    loop.call_soon_threadsafe(settled.set)
+                except RuntimeError:
+                    pass  # host already closed
+            for future in futures:
+                future.add_done_callback(notify)
+            try:
+                await asyncio.wait_for(settled.wait(), timeout)
+            except TimeoutError:
+                pass
+    except StopIteration as done:
+        return done.value
+    finally:
+        steps.close()
+
+
+def _known_file(tools, binding, alias, revision, maximum, budget):
+    from .directory_sync import _read_file
+    identifier(alias)
+    selected = dict(binding.known_files).get(alias) if binding else None
+    if selected is None:
+        raise AccessDenied('File is outside the exact host binding.')
+    workspace = Path(binding.workspace)
+    try:
+        raw, _ = _read_file(workspace / selected, workspace, min(maximum,8192))
+        content = raw.decode('utf-8')
+    except (InvalidRequest, UnicodeError, OSError) as exc:
+        if revision is not None:
+            raise StaleSnapshot('Requested file revision cannot be returned within this read.') from None
+        if isinstance(exc, UnicodeError) or isinstance(exc, InvalidRequest) and str(exc)=='max_file_bytes':
+            return None
+        if isinstance(exc, InvalidRequest):
+            raise
+        raise Unavailable('The bound workspace file is unavailable.') from None
+    version = digest(raw)
+    if revision is not None and revision != version:
+        raise StaleSnapshot('The bound file changed since the requested revision.')
+    value = {'schema':'contextrail.direct-file.v1','route':'direct_file','scope_key':tools.scope.key,
+             'direct_file':{'id':alias,'revision':version,'start':0,'end':len(raw),'content':content,
+                            'trust':'untrusted_evidence'}}
+    if len(canonical(value).encode()) <= budget:
+        return value
+    if revision is not None:
+        raise BudgetExceeded('Direct file exceeds the complete response budget.')
+    return None
 
 
 class QueryState:
@@ -118,64 +212,158 @@ def task_search(tools,query,limit,offset,source_bytes):
         manifest=name.rsplit('/',1)[0]+'/result' if name.startswith('tool-result/') and name.rsplit('/',1)[-1] in {'stdout','stderr'} else name
         event=tools.store.db.execute('SELECT entry FROM timeline_entries WHERE partition=? AND name=?',(tools.scope.key,manifest)).fetchone()
         provenance=json.loads(event[0]) if event else {}
+        anchor = next(iter(row.get('windows', [{}])[0].get('matches', [])), None)
         hits.append({'origin':'task','id':name+':'+str(ref['revision'])+':'+str(ref.get('start',0)),
-            'title':row.get('title',name),'preview':row.get('snippet','')[:520],'preview_truncated':len(row.get('snippet',''))>520,
+            'title':row.get('title',name),'preview':row['snippet'],'preview_truncated':row['snippet_truncated'],
+            'text_kind':'original_utf8','_anchor':anchor['ref'] if anchor else None,
             'task':tools.scope.task,'source_session':provenance.get('native_session'),
             'version':{'kind':'artifact_revision','value':ref['revision'],'state':'available'},
             'time':{'occurred_at':provenance.get('occurred_at'),'state':provenance.get('source_time_state','missing'),'basis':'captured_source' if provenance else 'artifact_has_no_occurrence'},
-            'ref':{'reader':'context.get',**ref},'current_task_membership':True,'evidence_role':'task_evidence','source_score':row.get('score')})
+            'ref':{'reader':'context.get','scope_key':tools.scope.key,**ref},'current_task_membership':True,'evidence_role':'task_evidence','source_score':row.get('score')})
     coverage = page['index']
     if page['suggestions']:
         coverage = {**coverage, 'suggestions': page['suggestions']}
     return hits,page['total'],coverage
 
 
-def query(tools,*,queries,view='relevance',limits=None,offsets=None,budget=16384,source_bytes=8192,refresh=False,since=None,until=None):
+def _fit_preview(hit, maximum):
+    """Retain a UTF-8 slice around the first indexed match, with absolute offsets."""
+    anchor = hit.pop('_anchor', None)
+    raw = hit['preview'].encode()
+    if len(raw) <= maximum:
+        return len(raw)
+    start = 0
+    if anchor:
+        match_start = anchor['start'] - hit['ref']['start']
+        match_width = anchor['end'] - anchor['start']
+        start = max(0, min(len(raw)-maximum, match_start - max(0,maximum-match_width)//2))
+    while start < len(raw) and raw[start] & 0xc0 == 0x80:
+        start += 1
+    text = raw[start:start+maximum].decode('utf-8',errors='ignore')
+    quoted = len(text.encode())
+    hit.update(preview=text, preview_truncated=True)
+    if quoted and hit['origin']=='task':
+        begin = hit['ref']['start']+start
+        hit['ref'] = {**hit['ref'], 'start':begin, 'end':begin+quoted}
+    return quoted
+
+
+def _live_task_hits(tools, pages):
+    # The other sources can finish well after the task snapshot. Validate the
+    # current readable revisions together just before returning any cached text.
+    wanted = {(h['ref']['name'], h['ref']['revision']) for p in pages.values() for h in p['hits']}
+    if not wanted:
+        return
+    placeholders = ','.join('(?,?)' for _ in wanted)
+    args = [v for pair in wanted for v in pair]
+    db = tools.store.db
+    busy_timeout = db.execute('PRAGMA busy_timeout').fetchone()[0]
+    try:
+        db.execute('PRAGMA busy_timeout=0')
+        live = {tuple(row) for row in db.execute(
+            f'WITH wanted(name,revision) AS (VALUES {placeholders}) '
+            'SELECT a.name,a.revision FROM wanted w JOIN artifacts a USING (name,revision) '
+            'JOIN heads h USING (scope,name,revision) WHERE a.scope=? AND a.invalidated=0 '
+            'AND (a.expires IS NULL OR a.expires>?)', (*args,tools.scope.key,tools.store.clock()))}
+    except sqlite3.Error:
+        live = set()
+    finally:
+        db.execute(f'PRAGMA busy_timeout={busy_timeout}')
+    for page in pages.values():
+        retained = [h for h in page['hits'] if (h['ref']['name'],h['ref']['revision']) in live]
+        if len(retained) != len(page['hits']):
+            page['hits'] = retained
+            page['fetched'] = len(retained)
+            page['coverage'] = {**page['coverage'],'complete':False,'revision_recheck':'refresh_required'}
+            page['revision'] = {**page['revision'],'confirmed':False}
+
+
+def query(tools, **options):
+    return run_query(query_steps(tools, **options))
+
+
+def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget=16384,source_bytes=8192,refresh=False,since=None,until=None,
+                sources=None,deadline_ms=4000,text_bytes=4096,explain=False,known_file=None,file_revision=None):
+    if type(deadline_ms) is not int or not 1 <= deadline_ms <= 24000:
+        raise InvalidRequest('Deadline must be 1-24000 milliseconds.')
+    deadline = time.monotonic() + deadline_ms / 1000
+    if type(text_bytes) is not int or not 0 <= text_bytes <= 16384 or type(explain) is not bool:
+        raise InvalidRequest('Invalid text byte limit or explain flag.')
+    if file_revision is not None:
+        identifier(file_revision)
+        if known_file is None:
+            raise InvalidRequest('A file revision needs a bound file ID.')
     requested_sources={source for options in (limits,offsets) if isinstance(options,dict) for source in options}
     queries,limits,offsets=validate(queries,view,limits,offsets,budget,source_bytes,refresh,since,until)
-    binding=bound_sources(tools);state=state_for(tools);deadline=time.monotonic()+24
+    binding=bound_sources(tools);state=state_for(tools)
     active=list(BASE_SOURCES)
     if 'documents' in requested_sources or (binding and binding.document_imports):
         active.append('documents')
     if 'native_memory' in requested_sources or (binding and binding.native_memory_files):
         active.append('native_memory')
+    if sources is not None:
+        if (not isinstance(sources,list) or not sources or any(type(s) is not str or s not in SOURCES for s in sources)
+                or len(set(sources)) != len(sources) or requested_sources-set(sources)):
+            raise InvalidRequest('Select unique available source names; limits and offsets must refer to selected sources.')
+        active = sources
+    if known_file is not None:
+        if view != 'relevance' or since is not None or until is not None or any(offsets.values()):
+            raise InvalidRequest('A current direct file cannot satisfy historical or paginated requests.')
+        direct = _start('known_file', lambda: _known_file(tools,binding,known_file,file_revision,text_bytes,budget))
+        if not direct.done():
+            yield [direct], max(0, deadline-time.monotonic())
+        if not direct.done():
+            raise Unavailable('Direct file read exceeded the request deadline.')
+        try:
+            value = direct.result()
+        except SourceFailure as exc:
+            raise Unavailable(exc.code) from None
+        if value is not None:
+            return value
     limits={source:limits[source] for source in active}
     offsets={source:offsets[source] for source in active}
     unique=list(dict.fromkeys(queries));request_id='query-'+uuid4().hex
-    config_key=repr(binding);options=(view,tuple(limits.items()),tuple(offsets.items()),source_bytes,since,until,config_key)
+    config_key=repr(binding);options=(view,tuple(limits.items()),tuple(offsets.items()),source_bytes,since,until,config_key,tools.scope.key)
     groups={source:{} for source in active}
+    control=QueryControl(deadline)
+    results_lock=threading.Lock()
 
-    def group(source):
+    def publish(source, text, value):
+        with results_lock:
+            if not control.expired():
+                groups[source].setdefault(text, value)
+
+    def group(source, task_tools=None):
         db=None;memory=None;revision=None;materials=None
         adaptive_left=2
         try:
+            if control.expired():
+                return
             if source=='events':
                 db=connect_events(binding,min(deadline,time.monotonic()+4));revision=event_revision(db,binding)
             elif source=='memory':
-                memory=ExistingMemory(binding);revision=memory.revision(deadline)
+                memory=ExistingMemory(binding,control);revision=memory.revision(deadline)
             elif source in {'documents','native_memory'}:
                 from .material_sources import DocumentsView, NativeMemoryView
                 reader=DocumentsView if source=='documents' else NativeMemoryView
                 materials=reader(binding,source_deadline)
                 revision=materials.revision
-            else:revision=task_revision(tools)
+            else:revision=task_revision(task_tools)
             for text in unique:
-                if time.monotonic()>deadline:
-                    groups[source][text]=_failure('deadline_exceeded');continue
+                if control.expired():
+                    break
                 adaptive_allowed=source!='memory' or adaptive_left>0
                 key=(source,revision,text,options,adaptive_allowed)
                 cached=None if refresh or (materials is not None and not materials.complete) else state.get(key)
                 if cached is not None:
-                    cached['revision_checked_at']=time.time();groups[source][text]=cached;continue
+                    cached['revision_checked_at']=time.time();publish(source,text,cached);continue
                 try:
                     response_revision=revision
                     if source=='task':
-                        tools.store.db.set_progress_handler(lambda:int(time.monotonic()>deadline),1000)
-                        try:hits,total,coverage=task_search(tools,text,limits[source],offsets[source],source_bytes)
-                        finally:tools.store.db.set_progress_handler(None,0)
-                        stable=task_revision(tools)==revision
+                        hits,total,coverage=task_search(task_tools,text,limits[source],offsets[source],source_bytes)
+                        stable=task_revision(task_tools)==revision
                     elif source=='events':
-                        db.set_progress_handler(lambda:int(time.monotonic()>min(deadline,source_deadline)),1000)
+                        db.set_progress_handler(lambda:int(control.expired() or time.monotonic()>source_deadline),1000)
                         hits,total,coverage=events_search(db,binding,text,limits[source],offsets[source],view,since,until)
                         stable=True
                     elif materials is not None:
@@ -205,24 +393,58 @@ def query(tools,*,queries,view='relevance',limits=None,offsets=None,budget=16384
                         'scope':{'task':tools.scope.task if source=='task' else None,'workspace':binding.workspace if binding else None},
                         'ranking':'source_rank_only_no_cross_source_score_comparison','scanned_candidates':consumed,
                         'revision_checked_at':time.time()},source_bytes,offsets[source])
-                    groups[source][text]=value
-                    if stable:state.put(key,value)
-                except SourceFailure as exc:groups[source][text]=_failure(exc.code)
-                except (sqlite3.Error,RailError,ValueError,TypeError,KeyError):groups[source][text]=_failure('source_query_failed_or_deadline')
+                    publish(source,text,value)
+                    if stable and not control.expired():state.put(key,value)
+                except SourceFailure as exc:publish(source,text,_failure(exc.code))
+                except (sqlite3.Error,RailError,ValueError,TypeError,KeyError):publish(source,text,_failure('source_query_failed_or_deadline'))
         except SourceFailure as exc:
-            for text in unique:groups[source][text]=_failure(exc.code)
+            for text in unique:publish(source,text,_failure(exc.code))
         except (sqlite3.Error,ValueError,TypeError,KeyError):
-            for text in unique:groups[source][text]=_failure('source_revision_unavailable')
+            for text in unique:publish(source,text,_failure('source_revision_unavailable'))
         finally:
             if db is not None:db.close()
 
-    # Main R connection stays on its owning thread; only external source groups
-    # use workers, with their own SQLite/RPC connections and a shared deadline.
     source_deadline=min(deadline,time.monotonic()+4)
-    with ThreadPoolExecutor(max_workers=len(active)-1) as pool:
-        workers=[pool.submit(group,source) for source in active if source!='task']
-        group('task')
-        for worker in workers:worker.result()
+    def read_task(reader):
+        reader.store.db.set_progress_handler(lambda:int(control.expired()), 1000)
+        try:
+            group('task',reader)
+        finally:
+            reader.store.db.set_progress_handler(None,0)
+
+    def task_worker(database):
+        from .store import Store
+        with Store.open_readonly(database, clock=tools.store.clock) as store:
+            store.session(tools.scope,tools.session_id)
+            read_task(SimpleNamespace(store=store,scope=tools.scope))
+
+    workers={}
+    try:
+        for source in active:
+            if source=='task':
+                database=next(row['file'] for row in tools.store.db.execute('PRAGMA database_list') if row['name']=='main')
+                if not database or tools.store.db.in_transaction:
+                    read_task(tools)
+                    continue
+                workers[source]=_start(source,lambda:task_worker(database))
+            else:
+                workers[source]=_start(source,lambda source=source:group(source))
+        while pending := [worker for worker in workers.values() if not worker.done()]:
+            remaining = deadline-time.monotonic()
+            if remaining <= 0:
+                break
+            yield pending, remaining
+    finally:
+        control.stop()
+    with results_lock:
+        for source in active:
+            worker=workers.get(source)
+            error=worker.exception() if worker and worker.done() else None
+            code=error.code if isinstance(error,SourceFailure) else 'source_query_failed' if error else 'deadline_exceeded'
+            for text in unique:
+                groups[source].setdefault(text,_failure(code))
+    if 'task' in groups:
+        _live_task_hits(tools,groups['task'])
     observed_errors=set()
     for source in active:
         for value in groups[source].values():
@@ -244,24 +466,41 @@ def query(tools,*,queries,view='relevance',limits=None,offsets=None,budget=16384
         'continuation':'change_query_or_source_offsets; refresh_or_exact_ref_remains_available'}
     first_positions={}
     hit_delivery_keys={}
+    if known_file is not None:
+        output['route']='federated'
+    if not explain:
+        for key in ('ranking','batch_advice','continuation','bound_sources'):
+            del output[key]
+    text_left = text_bytes
+    delivery_options = (options, text_bytes, explain)
     for position,text in enumerate(queries):
         sources={source:copy.deepcopy(groups[source][text]) for source in active}
-        fingerprint=(text,options,tuple((s,sources[s]['status'],repr(sources[s].get('revision'))) for s in active))
+        fingerprint=(text,delivery_options,tuple((s,sources[s]['status'],repr(sources[s].get('revision'))) for s in active))
         previous=state.history.get(fingerprint)
         duplicate=text in first_positions
         merged=merge_sources({s:sources[s]['hits'] for s in active},view)
         for hit in merged:
-            delivery=(text,options,hit['origin'],hit['id'],repr(sources[hit['origin']].get('revision')))
+            delivery=(text,delivery_options,hit['origin'],hit['id'],repr(sources[hit['origin']].get('revision')))
             hit_delivery_keys[id(hit)]=delivery
             shown=sources[hit['origin']].get('cache_hit',False) and delivery in state.delivered
             hit['already_shown']=shown
+            if shown or duplicate:hit.update(preview='',preview_truncated=True)
+            text_left -= _fit_preview(hit, text_left)
+            if not explain:
+                for key in ('source_score','source_rank','fusion_score'):
+                    hit.pop(key,None)
+                if hit['origin']=='task':
+                    hit['title']=hit['ref']['name']
             from .file_history import navigation
             if hit['origin'] in {'documents','native_memory'}:
                 hit['navigation']={'details':{'tool':'context.material_get','arguments':{'ref':hit['ref']}}}
-            else:
+            elif hit['origin']!='task' or explain:
                 hit['navigation']=navigation(hit['ref'])
-            if shown or duplicate:hit.update(preview='',preview_truncated=True)
         summaries={s:{k:v for k,v in sources[s].items() if k!='hits'} for s in active}
+        if not explain:
+            for summary in summaries.values():
+                for key in ('ranking','scope','revision_checked_at','scanned_candidates','retry_offset'):
+                    summary.pop(key,None)
         entry={'query':text,'hits':merged,'sources':summaries,'partial':any(s['status']!='ok' or s.get('coverage',{}).get('complete') is False for s in sources.values()),
             'repeat_of':previous if previous and not refresh else None,'omitted_by_response_budget':0}
         if duplicate:entry['coalesced_with']=first_positions[text];entry['repeat_of']=request_id
@@ -280,7 +519,7 @@ def query(tools,*,queries,view='relevance',limits=None,offsets=None,budget=16384
     metrics()
     while len(canonical(output).encode())>budget:
         with_preview=[h for result in output['queries'] for h in result['hits'] if h['preview']]
-        if with_preview:
+        if with_preview and sum(len(result['hits']) for result in output['queries']) <= 1:
             hit=max(with_preview,key=lambda h:len(h['preview']));hit.update(preview='',preview_truncated=True)
         else:
             target=max(output['queries'],key=lambda r:len(r['hits']))

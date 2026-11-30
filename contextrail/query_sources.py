@@ -4,7 +4,9 @@ import importlib.util
 import json
 import math
 from pathlib import Path
+import socket
 import sqlite3
+import threading
 import time
 
 from .errors import InvalidRequest
@@ -16,6 +18,54 @@ from .retrieval import _terms
 
 class SourceFailure(Exception):
     def __init__(self,code):self.code=code
+
+
+class QueryControl:
+    """Own in-flight local RPC sockets and stop dispatch at one absolute deadline."""
+    def __init__(self, deadline):
+        self.deadline = deadline
+        self.stopped = threading.Event()
+        self.lock = threading.Lock()
+        self.sockets = set()
+
+    def expired(self):
+        return self.stopped.is_set() or time.monotonic() >= self.deadline
+
+    def stop(self):
+        with self.lock:
+            self.stopped.set()
+            for connection in self.sockets:
+                try:
+                    connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+    def rpc(self, module, binding, message, timeout):
+        # The original broker owns authentication, framing and request execution.
+        # Own this read's socket so cancellation can interrupt a stalled receive.
+        end = min(self.deadline, time.monotonic() + timeout)
+        while True:
+            remaining = end - time.monotonic()
+            if self.expired() or remaining <= 0:
+                raise SourceFailure('deadline_exceeded')
+            try:
+                endpoint = json.loads((binding.memory_home / 'resource-endpoint.json').read_text(encoding='utf-8'))
+                connection = socket.create_connection(('127.0.0.1', endpoint['port']), timeout=min(remaining, 1))
+                break
+            except (ConnectionRefusedError, FileNotFoundError):
+                self.stopped.wait(min(.1, remaining))
+        with connection:
+            with self.lock:
+                if self.expired():
+                    raise SourceFailure('deadline_exceeded')
+                self.sockets.add(connection)
+            try:
+                connection.settimeout(max(.001, end - time.monotonic()))
+                module.send(connection, {'token':endpoint['token'], 'message':message}, module.MAX_REQUEST)
+                return module.receive(connection, module.MAX_RESPONSE)
+            finally:
+                with self.lock:
+                    self.sockets.discard(connection)
 
 
 @dataclass(frozen=True)
@@ -31,12 +81,13 @@ class QueryBinding:
     native_memory_files:tuple=()
     personal_profile:bool=False
     profile_exclude:tuple=()
+    known_files:tuple=()
 
     @classmethod
     def parse(cls,value,task,workspace=None):
         if value is None:return None
         allowed={'schema','workspace','task','memory_home','native_sessions','memory_mode','timeout_seconds','snapshot',
-                 'document_imports','native_memory_files','personal_profile','profile_exclude'}
+                 'document_imports','native_memory_files','personal_profile','profile_exclude','known_files'}
         if not isinstance(value,dict) or value.keys()-allowed or value.get('schema')!=1 or value.get('task')!=task:raise InvalidRequest('Query binding must name the exact task')
         root=value.get('workspace')
         if not isinstance(root,str) or not Path(root).is_absolute():raise InvalidRequest('Query workspace must be an absolute host binding')
@@ -83,8 +134,21 @@ class QueryBinding:
         if (not isinstance(blocked,list) or len(blocked)>32
                 or any(not isinstance(topic,str) or not topic.strip() or len(topic)>128 for topic in blocked)):
             raise InvalidRequest('Bind at most 32 exact project preference exclusions')
+        files = value.get('known_files', [])
+        if not isinstance(files, list) or len(files) > 32:
+            raise InvalidRequest('Bind at most 32 known workspace files.')
+        aliases = {}
+        for item in files:
+            if not isinstance(item, dict) or set(item) != {'id','path'} or not isinstance(item['path'], str):
+                raise InvalidRequest('A bound file needs an ID and relative workspace path.')
+            identifier(item['id'])
+            relative = Path(item['path'])
+            if (item['id'] in aliases or len(item['id']) > 128 or relative.anchor or '..' in relative.parts
+                    or not relative.parts or len(item['path']) > 4096 or ':' in item['path']):
+                raise InvalidRequest('Invalid bound workspace file.')
+            aliases[item['id']] = relative
         return cls(root,task,Path(home).resolve() if home else None,tuple(pairs),mode,timeout,snapshot,
-                   documents,tuple(selected_files),profile,tuple(blocked))
+                   documents,tuple(selected_files),profile,tuple(blocked),tuple(aliases.items()))
 
     @classmethod
     def load(cls,path,task,workspace):
@@ -99,7 +163,7 @@ def connect_events(binding,deadline):
     if binding is None or binding.memory_home is None or not binding.native_sessions:raise SourceFailure('not_configured')
     try:
         path=binding.memory_home/'state.sqlite'
-        db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=1)
+        db=sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=max(0,min(1,deadline-time.monotonic())))
         db.row_factory=sqlite3.Row
         db.set_progress_handler(lambda:int(time.monotonic()>deadline),1000)
         db.execute('BEGIN')
@@ -153,8 +217,8 @@ def events_search(db,binding,query,limit,offset,view,since=None,until=None):
 
 
 class ExistingMemory:
-    def __init__(self,binding):
-        self.binding=binding;self.module=None
+    def __init__(self,binding,control=None):
+        self.binding=binding;self.module=None;self.control=control
 
     def invoke(self,name,args,kwargs,deadline):
         if self.binding is None or self.binding.memory_home is None:raise SourceFailure('not_configured')
@@ -164,11 +228,14 @@ class ExistingMemory:
             if self.module is None:
                 spec=importlib.util.spec_from_file_location('rail_bound_memory_transport',self.binding.memory_home/'app/resource_client.py')
                 self.module=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.module)
-            response=self.module.rpc(self.binding.memory_home,{'jsonrpc':'2.0','id':1,'method':'engineering/runtime','params':{'name':name,'args':args,'kwargs':kwargs}},timeout=remaining)
+            message={'jsonrpc':'2.0','id':1,'method':'engineering/runtime','params':{'name':name,'args':args,'kwargs':kwargs}}
+            response=(self.control.rpc(self.module,self.binding,message,remaining) if self.control
+                      else self.module.rpc(self.binding.memory_home,message,timeout=remaining))
             if 'error' in response or response.get('result',{}).get('isError'):raise SourceFailure('existing_memory_unavailable')
             return response['result']['structuredContent']['result']
         except SourceFailure:raise
-        except (TimeoutError,ConnectionError):raise SourceFailure('memory_deadline_or_connection') from None
+        except (TimeoutError,ConnectionError):
+            raise SourceFailure('deadline_exceeded' if self.control and self.control.expired() else 'memory_deadline_or_connection') from None
         except (OSError,ValueError,KeyError,TypeError,RuntimeError):raise SourceFailure('existing_memory_unavailable') from None
 
     def revision(self,deadline):
@@ -186,7 +253,7 @@ class ExistingMemory:
         try:
             value=self.invoke('recall',[query],options,deadline)
         except SourceFailure:
-            if options['mode']!='adaptive':
+            if options['mode']!='adaptive' or (self.control and self.control.expired()) or time.monotonic() >= deadline:
                 raise
             options.pop('allow_semantic',None)
             value=self.invoke('recall',[query],{**options,'mode':'text'},deadline)
