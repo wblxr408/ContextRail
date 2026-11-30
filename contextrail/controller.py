@@ -214,19 +214,27 @@ class ContextController:
                 if call_id in calls:
                     calls[call_id] = None  # Ambiguous protocol IDs cannot prove an origin.
                 else:
-                    calls[call_id] = (i, call.get('function', {}).get('name'))
-        allowed = {'ref', 'content', 'encoding', 'media_type', 'artifact_bytes', 'artifact_sha256', 'trust'}
+                    calls[call_id] = (i, call.get('function', {}))
+        fields = {'ref', 'scope_key', 'content', 'encoding', 'media_type', 'artifact_bytes', 'artifact_sha256', 'trust'}
+        scope_key = self.scope.key
         for i, row in enumerate(messages):
             origin = calls.get(row.get('tool_call_id'))
             if (row.get('role') != 'tool' or not origin or origin[0] not in old or
-                    origin[0] >= i or origin[1] != 'context.get' or not isinstance(row.get('content'), str)):
+                    origin[0] >= i or origin[1].get('name') != 'context.get' or not isinstance(row.get('content'), str)):
                 continue
             try:
                 result = json.loads(row['content'])
-                if (not isinstance(result, dict) or result.keys() - allowed or
-                        result.get('trust') != 'untrusted_evidence'):
+                if (not isinstance(result, dict) or result.keys() != fields or
+                        result['scope_key'] != scope_key or result['trust'] != 'untrusted_evidence'):
                     continue
                 ref = Ref(**result['ref'])
+                if 'arguments' in origin[1]:
+                    args = origin[1]['arguments']
+                    args = json.loads(args) if isinstance(args, str) else args
+                    if not isinstance(args, dict) or args.get('scope_key', scope_key) != scope_key:
+                        continue
+                    if Ref(**{k: v for k, v in args.items() if k != 'scope_key'}) != ref:
+                        continue
                 self._validate_snapshot_ref(ref)
                 original = self.compiler.store.get(self.scope, ref).content
                 if result['encoding'] == 'utf-8':
@@ -240,8 +248,10 @@ class ContextController:
             except (RailError, ValueError, KeyError, TypeError, AttributeError):
                 # No source proof means no information is safe to remove.
                 continue
-            masked = canonical({'reader': 'context.get', 'ref': {**asdict(ref), 'scope_key': self.scope.key},
-                                'observation': 'masked', 'trust': 'untrusted_evidence'})
+            # Keep all observed metadata, including the whole artifact identity for a slice.
+            del result['content']
+            result['ref'] = {**asdict(ref), 'scope_key': result.pop('scope_key')}
+            masked = canonical({**result, 'reader': 'context.get', 'observation': 'masked'})
             if len(masked.encode('utf-8')) < len(row['content'].encode('utf-8')):
                 projected[i]['content'] = masked
         return projected

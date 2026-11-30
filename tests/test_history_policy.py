@@ -64,6 +64,44 @@ class HistoryPolicy(unittest.TestCase):
             messages[2]['content']=json.dumps(altered)
             self.assertEqual(controller.mask_history(messages)[2],messages[2])
 
+    def test_same_slice_from_another_task_or_an_unbound_reader_keeps_its_original(self):
+        with tempfile.TemporaryDirectory() as folder, Store(Path(folder)/'rail.sqlite') as store:
+            prefix = b'Shared excerpt ' * 120
+            current = Scope('t', 'p', 'b', 'current')
+            previous = Scope('t', 'p', 'b', 'previous')
+            results = {}
+            for scope in (current, previous):
+                lease = store.create_task(scope, Target('owner', 'local', 'fixture'),
+                                          'Read the source', allowed_providers=('local',))
+                ref = store.put(scope, lease, 'source', prefix + scope.task.encode(), expected_revision=0)
+                reader = ContextTools(store, scope, 'owner')
+                results[scope] = reader.call('context.get', {**asdict(ref), 'end': len(prefix)})
+                if scope == current:
+                    snap = store.snapshot(scope, lease, (Selection(ref),))
+            controller = ContextController(Compiler(store), current, snap, 'owner', budget=RequestBudget(20000))
+            current_result = results[current]
+            legacy = {k: v for k, v in current_result.items() if k != 'scope_key'}
+            cases = [('foreign result', results[previous], {}),
+                     ('unbound result', legacy, {}),
+                     ('foreign call', current_result, {'scope_key': previous.key})]
+            for label, result, extra in cases:
+                with self.subTest(label=label):
+                    arguments = json.dumps({**result['ref'], **extra})
+                    messages = [
+                        {'role':'assistant', 'tool_calls':[{'id':'old', 'function':{
+                            'name':'context.get', 'arguments':arguments}}]},
+                        {'role':'tool', 'tool_call_id':'old', 'content':json.dumps(result)},
+                        {'role':'assistant', 'tool_calls':[{'id':'latest', 'function':{'name':'workspace.run'}}]},
+                        {'role':'tool', 'tool_call_id':'latest', 'content':'Done'}]
+                    self.assertEqual(controller.mask_history(messages)[1]['content'], messages[1]['content'])
+            messages[0]['tool_calls'][0]['function']['arguments'] = json.dumps(current_result['ref'])
+            messages[1]['content'] = json.dumps(current_result)
+            masked = json.loads(controller.mask_history(messages)[1]['content'])
+            reader = ContextTools(store, current, 'owner')
+            self.assertEqual(reader.call(masked['reader'], masked['ref'])['content'], prefix.decode())
+            self.assertEqual(masked['artifact_bytes'], len(prefix) + len(current.task))
+            self.assertEqual(masked['media_type'], current_result['media_type'])
+
     def test_summary_generator_is_not_called_until_net_gain_and_semantic_gate(self):
         with tempfile.TemporaryDirectory() as folder, Store(Path(folder)/'rail.sqlite') as store:
             scope=Scope('t','p','b','task');lease=store.create_task(scope,Target('owner','local','fixture'),'Preserve the prohibition',allowed_providers=('local',))

@@ -174,7 +174,8 @@ class ContextTools:
             except UnicodeDecodeError:
                 content = base64.b64encode(artifact.content).decode("ascii")
                 encoding = "base64"
-            return {"ref": asdict(ref), "artifact_sha256": artifact.sha256, "artifact_bytes": artifact.size,
+            return {"ref": asdict(ref), "scope_key": self.scope.key,
+                    "artifact_sha256": artifact.sha256, "artifact_bytes": artifact.size,
                     "media_type": artifact.media_type, "encoding": encoding,
                     "content": content, "trust": "untrusted_evidence"}
         if name == "context.search":
