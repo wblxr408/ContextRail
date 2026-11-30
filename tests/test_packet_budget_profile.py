@@ -36,7 +36,8 @@ class PacketBudgetContract(unittest.TestCase):
         reference = Compiler(self.store, measure=lambda body:len(body.encode("utf-8")))
         optimized = Compiler(self.store)
         for sid in (self.grouped, self.ungrouped):
-            for options in ({}, {"index":IndexPolicy(10)}, {"layout":CacheLayout("prefix"),"index":IndexPolicy(1)}):
+            for options in ({}, {"index":IndexPolicy(10)}, {"layout":CacheLayout("prefix")},
+                            {"layout":CacheLayout("prefix"),"index":IndexPolicy(1)}):
                 reference_packet = self.compile(reference, sid, 50000, **options)
                 for budget in (reference_packet.units, reference_packet.units - 1):
                     expected = self.compile(reference, sid, budget, **options)

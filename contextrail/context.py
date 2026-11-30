@@ -191,7 +191,10 @@ class Compiler:
                 for ref in members:
                     del cold[ref]
         omitted = list(cold.values())
-        return render(selected, omitted), omitted
+        body = render(selected, omitted)
+        if self._size(body) > budget:
+            raise BudgetExceeded("Final packet exceeds its evidence and navigation budget.")
+        return body, omitted
 
     def _render(self, scope: Scope, snapshot: str, target, state: dict, selected: list[dict],
                 omitted: list[dict], layout: CacheLayout | None, index: IndexPolicy | None) -> str:
