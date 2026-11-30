@@ -7,6 +7,7 @@ from .errors import AccessDenied,BudgetExceeded,InvalidRequest,Unavailable
 from .models import Packet,Ref,canonical,digest,integer
 from .loss import report
 from ._vendor.ai_memory_brief import excerpt_from_page,assign_tiers
+from .recovery_ranges import prepare_recovery
 
 LEVEL={'directory':0,'L0':1,'L1':2,'L2':3}
 MAX_EXPANSION=1024*1024
@@ -51,6 +52,7 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         raise InvalidRequest("Read heat prefetch requires a boolean.")
     store=compiler.store;target=store.session(scope,session);state=store.load_snapshot(scope,snapshot)
     entries=state.pop('evidence');groups=state.pop('selection_groups',[])
+    entries,requested,suppressed=prepare_recovery(entries,groups,requested)
     if prefer_frequent_reads:
         from .read_heat import ReadHeat
         heat = ReadHeat(store, scope)
@@ -86,6 +88,7 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         base={'ref':asdict(r),'tier':'directory','reason':'optional_budget','priority':by_ref[r]['priority'],
               'required':by_ref[r]['required'],'groups':group_ids[r],'trust':'untrusted_evidence','source_bytes':len(raw),'read_tool':'context.get'}
         variants[r]={'directory':base}
+        if r in suppressed:continue
         try:
             if len(raw)>MAX_EXPANSION:raise InvalidRequest('expansion_source_over_1mib')
             text=raw.decode('utf-8')

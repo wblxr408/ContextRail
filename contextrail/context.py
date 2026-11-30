@@ -3,9 +3,10 @@
 from dataclasses import asdict
 from typing import Callable
 
-from .errors import AccessDenied, BudgetExceeded, InvalidRequest
+from .errors import BudgetExceeded, InvalidRequest
 from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, digest, identifier, integer
 from .store import Store
+from .recovery_ranges import prepare_recovery
 
 # 确定的、可恢复的上下文选择；不进行摘要/模型调用。
 class Compiler:
@@ -32,19 +33,22 @@ class Compiler:
 
     def compile(self, scope: Scope, snapshot: str, session: str, *, budget: int,
                 requested: tuple[Ref, ...] = (), layout: CacheLayout | None = None,
-                index: IndexPolicy | None = None, prefer_frequent_reads: bool = False) -> Packet:
+                index: IndexPolicy | None = None, prefer_frequent_reads: bool = False,
+                cold: tuple[Ref, ...] = ()) -> Packet:
         """Requested pages are mandatory for this view, without mutating the snapshot.
 
         The budget covers the entire rendered JSON body, including the cold index.
         It excludes host system prompts, other messages, tools and output reserve.
+        Cold windows suppress optional prefetch, never hard or requested evidence.
         """
         with self.store.read_transaction():
             return self._compile(scope, snapshot, session, budget=budget, requested=requested,
-                                 layout=layout, index=index, prefer_frequent_reads=prefer_frequent_reads)
+                                 layout=layout, index=index, prefer_frequent_reads=prefer_frequent_reads, cold=cold)
 
     def _compile(self, scope: Scope, snapshot: str, session: str, *, budget: int,
                  requested: tuple[Ref, ...], layout: CacheLayout | None,
-                 index: IndexPolicy | None, prefer_frequent_reads: bool = False) -> Packet:
+                 index: IndexPolicy | None, prefer_frequent_reads: bool = False,
+                 cold: tuple[Ref, ...] = ()) -> Packet:
         integer(budget, 1)
         if layout is not None and not isinstance(layout, CacheLayout):
             raise InvalidRequest("Cache layout must be a CacheLayout value.")
@@ -60,10 +64,13 @@ class Compiler:
             raise InvalidRequest("Requested pages must be evidence references.")
         if len(set(requested)) != len(requested):
             raise InvalidRequest("Duplicate requested pages.")
+        if not isinstance(cold, (tuple, list)) or any(not isinstance(ref, Ref) for ref in cold):
+            raise InvalidRequest("Cold windows must be evidence references.")
         target = self.store.session(scope, session)
         state = self.store.load_snapshot(scope, snapshot)
         entries = state.pop("evidence")
         groups = state.pop("selection_groups", None)
+        entries, requested, suppressed = prepare_recovery(entries, groups or (), requested, cold)
         # Stable evidence must be required (validated by Selection) and stays at
         # the beginning of the packet. Dynamic task data and cold navigation are
         # rendered afterwards, preserving a provider-cache-friendly prefix.
@@ -76,13 +83,11 @@ class Compiler:
         else:
             entries.sort(key=lambda e: (not e.get("cache_stable", False), not e["required"],
                                         -e["priority"], canonical(e["ref"])))
-        refs = {Ref(**e["ref"]) for e in entries}
-        if any(r not in refs for r in requested):
-            raise AccessDenied("Requested evidence is outside this snapshot.")
         if groups:
             return self._compile_grouped(scope, snapshot, target, state, entries, groups,
                                          requested=requested, budget=budget, context_budget=context_budget,
-                                         layout=layout, index=index, reserve=reserve, heat=heat)
+                                         layout=layout, index=index, reserve=reserve, heat=heat,
+                                         suppressed=suppressed)
         forced = set(requested)
         selected: list[dict] = []
         omitted: list[dict] = []
@@ -101,7 +106,8 @@ class Compiler:
                         "injected into the context packet; read it as a binary cold page via context.get "
                         "or mark the selection optional.") from None
             else:
-                optional.append(entry)
+                if Ref(**entry["ref"]) not in suppressed:
+                    optional.append(entry)
                 omitted.append(entry)
 
         def render() -> str:
@@ -174,7 +180,8 @@ class Compiler:
 
     def _compile_grouped(self, scope: Scope, snapshot: str, target, state: dict, entries: list[dict],
                          groups: list[dict], *, requested: tuple[Ref, ...], budget: int, context_budget: int,
-                         layout: CacheLayout | None, index: IndexPolicy | None, reserve: int, heat=None) -> Packet:
+                         layout: CacheLayout | None, index: IndexPolicy | None, reserve: int, heat=None,
+                         suppressed=frozenset()) -> Packet:
         """Compile a snapshot with atomic group semantics.
 
         A required group loads every member or fails (never partial); a
@@ -186,10 +193,9 @@ class Compiler:
         by_ref = {Ref(**entry["ref"]): entry for entry in entries}
         parsed = [(group, tuple(Ref(**ref) for ref in group["members"])) for group in groups]
         forced = set(requested)
-        if heat is not None:
-            from .read_heat import group_components
-            parsed = group_components(parsed)
-            forced.update(ref for ref, entry in by_ref.items() if entry["required"])
+        from .read_heat import group_components
+        parsed = group_components(parsed)
+        forced.update(ref for ref, entry in by_ref.items() if entry["required"])
         # A requested ref pins every group that contains it: recovering one
         # member must bring its whole dependency closure, not an isolated span.
         forced_group_ids = {group["id"] for group, members in parsed if forced & set(members)}
@@ -259,10 +265,12 @@ class Compiler:
         if heat is not None:
             optional_groups.extend(
                 ({"id": canonical(entry["ref"]), "priority": entry["priority"]}, (ref,))
-                for entry in ungrouped if (ref := Ref(**entry["ref"])) not in loaded_refs
+                for entry in ungrouped if (ref := Ref(**entry["ref"])) not in loaded_refs and ref not in suppressed
             )
             optional_groups.sort(key=group_key)
         for group, members in optional_groups:
+            if suppressed.intersection(members):
+                continue
             new_members = [ref for ref in members if ref not in loaded_refs]
             snapshot_selected = list(selected)
             snapshot_omitted = list(omitted)
