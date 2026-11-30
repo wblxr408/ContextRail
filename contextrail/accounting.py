@@ -1,5 +1,6 @@
 """Host-observed request accounting and durable read-side diagnostics."""
 import base64
+import asyncio
 from dataclasses import asdict
 import json
 import sqlite3
@@ -57,8 +58,12 @@ class HostAccounting:
                        usage=None,usage_format=None,token_counter=None,counter_id=None,
                        request_id=None,run_id=None,attempt=1,latency_ms=None,timestamp=None,price_version=None,
                        request_cost=None,ttft_ms=None,tool_calls=None,retries=None,error_code=None,strategy=None,
-                       model_revision=None):
+                       model_revision=None, operation_id=None, phase=None):
         identifier(observation_id)
+        if operation_id is not None:
+            identifier(operation_id)
+        if phase is not None and phase not in ('task','retrieval','recovery','summary'):
+            raise InvalidRequest('Unsupported request phase')
         if not isinstance(packet,Packet) or packet.target.session!=self.session:raise InvalidRequest('Packet must belong to the bound accounting session')
         if final_request is not None and (not isinstance(final_request,bytes) or len(final_request)>16*1024*1024):raise InvalidRequest('Final request must be at most 16 MiB serialized bytes')
         components={} if components is None else components
@@ -94,6 +99,10 @@ class HostAccounting:
             'usage_source':'openai_reported_usage' if usage is not None else 'trusted_counter' if counted is not None else 'not_observed',
             'payload_retention':'counts_only; equal_length_payload_content_is_not_verified'}
         unit='tokens' if usage is not None or counted is not None else 'unknown'
+        if operation_id is not None:
+            observation['operation_id'] = operation_id
+        if phase is not None:
+            observation['phase'] = phase
         metadata = dict(timestamp=timestamp, price_version=price_version, request_cost=request_cost,
                         ttft_ms=ttft_ms, tool_calls=tool_calls, retries=retries, error_code=error_code,
                         strategy=strategy, model_revision=model_revision)
@@ -118,15 +127,36 @@ class HostAccounting:
             raise
         return _request_row(self.store.db.execute('SELECT * FROM request_usage WHERE scope=? AND id=?',(self.scope.key,record.id)).fetchone())
 
+    def record_task_outcome(self, lease, status, *, request_attempts):
+        """Close accounting with the host's final outcome and independently observed send count."""
+        if status not in ('succeeded', 'failed', 'cancelled') or lease.session != self.session:
+            raise InvalidRequest('An owner lease and terminal task outcome are required')
+        if request_attempts is not None:
+            integer(request_attempts)
+        receipt = {'status': status, 'request_attempts': request_attempts}
+        with self.store.transaction():
+            self.store._lease(self.scope, lease)
+            row = self.store.db.execute(
+                "SELECT metadata FROM events WHERE scope=? AND kind='telemetry.task_outcome'",
+                (self.scope.key,),
+            ).fetchone()
+            if row is None:
+                self.store._event(self.scope, 'telemetry.task_outcome', **receipt)
+            elif json.loads(row[0]) != receipt:
+                raise Conflict('Task already has a different final accounting receipt')
+        return receipt
+
     def call_tool(self,tools,name,arguments,*,observation_id=None,request_observation_id=None,invoke=None,started_at=None):
         if tools.scope!=self.scope or tools.session_id!=self.session:raise InvalidRequest('Tool meter scope/session differs')
         observation_id=observation_id or 'tool-'+uuid4().hex;identifier(observation_id)
         if request_observation_id is not None:identifier(request_observation_id)
-        existing=self.store.db.execute("SELECT metadata FROM events WHERE scope=? AND kind='telemetry.tool' AND json_extract(metadata,'$.measurement_id')=?",(self.scope.key,self.session+':'+observation_id)).fetchone()
-        started=time.perf_counter() if started_at is None else started_at;status='succeeded';result=None;code=None
+        started=time.perf_counter() if started_at is None else started_at
+        status='succeeded';result=None;code=None
         try:
             result=invoke() if invoke is not None else tools.call(name,arguments)
             return result
+        except (asyncio.CancelledError, KeyboardInterrupt):
+            status='cancelled';code='cancelled';raise
         except Exception as exc:
             status='failed';code=exc.code if isinstance(exc,RailError) else 'tool_failed';raise
         finally:
@@ -147,10 +177,9 @@ class HostAccounting:
                         if size and isinstance(item.get('ref'), dict):
                             delivered.append({'ref': item['ref'], 'readback_bytes': size})
                 value['delivered_reads'] = delivered
-            if existing is None:
-                try:save_tool(self.store,self.scope,value)
-                except (sqlite3.Error,RailError,OSError):
-                    tools._accounting_errors=(getattr(tools,'_accounting_errors',[])+[{'tool':name,'reason':'measurement_not_persisted'}])[-10:]
+            try:save_tool(self.store,self.scope,value,record_repeat=True)
+            except (sqlite3.Error,RailError,OSError):
+                tools._accounting_errors=(getattr(tools,'_accounting_errors',[])+[{'tool':name,'reason':'measurement_not_persisted'}])[-10:]
 
 
 def readback_bytes(result):
@@ -167,11 +196,12 @@ def readback_bytes(result):
     return None
 
 
-def save_tool(store,scope,value):
+def save_tool(store,scope,value,*,record_repeat=False):
     # Original Store's write boundary serializes competing process receipts.
     with store.transaction():
         row=store.db.execute("SELECT 1 FROM events WHERE scope=? AND kind='telemetry.tool' AND json_extract(metadata,'$.measurement_id')=?",(scope.key,value['measurement_id'])).fetchone()
         if row is None:store._event(scope,'telemetry.tool',**value)
+        elif record_repeat:store._event(scope,'telemetry.tool_retry',**value)
 
 
 def record_capture(store,scope,session,result,projection):
@@ -204,9 +234,94 @@ def efficiency(**value):
             'break_even_turns':costs//per_turn+1 if per_turn>0 else None,'reason':'estimated_positive_net_gain' if net>0 else 'generation_recovery_and_cache_cost_not_amortized'}
 
 
-def metrics(tools,*,offset=0,limit=20,budget=16384):
+def task_cost(store, scope):
+    """Read one task's attributed costs in the caller's consistent read transaction."""
+    db = store.db
+    params = (scope.key,)
+    outcome = db.execute(
+        "SELECT metadata FROM events WHERE scope=? AND kind='telemetry.task_outcome'", params
+    ).fetchone()
+    outcome = json.loads(outcome[0]) if outcome else None
+    expected = outcome['request_attempts'] if outcome else None
+    successful = int(outcome['status'] == 'succeeded') if outcome else None
+    charges = db.execute("""
+        SELECT count(*) attempts, count(error_code) failed, sum(request_cost) known_cost_usd,
+               count(*) - count(request_cost) unknown_cost_attempts,
+               count(CASE WHEN json_extract(observation_json,'$.operation_id') IS NOT NULL
+                          AND attempt > 1 THEN 1 END) retry_attempts,
+               sum(retries) reported_internal_retries
+        FROM request_usage WHERE scope=?""", params).fetchone()
+    requests = dict(charges)
+    attempts = requests['attempts']
+    requests['missing_attempts'] = None if expected is None else max(0, expected - attempts)
+    legacy = db.execute("SELECT count(*) FROM usage_records WHERE scope=?", params).fetchone()[0]
+    complete = (expected == attempts and legacy == 0 and not requests['reported_internal_retries'])
+    cost = None
+    if complete and not requests['unknown_cost_attempts']:
+        cost = requests['known_cost_usd'] if attempts else 0
+
+    fields = ('input_units','output_units','cached_input_units','cache_write_units')
+    # A missing subset does not invalidate an independently reported input/output total.
+    measures = ', '.join(f'sum({field}) known_{field}, count({field}) n_{field}' for field in fields)
+    units = {}
+    for row in db.execute(f'SELECT unit, count(*) n, {measures} FROM request_usage WHERE scope=? GROUP BY unit', params):
+        units[row['unit']] = {
+            field: row[f'known_{field}'] if row[f'n_{field}'] == row['n'] else None for field in fields
+        }
+        units[row['unit']]['known'] = {field: row[f'known_{field}'] for field in fields}
+    requests['by_unit'] = units
+    requests['by_phase'] = {
+        row['phase']: {'attempts': row['attempts'], 'known_cost_usd': row['known_cost_usd'],
+                       'unknown_cost_attempts': row['unknown_cost_attempts']}
+        for row in db.execute("""
+            SELECT coalesce(json_extract(observation_json,'$.phase'),'unattributed') phase,
+                   count(*) attempts, sum(request_cost) known_cost_usd,
+                   count(*)-count(request_cost) unknown_cost_attempts
+            FROM request_usage WHERE scope=? GROUP BY phase""", params)
+    }
+    tools = dict(db.execute("""
+        WITH calls AS (
+            SELECT metadata, kind, json_extract(metadata,'$.tool') name
+            FROM events WHERE scope=? AND kind IN ('telemetry.tool','telemetry.tool_retry')
+        )
+        SELECT count(*) attempts, count(CASE WHEN kind='telemetry.tool_retry' THEN 1 END) repeat_attempts,
+               count(CASE WHEN name IN ('context.query','context.search','context.search_indexed','context.list')
+                          THEN 1 END) retrieval_attempts,
+               count(CASE WHEN name IN ('context.get','context.material_get') THEN 1 END) recovery_attempts,
+               count(CASE WHEN json_extract(metadata,'$.status')='failed' THEN 1 END) failed,
+               count(json_extract(metadata,'$.request_observation_id')) linked_attempts,
+               count(CASE WHEN json_extract(metadata,'$.status')='cancelled' THEN 1 END) cancelled,
+               sum(json_extract(metadata,'$.returned_bytes')) known_returned_bytes,
+               sum(coalesce(json_extract(metadata,'$.readback_bytes'),
+                   (SELECT sum(json_extract(value,'$.readback_bytes'))
+                    FROM json_each(calls.metadata,'$.delivered_reads')))) known_readback_bytes
+        FROM calls""", params).fetchone())
+    actions = {r['state']: r['n'] for r in db.execute(
+        "SELECT state,count(*) n FROM actions WHERE scope=? GROUP BY state", params)}
+    per_success = None
+    if successful and complete:
+        per_success = {unit: values['input_units'] + values['output_units']
+                       if values['input_units'] is not None and values['output_units'] is not None else None
+                       for unit, values in units.items()}
+    return {
+        'schema': 'contextrail.task-cost.v1', 'scope': asdict(scope), 'outcome': outcome,
+        'successful_tasks': successful, 'requests': requests, 'tools': tools, 'actions': actions,
+        'legacy_unattributed_records': legacy, 'attempt_coverage_complete': complete,
+        'total_cost_usd': cost, 'cost_per_success_usd': cost if successful else None,
+        'units_per_success': per_success,
+        'boundary': 'host-attributed request costs; tool bytes separate; native cumulative reports excluded',
+    }
+
+
+def metrics(tools,*,offset=0,limit=20,budget=16384,view='observations'):
     integer(offset);integer(limit,1);integer(budget,1)
     if offset>1000000 or limit>100 or budget<2048 or budget>tools.max_read_bytes:raise InvalidRequest('Invalid metrics page/budget')
+    if view=='task_cost':
+        with tools.store.read_transaction():
+            report=task_cost(tools.store,tools.scope)
+        if len(canonical(report).encode())>budget:raise BudgetExceeded('Task cost totals exceed the reporting budget')
+        return report
+    if view!='observations':raise InvalidRequest('Unsupported metrics view')
     db=tools.store.db;scope=tools.scope
     with tools.store.read_transaction():
         total=db.execute('SELECT count(*) FROM request_usage WHERE scope=?',(scope.key,)).fetchone()[0]
@@ -218,7 +333,7 @@ def metrics(tools,*,offset=0,limit=20,budget=16384):
         captures=db.execute("SELECT sum(bytes) FROM (SELECT json_extract(metadata,'$.source_call_id') id,max(json_extract(metadata,'$.raw_bytes')) bytes FROM events WHERE scope=? AND kind='telemetry.tool' AND json_extract(metadata,'$.tool')='capture-result' GROUP BY id)",(scope.key,)).fetchone()[0]
         unit_totals=[dict(r) for r in db.execute('SELECT unit,count(*) requests,sum(input_units) known_input_units,sum(output_units) known_output_units,sum(cached_input_units) known_cached_input_units,sum(input_units IS NULL) unknown_input_requests,sum(output_units IS NULL) unknown_output_requests FROM request_usage WHERE scope=? GROUP BY unit',(scope.key,))]
         legacy=[dict(r) for r in db.execute('SELECT unit,count(*) aggregate_records FROM usage_records WHERE scope=? GROUP BY unit',(scope.key,))]
-    result={'schema':'contextrail.metrics.v1','scope':asdict(scope),'reader_session':tools.session_id,
+    result={'schema':'contextrail.metrics.v1','scope':asdict(scope),'reader_session':tools.session_id,'task_cost_view':{'view':'task_cost'},
         'requests':{'total':total,'scope':'recorded_usage_rows_not_all_native_requests','entries':requests,'offset':offset,'next_offset':offset+len(requests) if offset+len(requests)<total else None,
                     'unknown_final_payloads_in_page':sum(r['observation'] is None or r['observation'].get('final_request_bytes') is None for r in requests),'totals_by_unit':unit_totals,'legacy_aggregate_ledger':legacy,'legacy_overlap':'not_automatically_combined'},
         'tools':{'total':tool_total,'entries':calls,'offset':offset,'next_offset':offset+len(calls) if offset+len(calls)<tool_total else None,

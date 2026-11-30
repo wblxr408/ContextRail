@@ -24,7 +24,7 @@ PROJECT_COMMANDS = ("project-info", "project-init", "capture-result", "mcp", "br
                     "search-indexed", "index-status", "index-rebuild", "index-recover", "backup-create", "result-search",
                     "web-cache-store", "web-cache-get",
                     "bookmark-set", "bookmark-open", "bookmark-list", "bookmark-remove",
-                    "directory-sync", "directory-status", "directory-memory-enqueue", "redact-evidence", "event-import", "timeline", "timeline-reindex", "query", "brief", "metrics", "efficiency", "record-request",
+                    "directory-sync", "directory-status", "directory-memory-enqueue", "redact-evidence", "event-import", "timeline", "timeline-reindex", "query", "brief", "metrics", "efficiency", "record-request", "record-task-outcome",
                     "recover", "resume-bind", "resume-offer", "resume-accept", "resume-abort", "intent-project", "workscene", "native-history",
                     "experience-review", "experience-reject", "read-heat", "document-import", "material-get",
                     "memory-consolidation", "experience-rule-draft", "personal-profile")
@@ -185,8 +185,14 @@ def parser() -> argparse.ArgumentParser:
                 sub.add_argument("--rule", required=True, help="A short proposed rule for human review")
                 sub.add_argument("--reconsider", action="store_true")
         elif command=='metrics':
+            sub.add_argument('--view', choices=('observations','task_cost'), default='observations')
             sub.add_argument('--offset',type=int,default=0)
             sub.add_argument('--limit',type=int,default=20)
+        elif command=='record-task-outcome':
+            sub.add_argument('--epoch', type=int, required=True)
+            sub.add_argument('--status', choices=('succeeded','failed','cancelled'), required=True)
+            sub.add_argument('--request-attempts', type=int, required=True,
+                             help='Total actual model sends, including failed sends and retries')
         elif command == "read-heat":
             sub.add_argument("--snapshot", required=True)
             sub.add_argument("--offset", type=int, default=0)
@@ -461,10 +467,16 @@ def project_command(args):
         if getattr(args,'query_binding',None):
             from .query_sources import QueryBinding
             query_binding=QueryBinding.load(args.query_binding,config.scope.task,config.workspace)
+        if args.command=='record-task-outcome':
+            from .accounting import HostAccounting
+            meter = HostAccounting(store, config.scope, args.session)
+            print(canonical(meter.record_task_outcome(Lease(args.session, args.epoch), args.status,
+                                                      request_attempts=args.request_attempts)))
+            return
         if args.command in {'metrics','efficiency','record-request'}:
             tools=ContextTools(store,config.scope,args.session,max_read_bytes=config.read_bytes,query_binding=query_binding)
             if args.command=='metrics':
-                output=tools.call('context.metrics',{'offset':args.offset,'limit':args.limit,'budget':min(config.read_bytes,config.response_bytes)})
+                output=tools.call('context.metrics',{'view':args.view,'offset':args.offset,'limit':args.limit,'budget':min(config.read_bytes,config.response_bytes)})
             else:
                 try:
                     data=json.loads(args.input.read_bytes() if args.input else sys.stdin.buffer.read(65537))
@@ -485,7 +497,7 @@ def project_command(args):
                             with args.final_request.open('rb') as stream:body=stream.read(16*1024*1024+1)
                         if data.keys()-{'observation_id','components','reserves','usage','usage_format','request_id',
                                         'run_id','attempt','latency_ms','timestamp','price_version','request_cost',
-                                        'ttft_ms','tool_calls','retries','error_code','strategy','model_revision'}:raise ValueError()
+                                        'ttft_ms','tool_calls','retries','error_code','strategy','model_revision','phase','operation_id'}:raise ValueError()
                         output=HostAccounting(store,config.scope,args.session).record_request(packet,final_request=body,**data)
                     except (OSError,ValueError,TypeError,KeyError):raise InvalidRequest('Invalid host packet or observation arguments') from None
             print(canonical(output));return

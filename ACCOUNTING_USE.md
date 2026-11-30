@@ -81,3 +81,16 @@ MCP 用 `context.read_heat` 查看现行快照的热度和建议。用 `context.
 低热度建议供人工复核。至少有一次可见的回读且最近一次距今已满 21 天，才可能建议降级或合并。回执达到扫描上限时保留覆盖提示并暂停此类建议。必读材料、现行任务条目的来源、依赖组成员和 Bridge 导出的权威原件有保护原因。该入口不执行整理，原有过期、失效和删除规则继续各自生效。
 
 这个视图使用 Rail 保存的任务材料和宿主回执。独立 Basic Memory 阅读以及是否进入模型的最终输入仍是未知。半衰期思路参考了 [ai-memory 的保留公式](https://github.com/akitaonrails/ai-memory/blob/1c86aebc14addccc7ac875913d565c681bfa4a50/crates/ai-memory-store/src/decay.rs)。
+
+## 完整任务成本
+
+每次实际发送模型请求都提交各自的 `record-request` 回执，包括超时和失败。重送同一份回执沿用原 `observation_id`；重试模型请求使用新的回执 ID，沿用业务 `operation_id` 并递增 `attempt`。可用 `phase` 标注 task、retrieval、recovery 或 summary。记录各次实际计量或价格表估算的 USD，并保留已有计价版本；缺少的费用和 token 留空。只知道内部重试次数时，报告保留已观察费用和缺口。
+
+任务结束后，当前写入宿主提交最终状态与独立统计的实际模型发送次数。该回执可重复提交，冲突的终态会被拒绝。读者通过 MCP 的 `context.metrics({"view":"task_cost"})` 或 CLI 查看整个任务。
+
+```powershell
+contextrail record-task-outcome --workspace D:/ContextRail --task my-task --session owner --epoch 0 --status succeeded --request-attempts 3
+contextrail metrics --workspace D:/ContextRail --task my-task --session owner --view task_cost
+```
+
+`known_cost_usd` 是已观察请求的小计。终态申报和独立请求行对齐、没有待分摊旧账或只报次数的内部重试、各次费用齐全时，才给出整个任务的费用。每个任务范围最多贡献一个成功任务，失败任务保留费用；汇总多个任务时，将全部任务费用除以成功任务数，若任一任务费用未知，总费用也未知。缓存命中属于输入子项。工具字节和本地工具耗时分开记录，外部自行产生的工具费用需由对应提供方计量。工具尝试来自实际调用；旧记录中的重复传输无法回溯。原生累计用量仍以原来的会话视图展示。

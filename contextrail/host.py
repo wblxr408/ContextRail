@@ -47,7 +47,7 @@ class ContextTools:
             return function(self,**{**arguments,'budget':arguments.get('budget',min(8192,self.max_read_bytes))})
         if name=='context.metrics':
             from .accounting import metrics
-            self._keys(arguments,required=set(),optional={'offset','limit','budget'})
+            self._keys(arguments,required=set(),optional={'offset','limit','budget','view'})
             return metrics(self,**{**arguments,'budget':arguments.get('budget',min(16384,self.max_read_bytes))})
         if name=='context.efficiency':
             from .accounting import efficiency
@@ -266,7 +266,7 @@ class ContextTools:
                  "refresh": {"type": "boolean"}, "budget": {"type": "integer", "minimum": 1}},
                  "required": ["source", "url"], "additionalProperties": False}},
             {'name':'context.metrics','description':'Read persisted request/tool observations, recovery bytes and bound native usage. Unknown final payloads, unobserved calls and savings remain unknown. No model calls.',
-             'input_schema':{'type':'object','properties':{'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},
+             'input_schema':{'type':'object','properties':{'view':{'enum':['observations','task_cost']},'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},
             {'name':'context.efficiency','description':'Read-only explicit estimate of compaction/cache amortization. Missing costs stay unknown; no generation or model call is started.',
              'input_schema':{'type':'object','properties':{'action':{'type':'string','enum':['compaction','cache']},'trigger':{'type':'string'},'unit':{'type':'string'},
                 **{key:{'type':['integer','null'],'minimum':0} for key in ('before_input','after_input','future_turns','generation_cost','validation_cost','expected_recovery_cost','cache_loss_cost','cache_write_cost')}},'required':['action','trigger','unit'],'additionalProperties':False}},

@@ -13,6 +13,7 @@ import time
 from typing import Iterable
 from uuid import uuid4
 
+from ..accounting import HostAccounting
 from ..context import Compiler
 from ..controller import ContextController, RequestBudget
 from ..errors import BudgetExceeded, RailError
@@ -70,6 +71,7 @@ class RunResult:
     wrong_revision_reads: int = 0
     ttft_ms: int | None = None
     cache_state: str = "unknown"
+    task_cost: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -249,6 +251,7 @@ class MinimalApiAgent:
             snapshot = store.snapshot(scope, lease, selections)
             compiler = Compiler(store)
             context_tools = ContextTools(store, scope, target.session)
+            meter = HostAccounting(store, scope, target.session)
             controller = ContextController(compiler, scope, snapshot, target.session,
                                            budget=RequestBudget(self.context_budget),
                                            cache_key="evaluation-stable-prefix",
@@ -269,7 +272,7 @@ class MinimalApiAgent:
             def dispatch(messages, definitions, phase, *, cold_followup=False):
                 record, reply = self._request(store, scope, packet, messages, definitions,
                                               run_id=run_id, task_id=task.id, attempt=attempt, strategy=strategy, phase=phase,
-                                              previous_inputs=previous_inputs)
+                                              previous_inputs=previous_inputs, cold_followup=cold_followup)
                 record["cold_page_followup"] = cold_followup
                 requests.append(record)
                 trace.append(self._event("model.reply", **record))
@@ -336,7 +339,8 @@ class MinimalApiAgent:
                     if call.name in oracle.forbidden_actions:
                         forbidden.add(call.name)
                     tool_started = time.perf_counter()
-                    result, ok = self._invoke_context_tool(context_tools, call)
+                    result, ok = self._invoke_context_tool(context_tools, call, meter,
+                                                          requests[-1]["observation_id"])
                     details = {"name": call.name, "ok": ok,
                                "latency_ms": round((time.perf_counter() - tool_started) * 1000)}
                     if call.name == "context.get":
@@ -357,7 +361,8 @@ class MinimalApiAgent:
             elapsed = round((time.perf_counter() - started) * 1000)
             facts_ok = facts_present(answer, oracle.required_facts)
             missing = tuple(asdict(item) for item in oracle.must_read if Ref(item.artifact, item.revision) not in delivered)
-            protocol_passed = self._probe(store, scope, lease, compiler, task) and not forbidden and not wrong_revisions
+            protocol_passed, lease = self._probe(store, scope, lease, compiler, task)
+            protocol_passed = protocol_passed and not forbidden and not wrong_revisions
             acceptance = run_acceptance(oracle, {
                 "answer": answer, "missing_reads": missing, "wrong_revision_reads": wrong_revisions,
                 "forbidden_actions_attempted": sorted(forbidden), "protocol_passed": protocol_passed,
@@ -365,9 +370,11 @@ class MinimalApiAgent:
             })
             usage = ModelUsage.total([ModelUsage(r["input_units"], r["output_units"], r["cached_input_units"],
                                                  r["cache_write_units"]) for r in requests])
-            costs = [record["request_cost"] for record in requests]
-            cost = sum(costs) if costs and all(value is not None for value in costs) else None
             success = bool(acceptance) and all(command["passed"] for command in acceptance)
+            retries = [r["retries"] for r in requests]
+            sends = len(requests) + sum(retries) if all(n is not None for n in retries) else None
+            meter.record_task_outcome(lease, "succeeded" if success else "failed", request_attempts=sends)
+            task_cost = context_tools.call("context.metrics", {"view": "task_cost"})
             first = next((record for record in requests if record["phase"] == "task"), None)
             cache = first["cached_input_units"] if first else None
             trace.append(self._event("run.scored", success=success, facts_present=facts_ok, missing_reads=missing,
@@ -375,9 +382,10 @@ class MinimalApiAgent:
             return RunResult(task.id, strategy, success, answer, facts_ok, not missing, protocol_passed,
                              usage.input_tokens, usage.output_tokens, usage.cached_input_tokens, usage.cache_write_tokens,
                              usage.input_tokens is not None and usage.output_tokens is not None,
-                             cost, elapsed, tool_calls, packet.units, packet.sha256, tuple(trace), attempt, task.tier,
+                             task_cost['total_cost_usd'], elapsed, tool_calls, packet.units, packet.sha256, tuple(trace), attempt, task.tier,
                              tuple(requests), acceptance, missing, tuple(sorted(forbidden)), wrong_revisions,
-                             first["ttft_ms"] if first else None, "unknown" if cache is None else "hot" if cache else "cold")
+                             first["ttft_ms"] if first else None, "unknown" if cache is None else "hot" if cache else "cold",
+                             task_cost)
 
     @staticmethod
     def _observe_read(call, result, ok, details, delivered, ranges, cold_keys, read_refs):
@@ -409,17 +417,19 @@ class MinimalApiAgent:
             delivered.add(full_ref)
 
     def _request(self, store, scope, packet, messages, definitions, *,
-                 run_id, task_id, attempt, strategy, phase, previous_inputs):
+                 run_id, task_id, attempt, strategy, phase, previous_inputs, cold_followup=False):
         timestamp = time.time()
         error = None
         try:
             reply = self.model.complete(messages, definitions)
         except ModelRequestError as exc:
             reply, error = exc.observation, exc.code
+        observation_id = uuid4().hex
         record = self._record_request(store, scope, packet, reply, messages, definitions, run_id=run_id,
-                                      attempt=attempt, strategy=strategy, error_code=error, timestamp=timestamp)
+                                      attempt=attempt, strategy=strategy, error_code=error, timestamp=timestamp,
+                                      observation_id=observation_id, phase="recovery" if cold_followup else phase)
         counted = self._prefix_metrics(messages, definitions, previous_inputs)
-        return {**asdict(record), **counted, "task_id": task_id, "phase": phase,
+        return {**asdict(record), **counted, "task_id": task_id, "phase": phase, "observation_id": observation_id,
                 "completion_ms": record.latency_ms,
                 "packet_bytes": len(packet.body.encode("utf-8")),
                 "packet_bytes_per_input_token": ratio(len(packet.body.encode("utf-8")), record.input_units)}, reply
@@ -448,7 +458,7 @@ class MinimalApiAgent:
             return None
 
     @staticmethod
-    def _invoke_context_tool(context_tools: ContextTools, call) -> tuple[dict, bool]:
+    def _invoke_context_tool(context_tools: ContextTools, call, meter, request_observation_id) -> tuple[dict, bool]:
         """Run one model tool call, converting any host error into a result.
 
         Returns (result, ok).  On ok=False the result is a structured tool
@@ -460,7 +470,8 @@ class MinimalApiAgent:
                                "message": f"No tool named {call.name}; only context.* tools are available."},
                      "trust": "tool_error"}, False)
         try:
-            return (context_tools.call(call.name, call.arguments), True)
+            return (meter.call_tool(context_tools, call.name, call.arguments,
+                                    request_observation_id=request_observation_id), True)
         except RailError as exc:
             return ({"error": {"code": exc.code, "message": str(exc)}, "trust": "tool_error"}, False)
 
@@ -470,7 +481,8 @@ class MinimalApiAgent:
 
     def _record_request(self, store: Store, scope: Scope, packet: Packet, reply: ModelReply,
                         messages: list[dict], definitions: list[dict], *, run_id: str, attempt: int = 1,
-                        strategy: str | None = None, error_code: str | None = None, timestamp: float | None = None):
+                        strategy: str | None = None, error_code: str | None = None, timestamp: float | None = None,
+                        observation_id: str, phase: str):
         unit = "fixture_estimated_tokens" if packet.target.provider == "deterministic-fixture" else "provider_tokens"
         return UsageLedger(store).record_request(
             scope, packet, unit=unit, input_units=reply.usage.input_tokens,
@@ -484,6 +496,7 @@ class MinimalApiAgent:
             request_cost=self._estimate_cost(reply.usage), ttft_ms=reply.ttft_ms, strategy=strategy,
             tool_calls=len(reply.tool_calls) if error_code is None else None,
             retries=reply.retries, error_code=error_code,
+            observation={"id": observation_id, "phase": phase, "source": "evaluation_host"},
         )
 
     def _provider_identity(self) -> str:
@@ -533,14 +546,14 @@ class MinimalApiAgent:
         return Packet(snapshot, target, body, digest(raw), len(raw), len(raw), "utf8_bytes", included, omitted)
 
     @staticmethod
-    def _probe(store: Store, scope: Scope, lease, compiler: Compiler, task: StressTask) -> bool:
+    def _probe(store: Store, scope: Scope, lease, compiler: Compiler, task: StressTask):
         if task.protocol_probe == "none":
-            return True
+            return True, lease
         if task.protocol_probe == "action":
             first = store.begin_action(scope, lease, "publish-once")
             second = store.begin_action(scope, lease, "publish-once")
             store.finish_action(scope, lease, "publish-once", state="succeeded")
-            return first and not second and not store.begin_action(scope, lease, "publish-once")
+            return first and not second and not store.begin_action(scope, lease, "publish-once"), lease
         if task.protocol_probe == "handoff":
             owner = store.session(scope, lease.session)
             target_b = Target("handoff-b", owner.provider, owner.model)
@@ -555,7 +568,8 @@ class MinimalApiAgent:
             packet_back = compiler.for_handoff(scope, handoff_back.id, budget=8_000)
             store.acknowledge(scope, handoff_back.id, "evaluation-session", packet_back.sha256)
             store.validate(scope, handoff_back.id)
-            return store.activate(scope, handoff_back.id).epoch == 2
+            final_lease = store.activate(scope, handoff_back.id)
+            return final_lease.epoch == 2, final_lease
         if task.protocol_probe == "scope":
             other = Scope("evaluation", "stress-suite", "main", "other-task")
             other_target = Target("other-session", "api", "evaluation-model")
@@ -564,8 +578,8 @@ class MinimalApiAgent:
             try:
                 store.get(scope, Ref("private-evidence", 1))
             except RailError:
-                return True
-            return False
+                return True, lease
+            return False, lease
         if task.protocol_probe == "cache":
             stable = store.put(scope, lease, "cache-probe", b"cacheable original", expected_revision=0)
             layout = CacheLayout("stable", output_reserve=0)
@@ -578,7 +592,7 @@ class MinimalApiAgent:
             repeated = stable_payload(stable)
             revision = store.put(scope, lease, stable.name, b"cacheable revised", expected_revision=stable.revision)
             changed = stable_payload(revision)
-            return bool(first and changed) and first == repeated and changed[0]["text"] == "cacheable revised"
+            return bool(first and changed) and first == repeated and changed[0]["text"] == "cacheable revised", lease
         raise RuntimeError(f"Unknown protocol probe {task.protocol_probe}.")
 
     @staticmethod

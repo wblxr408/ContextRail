@@ -340,18 +340,18 @@ class DeterministicEvidenceModel:
             summary = "\n".join(item["text"].splitlines()[0] for item in evidence
                                 if item["current"] and item["text"].startswith("AUTHORITATIVE FACT:"))
             return ModelReply(summary, usage=ModelUsage(max(1, len(joined) // 4), max(1, len(summary) // 4), 0),
-                              request_id=request_id, latency_ms=1)
+                              request_id=request_id, latency_ms=1, retries=0)
         missing = [artifact for artifact in task.fact_artifacts if artifact.fact not in joined]
         if strategy == "C" and missing and tools:
             calls = tuple(ToolCall(f"fixture-{self.sequence}-{index}", "context.get",
                                    {"name": artifact.name, "revision": artifact.revision})
                           for index, artifact in enumerate(missing, start=1))
             return ModelReply("", calls, ModelUsage(max(1, len(joined) // 4), 1, 0),
-                              request_id, 1)
+                              request_id, 1, retries=0)
         answer = "\n".join(task.expected_facts) if not missing else "INSUFFICIENT_EVIDENCE"
         return ModelReply(answer, (),
                           ModelUsage(max(1, len(joined) // 4), max(1, len(answer) // 4), 0),
-                          request_id, 1)
+                          request_id, 1, retries=0)
 
     @staticmethod
     def _task_identity(messages: list[dict]) -> tuple[str, str]:
