@@ -4,7 +4,7 @@
 
 - [x] 建立基于 b4d6e124 的独立任务分支，保留根目录未提交工作。
 - [x] 核对云环境：已保存 ContextRail 配置 runnable=false；本阶段本机执行。
-- [ ] R01：来源合并、可回退入口、库迁移及既有配置的新 MCP 连接已启用；当前聊天连接等待用户稍后重连。
+- [x] R01：来源合并、可回退入口、库迁移及既有配置的新 MCP 连接已启用；当前聊天连接也已恢复并完成查询/范围回读验证。
 - [ ] R02：统一全链路成本账本，未知与缓存分开。
 - [x] R03：查询选材接入编译、brief、MCP、CLI、原生 hook；13 项行为通过，新进程运行版本已启用。完整真实任务收益另行验收。
 - [x] R04：精确范围恢复、重叠去重、可选范围生命周期；源码行为与实际配置的新 MCP 连接均已验证。
@@ -64,4 +64,4 @@ R01 的版本入口实现为宿主调用 `contextrail.runtime_release.activate`�
 
 通过现有 `.codex/config.toml` 的原命令/参数建立新的 MCP stdio 会话，验证 query 返回 5 个匹配、8 项必需原文，以及 R004 的 12-byte 精确范围读取且未加载整个可选父页。数据库备份和副本/实际业务证据位于 `D:/ContextRail/.context-rail/runtime-data-backups/r01-20261130T063211Z`。启用回执为 `D:/ContextRail/.context-rail/r01-runtime-activation.json`；实际配置验证回执为 `D:/ContextRail/.context-rail/r01-configured-mcp-validation.json`。
 
-旧的所属 MCP 进程停止后，当前聊天连接返回 Transport closed；用户已选择“稍后重连”。新的独立连接已验证，当前聊天的工具恢复仍待用户操作。UI 当时未运行，未执行 UI 功能验收；12 个固定真实任务、完整模型用量与整体延迟验收仍未完成。
+旧的所属 MCP 进程停止后，当前聊天连接曾返回 Transport closed，用户选择稍后重连。连接恢复后，经当前聊天实际工具再次验证查询的 5 个匹配、8 项必需引用和 R004 的 12-byte 原文范围；父页仍在冷目录。回执：`D:/ContextRail/.context-rail/r01-current-chat-mcp-validation.json`。UI 当时未运行，未执行 UI 功能验收；12 个固定真实任务、完整模型用量与整体延迟验收仍未完成。
