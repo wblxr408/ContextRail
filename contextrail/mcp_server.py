@@ -30,6 +30,8 @@ async def run_stdio(tools: ContextTools):
             "input_schema": {"type": "object", "properties": {"snapshot": {"type": "string", "minLength": 1},
                 "budget": {"type": "integer", "minimum": 1, "maximum": tools.max_read_bytes}},
                 "required": ["snapshot"], "additionalProperties": False}})
+        from . import org_knowledge
+        if org_knowledge.binding(tools.scope):definitions.append(org_knowledge.TOOL)
         result=[]
         for item in definitions:
             annotations=types.ToolAnnotations(**({'read_only_hint':True,'destructive_hint':False,'idempotent_hint':True,'open_world_hint':False}
@@ -44,6 +46,9 @@ async def run_stdio(tools: ContextTools):
     async def call_tool(name, arguments, request_id):
         try:
             def invoke():
+                if name=='context.organization_rule':
+                    from .org_knowledge import call
+                    return call(tools,arguments)
                 if name=='context.capabilities':
                     tools.store.session(tools.scope,tools.session_id)
                     if arguments!={}:raise InvalidRequest('Capability reporting accepts no arguments.')

@@ -1,5 +1,7 @@
 # ContextRail
 
+[多来源笔记与两跳证据检索](EVIDENCE_GRAPH.md)和[按版本从组织工作台读取规则](ORG_BRIDGE.md)现可从命令行、Python 和 MCP 使用。
+
 [研究与实施 TODO](EVIDENCE_MEMORY_TODO.md)可查本轮交付、对应研究与验收证据。参见[紧凑格式与模型实测](research/memory-consolidation-pilot/second-pass/REPORT.md)和[无依据材料的拒答校准](research/memory-consolidation-pilot/second-pass/abstention/README.md)。
 
 [可选多语检索与实测](research/local-hybrid-retrieval.md)说明如何在现行证据范围内启用本地向量召回和交叉编码器重排。独立的[Context Bridge 组织规则工作台](https://github.com/wblxr408/context-bridge/tree/feat/organizational-knowledge-management)负责审核、发布和复核；本仓的 Bridge 面板继续用于查阅历史交接材料。
