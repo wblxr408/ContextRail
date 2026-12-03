@@ -4,6 +4,8 @@
 
 固定模型的[首轮对照](research/memory-consolidation-pilot/REPORT.md)中，最新原文入包从 3/6 增至 6/6。四项已有规则发生修订的题目中，两个方法都正确执行了 2/4。六项任务整体完成从 3/6 变为 4/6。样本不足以证明任务完成率提升。
 
+[第二轮对照](research/memory-consolidation-pilot/second-pass/REPORT.md)固定原句和顺序，只改变材料格式。同期完整包与紧凑包的六题输入 token 合计分别为 2,235 与 1,552，完整完成为 4/6 与 5/6，四个修订题的最新要求执行为 2/4 与 3/4。此处没有检验用省出的空间塞入更多条目的效果。另有四道无答案的检索题，混合重排仅一次正确留空。[技术 TODO](EVIDENCE_MEMORY_TODO.md)列出已经实作的环节及需要新证据的工作。
+
 ## 运行入口
 
 从本仓工作目录运行。下面的 SDK 示例创建一个可删除的临时任务库，模拟第一位客户端写下旧、新要求，另一位已登记的客户端按 1024 字节预算取材料。
@@ -41,6 +43,31 @@ python -m contextrail memory-preload --workspace . --task release --session rece
 首次登记时省略 `--supersedes`。在 Windows PowerShell 5 中内嵌 JSON 参数需要按该 shell 的转义规则传递，也可以直接调用上面的 SDK。巩固命令可在会话结束或空闲时由宿主调用；系统不安装守护程序。宿主可在准备新请求时将最后一个命令的完整 JSON 作为历史证据块，或通过现有 MCP 挂载读取 `context.memory_preload`，参数为 `{"query":"如何打包文件","budget":1024}`。宿主仍须提供本轮用户原始要求与自身的约束，授权信息不从历史材料提取。本分支不改写本机 Claude/Codex 的全局设置。
 
 默认仅用现有词项提取器（含中文二元词）选材。CLI 的 `--model-cache` 可选择本地混合检索与重排，SDK 可给 `preload(...,ranker=...)` 传入相同接口。模型接收当前任务有资格读取的候选文本，并返回候选编号；在模型返回后再次核对生命周期。MCP 默认使用无模型版本。模型权重、所用运行时和评测应分别记录。
+
+## 紧凑预载与原文回读
+
+`memory-preload --form compact` 与 SDK 的 `preload(..., form="compact")` 按紧凑表示的实际 UTF-8 字节成本选择整条材料。返回的 `evidence` 中每条仅含 `text` 与 `ref`，`state` 保留建索引状态。需要详细的候选数量、原始文件名和版本时，可继续使用默认完整格式。对已经选定的完整包，`compact_packet(full_packet)` 保留条数与顺序，仅改变显示形式；这个纯格式转换不重新验证时效，跨时间使用时应重新预载。
+
+每个短引用是一个特定任务状态版本 ID 的可逆编码，不授予访问权。已经注册的接收会话可用 `memory-source --ref <ref>`、SDK `resolve_memory(store, scope, session, ref)` 或只读 MCP 工具 `context.memory_source` 回读。它在返回文字和精确来源前重新核对任务、状态、现行源版本和字节预算。撤回、修订或超出本次离线索引后可能无法回读；原本已经发送给模型的文字无法收回。CLI 与官方 MCP stdio 的实测示例中，54 字节的配送归档要求在完整格式中占 337 字节，在紧凑格式中占 127 字节，可由短引用找回相同 54 字节。
+
+## 如何登记实际使用与结果
+
+1. 预载只是候选选择。宿主把材料真正交给接收方以后，用 `memory-feedback delivered` 登记接收会话、此次实际请求的稳定 ID 和实际使用请求中发送的全部 `ref`。发了多条就重复传 `--ref`，重试相同请求使用原 ID。
+2. 用户、执行日志或可信宿主确实观察到材料被使用时，对其中一条调用 `memory-feedback used`，附上任务库中已有的观察来源。没有证据时保留为“使用未确认”。仅有发送记录时不能归因结果。
+3. 在能够把具体业务结果归因到这次使用时，调用 `memory-feedback outcome`，填写 success 或 failure 并提供独立可查的来源。宿主负责判断观察记录的含义，系统只检查范围、来源可读、阶段和重传一致性。仅知道整个任务成败时可以保留为“结果未知”。
+
+下面是已有任务下的调用形式。变量为宿主已获得的真实值。命令行事件的 `--session` 是持有当前租约的写入者；`--receiver` 则是收到材料的已注册会话。只读 MCP 不会写入这些反馈。
+
+```powershell
+python -m contextrail memory-feedback delivered --workspace . --task release --session editor --epoch 0 --delivery $requestId --receiver receiver --ref $memoryRef
+python -m contextrail memory-feedback used --workspace . --task release --session editor --epoch 0 --delivery $requestId --ref $memoryRef --observation-ref $observedUseJson
+python -m contextrail memory-feedback outcome --workspace . --task release --session editor --epoch 0 --delivery $requestId --ref $memoryRef --result failure --observation-ref $observedResultJson
+python -m contextrail memory-feedback-report --workspace . --task release --session editor --epoch 0 --ref $memoryRef
+```
+
+SDK 入口是 `contextrail.memory_feedback.record_feedback(store, scope, lease, stage, *, delivery, refs, receiver=None, observation=None, result=None)` 和 `feedback_report(store, scope, lease, handle)`，其中 `observation` 为已有 `Ref`。使用或结果的凭据可指向同一轨迹的不同字节范围，不能用指令原文本身证明它已被使用。省略结束位置与明确写到文件末尾等价。对于同一记忆版本、同一阶段、指定来源坐标只计算一次。一个 delivery ID 不能改绑接收者或条目。若来源更新，应新建带替代关系的笔记并重新巩固。
+
+反馈仅保存在原任务 SQLite 库。报告记录送达数、确认使用数、成功、失败、未确认使用和未观察结果，并返回最近三次已归因结果的凭据。某版本最近登记的三次已归因结果均为失败时提示人工复核；新版本重新计数。这个初始门槛尚未经真实业务校准，不会停用、删除、覆盖或改变任何规则的排名。重传与跨会话回查都不会凭空增加使用数。
 
 ## 会写什么、会递交什么
 

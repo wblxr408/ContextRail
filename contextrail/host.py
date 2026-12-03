@@ -37,14 +37,22 @@ class ContextTools:
             required={'context.file_history':{'file'},'context.history_details':{'refs'},'context.history_neighborhood':{'ref'}}[name]
             self._keys(arguments,required=required,optional={'budget','limit'} if name!='context.history_details' else {'budget'})
             return function(self,**{**arguments,'budget':arguments.get('budget',min(8192,self.max_read_bytes))})
+        if name == 'context.memory_source':
+            from .evidence_memory import resolve_memory
+            self._keys(arguments, required={'ref'}, optional={'budget'})
+            budget = arguments.get('budget', min(8192, self.max_read_bytes))
+            integer(budget, 1)
+            if budget > self.max_read_bytes:
+                raise InvalidRequest('Memory source exceeds the bound reader limit.')
+            return resolve_memory(self.store, self.scope, self.session_id, arguments['ref'], budget=budget)
         if name == 'context.memory_preload':
             from .evidence_memory import preload
-            self._keys(arguments, required={'query'}, optional={'budget'})
+            self._keys(arguments, required={'query'}, optional={'budget','form'})
             budget = arguments.get('budget', min(4096, self.max_read_bytes))
             integer(budget, 1)
             if budget > self.max_read_bytes:
                 raise InvalidRequest('Memory preload exceeds the bound reader limit.')
-            return preload(self.store, self.scope, self.session_id, arguments['query'], budget=budget)
+            return preload(self.store, self.scope, self.session_id, arguments['query'], budget=budget, form=arguments.get('form','full'))
         if name=='context.metrics':
             from .accounting import metrics
             self._keys(arguments,required=set(),optional={'offset','limit','budget'})
@@ -185,9 +193,12 @@ class ContextTools:
     @staticmethod
     def definitions() -> list[dict]:
         return [
+            {'name': 'context.memory_source', 'description': 'Resolve an active compact note handle to its exact original text and source coordinates for this task.',
+             'input_schema': {'type': 'object', 'properties': {'ref': {'type': 'string','minLength':22,'maxLength':22},
+                'budget': {'type':'integer','minimum':1,'maximum':65536}}, 'required':['ref'],'additionalProperties':False}},
             {'name': 'context.memory_preload', 'description': 'Read whole source-checked current memory notes matching a task query within a UTF-8 byte budget.',
              'input_schema': {'type': 'object', 'properties': {'query': {'type': 'string', 'minLength': 1, 'maxLength': 512},
-                 'budget': {'type': 'integer', 'minimum': 1, 'maximum': 65536}}, 'required': ['query'], 'additionalProperties': False}},
+                 'form': {'type':'string','enum':['full','compact']}, 'budget': {'type': 'integer', 'minimum': 1, 'maximum': 65536}}, 'required': ['query'], 'additionalProperties': False}},
             {'name':'context.metrics','description':'Read persisted request/tool observations, recovery bytes and bound native usage. Unknown final payloads, unobserved calls and savings remain unknown. No model calls.',
              'input_schema':{'type':'object','properties':{'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},
             {'name':'context.efficiency','description':'Read-only explicit estimate of compaction/cache amortization. Missing costs stay unknown; no generation or model call is started.',

@@ -20,7 +20,7 @@ PROJECT_COMMANDS = ("project-info", "project-init", "capture-result", "mcp", "br
                     "bridge-receipt", "status", "deliverable-register", "deliverables", "deliverable", "file-history", "history-details", "history-neighborhood", "checkpoints", "search", "continue", "explain",
                     "client-prepare", "host-hook", "client-toggle", "existing-memory-hook", "client-apply", "client-remove", "memory-save", "extract-result", "batch-read",
                     "search-indexed", "index-status", "index-rebuild", "result-search",
-                    "directory-sync", "directory-status", "directory-memory-enqueue", "redact-evidence", "event-import", "timeline", "timeline-reindex", "query", "brief", "memory-note", "memory-consolidate", "memory-preload", "metrics", "efficiency", "record-request",
+                    "directory-sync", "directory-status", "directory-memory-enqueue", "redact-evidence", "event-import", "timeline", "timeline-reindex", "query", "brief", "memory-note", "memory-consolidate", "memory-preload", "memory-source", "memory-feedback", "memory-feedback-report", "metrics", "efficiency", "record-request",
                     "recover", "resume-bind", "resume-offer", "resume-accept", "resume-abort", "intent-project", "workscene")
 
 
@@ -118,7 +118,21 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--supersedes", action="append", default=[])
         elif command == "memory-consolidate":
             sub.add_argument("--epoch", required=True, type=int)
+        elif command == "memory-source":
+            sub.add_argument("--ref", required=True, help="Compact version reference from the same task")
+        elif command == "memory-feedback":
+            sub.add_argument("stage", choices=("delivered", "used", "outcome"))
+            sub.add_argument("--epoch", required=True, type=int)
+            sub.add_argument("--delivery", required=True, help="Stable host observation ID of the actual request")
+            sub.add_argument("--ref", required=True, action="append", help="Actual compact refs passed to the receiver")
+            sub.add_argument("--receiver", help="Registered receiving session on delivery")
+            sub.add_argument("--observation-ref", help="Exact JSON reference to evidence of use or attributable outcome")
+            sub.add_argument("--result", choices=("success","failure"))
+        elif command == "memory-feedback-report":
+            sub.add_argument("--epoch", required=True, type=int)
+            sub.add_argument("--ref", required=True)
         elif command == "memory-preload":
+            sub.add_argument("--form", choices=("full","compact"), default="full")
             sub.add_argument("--query", required=True)
             sub.add_argument("--model-cache", type=Path, help="Opt into locally cached multilingual retrieval and reranking models")
         elif command == "capture-result":
@@ -366,13 +380,29 @@ def project_command(args):
         elif args.command == "memory-consolidate":
             from .evidence_memory import consolidate
             print(canonical(consolidate(store, config.scope, Lease(args.session, args.epoch))))
+        elif args.command == "memory-source":
+            from .evidence_memory import resolve_memory
+            print(canonical(resolve_memory(store, config.scope, args.session, args.ref, budget=config.response_bytes)))
+        elif args.command == "memory-feedback":
+            from .memory_feedback import record_feedback
+            from .models import Ref
+            try:
+                obs = Ref(**json.loads(args.observation_ref)) if args.observation_ref else None
+            except (TypeError, ValueError, RecursionError):
+                raise InvalidRequest("Supply an exact observation reference as JSON.") from None
+            output = record_feedback(store, config.scope, Lease(args.session,args.epoch), args.stage,
+                delivery=args.delivery, refs=args.ref, receiver=args.receiver, observation=obs, result=args.result)
+            print(canonical(output))
+        elif args.command == "memory-feedback-report":
+            from .memory_feedback import feedback_report
+            print(canonical(feedback_report(store, config.scope, Lease(args.session,args.epoch), args.ref)))
         elif args.command == "memory-preload":
             from .evidence_memory import preload
             ranker = None
             if args.model_cache is not None:
                 from .hybrid_ranker import LocalHybridRanker
                 ranker = LocalHybridRanker(cache_dir=args.model_cache)
-            print(canonical(preload(store, config.scope, args.session, args.query, budget=config.response_bytes, ranker=ranker)))
+            print(canonical(preload(store, config.scope, args.session, args.query, budget=config.response_bytes, ranker=ranker, form=args.form)))
         elif args.command=='query':
             try:
                 raw=args.input.read_bytes() if args.input else sys.stdin.buffer.read(65537)

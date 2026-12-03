@@ -147,3 +147,101 @@ class EvidenceMemoryTests(unittest.TestCase):
         self.assertEqual([e['text'] for e in packet['entries']], [text])
         with self.assertRaises(InvalidRequest):
             tools.call('context.memory_preload', {'query': 'release', 'budget': 1025})
+
+    def test_compact_format_spends_budget_on_citable_whole_lines_and_rechecks_withdrawal(self):
+        from contextrail import ContextTools
+        text = 'The release package must retain the directory.'
+        item = self.note(self.source('registered-release-contract', text), text)
+        self.rebuild()
+        baseline = self.read('release', 165)
+        self.assertEqual(baseline['entries'], [])
+        packet = self.cli('memory-preload', '--query', 'release', '--form', 'compact', '--response-bytes', '165', session='next')
+        self.assertLessEqual(len(canonical(packet).encode()), 165)
+        self.assertEqual([x['text'] for x in packet['evidence']], [text])
+        ref = packet['evidence'][0]['ref']
+        tools = ContextTools(self.store, self.scope, 'next')
+        result = tools.call('context.memory_source', {'ref': ref})
+        self.assertEqual(result['source']['name'], 'registered-release-contract')
+        self.assertEqual(result['text'], text)
+        self.assertEqual(self.cli('memory-source', '--ref', ref, session='stranger', success=False), 'access_denied')
+        self.cli('project-init', '--task', 'other', '--objective', 'Different scope', session='next')
+        self.assertEqual(self.cli('memory-source', '--task', 'other', '--ref', ref, session='next', success=False), 'not_found')
+        self.store.archive_task_state(self.scope, self.lease, item.id)
+        self.assertEqual(self.cli('memory-source', '--ref', ref, session='next', success=False), 'not_found')
+
+    def test_versioned_feedback_counts_delivery_use_and_attributed_results_separately(self):
+        text = 'The release requires an owner.'
+        source = self.source('decision', text)
+        old = self.note(source, text)
+        self.rebuild()
+        def handle():
+            packet = self.cli('memory-preload', '--query', 'release', '--form', 'compact', session='next')
+            return packet['evidence'][0]['ref']
+        ref = handle()
+        def record(stage, req, *flags, success=True):
+            return self.cli('memory-feedback', stage, '--epoch', '0', '--delivery', req, '--ref', ref, *flags, success=success)
+        def report(h):
+            return self.cli('memory-feedback-report', '--epoch', '0', '--ref', h)
+        stats = report(ref)
+        self.assertEqual((stats['delivered'], stats['used'], stats['failed']), (0, 0, 0))
+        for i in range(3):
+            delivery = f'action-{i}'
+            proof = self.source(f'trace-{i}', f'Attempt {i}: receiver applied this revision and the verified action failed.')
+            obs = ('--observation-ref', canonical(asdict(proof)))
+            for _ in range(2):
+                record('delivered', delivery, '--receiver', 'next')
+            self.assertEqual(record('outcome', delivery, '--result', 'failure', *obs, success=False), 'conflict')
+            for _ in range(2):
+                record('used', delivery, *obs)
+                record('outcome', delivery, '--result', 'failure', *obs)
+        stats = report(ref)
+        self.assertEqual((stats['delivered'], stats['used'], stats['failed'], stats['successful']), (3, 3, 3, 0))
+        self.assertTrue(stats['review_recommended'])
+        self.assertEqual([row['delivery'] for row in stats['recent_outcomes']], ['action-2','action-1','action-0'])
+        self.assertEqual(self.store.get(self.scope, type(source)(**stats['recent_outcomes'][0]['observation'])).content.decode(),
+                         'Attempt 2: receiver applied this revision and the verified action failed.')
+        self.assertEqual(handle(), ref, 'A review recommendation must not suppress the current instruction')
+        self.assertEqual(record('outcome', 'action-0', '--result', 'success', *obs, success=False), 'conflict')
+        updated = 'The release requires two owners.'
+        self.note(self.source('decision', updated, 1), updated, supersedes=(old.id,))
+        self.rebuild()
+        new = handle()
+        self.assertNotEqual(new, ref)
+        self.assertEqual(report(new)['delivered'], 0)
+        self.assertFalse(report(new)['review_recommended'])
+        self.assertTrue(report(ref)['review_recommended'])
+        self.assertEqual(record('delivered', 'unseen-withdrawn', '--receiver', 'next', success=False), 'not_found')
+
+    def test_feedback_cannot_attribute_use_to_an_unsent_item_or_mutate_as_a_reader(self):
+        for n in ('release A', 'release B'):
+            self.note(self.source(n, n), n)
+        self.rebuild()
+        packet = self.cli('memory-preload', '--query', 'release', '--form', 'compact', session='next')
+        a,b = [e['ref'] for e in packet['evidence']]
+        trace = canonical(asdict(self.source('receipt', 'Human reviewer checked the cited release card.')))
+        self.cli('memory-feedback', 'delivered', '--epoch', '0', '--delivery', 'r', '--ref', a, '--receiver', 'next')
+        self.assertEqual(self.cli('memory-feedback', 'used', '--epoch', '0', '--delivery', 'r', '--ref', b,
+                                  '--observation-ref', trace, success=False), 'conflict')
+        self.assertEqual(self.cli('memory-feedback', 'used', '--epoch', '0', '--delivery', 'r', '--ref', a,
+                                  '--observation-ref', trace, session='next', success=False), 'access_denied')
+        self.assertEqual(self.cli('memory-feedback', 'delivered', '--epoch', '0', '--delivery', 'r', '--ref', b,
+                                  '--receiver', 'next', success=False), 'conflict')
+
+    def test_the_original_instruction_cannot_attest_use_and_equivalent_receipt_ranges_count_once(self):
+        text = 'A release requires a recorded approval.'
+        original = self.source('policy', text)
+        self.note(original, text)
+        self.rebuild()
+        h = self.cli('memory-preload', '--query', 'release', '--form', 'compact', session='next')['evidence'][0]['ref']
+        for delivery in ('request-one', 'request-two'):
+            self.cli('memory-feedback', 'delivered', '--epoch', '0', '--delivery', delivery, '--ref', h, '--receiver', 'next')
+        def used(delivery, proof, success=True):
+            return self.cli('memory-feedback', 'used', '--epoch', '0', '--delivery', delivery, '--ref', h,
+                            '--observation-ref', canonical(asdict(proof)), success=success)
+        self.assertEqual(used('request-one', original, success=False), 'invalid_request')
+        evidence = 'Receiver applied the rule in action one.'
+        proof = self.source('use-proof', evidence)
+        used('request-one', proof)
+        exact = type(proof)(proof.name, proof.revision, 0, len(evidence.encode()))
+        self.assertFalse(used('request-one', exact)['recorded'])
+        self.assertEqual(used('request-two', exact, success=False), 'conflict')

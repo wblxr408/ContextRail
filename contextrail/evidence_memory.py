@@ -1,11 +1,13 @@
 """Task-scoped offline admission and read-time selection of source-backed notes."""
 from __future__ import annotations
 
+import base64
+import binascii
 from collections import Counter
 from dataclasses import asdict
 import json
 
-from .errors import BudgetExceeded, InvalidRequest
+from .errors import BudgetExceeded, InvalidRequest, NotFound
 from .models import Ref, canonical, integer, unicode_text
 from .retrieval import _terms
 
@@ -134,10 +136,54 @@ def _recheck(store, scope, entry):
         raise IntegrityError('Admitted note no longer matches the original evidence range.')
 
 
-def preload(store, scope, session, query, *, budget=4096, ranker=None):
+def _handle(item_id):
+    return base64.urlsafe_b64encode(bytes.fromhex(item_id)).decode('ascii').rstrip('=')
+
+
+def _item_id(handle):
+    if not isinstance(handle, str) or len(handle) != 22 or not handle.isascii():
+        raise InvalidRequest('Provide the exact compact memory reference from this task.')
+    try:
+        data = base64.b64decode(handle + '==', altchars=b'-_', validate=True)
+    except (ValueError, binascii.Error):
+        raise InvalidRequest('Invalid compact memory reference.') from None
+    if len(data) != 16 or _handle(data.hex()) != handle:
+        raise InvalidRequest('Invalid compact memory reference.')
+    return data.hex()
+
+
+def _short(row):
+    return {'ref': _handle(row['item_id']), 'text': row['text']}
+
+
+def compact_packet(packet):
+    """Project previously selected entries, preserving their content and order."""
+    return {'state': packet['build_state'], 'evidence': [_short(row) for row in packet['entries']]}
+
+
+def resolve_memory(store, scope, session, handle, *, budget=8192):
+    """Resolve the active note inside its task scope, respecting withdrawal and byte budget."""
+    integer(budget, 1)
+    if budget > MAX_BUDGET:
+        raise InvalidRequest('Readback cannot exceed 65536 bytes.')
+    with store.read_transaction():
+        store.session(scope, session)
+        _, eligible = _eligible(store, scope)
+        entry = eligible.get(_item_id(handle))
+        if entry is None:
+            raise NotFound('The memory reference is unavailable in this task.')
+        _recheck(store, scope, entry)
+        if _cost(entry) > budget:
+            raise BudgetExceeded('The complete source line and coordinates do not fit the readback budget.')
+        return entry
+
+
+def preload(store, scope, session, query, *, budget=4096, ranker=None, form="full"):
     """Rank scoped notes and return whole entries under the canonical UTF-8 JSON budget."""
     integer(budget, 1)
     unicode_text(query)
+    if form not in ("full", "compact"):
+        raise InvalidRequest("Choose full or compact memory presentation.")
     if budget > MAX_BUDGET or len(query) > 512 or not (terms := set(_terms(query))):
         raise InvalidRequest('Use a searchable query of at most 512 characters and at most 65536 bytes of context.')
     scores = None
@@ -161,15 +207,15 @@ def preload(store, scope, session, query, *, budget=4096, ranker=None):
         for item_id, entry in eligible.items():
             score = scores.get(item_id, 0) if scores is not None else len(terms.intersection(_terms(entry['text'])))
             if score:
-                ranked.append((entry, score, _cost(entry) + 1))
+                ranked.append((entry, score, _cost(_short(entry) if form == "compact" else entry) + 1))
         ranked.sort(key=lambda r: -r[1])
         packet = {'schema': 'contextrail.memory-preload.v1', 'trust': 'historical_evidence',
                   'build_state': build_state, 'candidate_count': len(ranked), 'entries': []}
-        remaining = budget - _cost(packet)
+        remaining = budget - _cost(compact_packet(packet) if form == "compact" else packet)
         if remaining < 0:
             raise BudgetExceeded('The memory envelope does not fit this byte budget.')
         # Each extra list element adds one comma, except the first.
         packet['entries'] = _select(ranked, remaining + 1)
         for row in packet['entries']:
             _recheck(store, scope, row)
-    return packet
+    return compact_packet(packet) if form == "compact" else packet
