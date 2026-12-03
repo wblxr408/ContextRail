@@ -45,3 +45,13 @@ uv run --no-project --with prov==3.2.3 --with 'jsonschema[format]==4.25.1' pytho
 **OpenLineage。** 上游的 [对象模型](https://openlineage.io/docs/spec/object-model/)区分描述作业的 JobEvent 与某次实际运行。导出 `events` 每项使用 [2-0-2 的 JobEvent 定义](https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/JobEvent)，独立逐项校验。eventTime 是导出该事件的时间；系统不会把它解释为某次运行开始或结束，也不会为未观测的执行制造 runId。规则版本可作为输入 dataset，显式登记的派生关系将前一项结果纳入另一项作业的输入。
 
 下载包中的 `references` 是 Bridge 提供的对照表，以 job/dataset 的编码 name 为键。条目给出原始团队和业务范围，规则另有规则名与版本，活动及结果另有任务号、结果号。与 JobEvent 分开存放这一表，使接收方可在保留标准事件的同时展示原始标识。没有记录输入的输出列入 `unknown_inputs`，映射中的 input_coverage 为 unknown；存在已登记输入时为 recorded_links_only。这两种情况都没有声称掌握全部真实输入。向 OpenLineage 接收端投递时使用单个 `events` 元素，映射随导出档案另存；PROV 解析器则只接收 `document`。
+
+## 用官方 MCP 客户端重放发现与读取
+
+从 Rail 仓库根目录运行[独立回放](research/replay_org_rule_mcp.py)。程序用[官方 MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) 的 stdio 客户端启动两个真实 Rail 服务进程，通过随机回环端口查询同一个临时 Bridge 账本。两个任务在同一工作区注册，共用同一成员凭据，宿主只绑定其中一个任务。作者通过 Bridge HTTP 提供原文、适用和范围外案例，另一人以独立审核身份发布 V1。
+
+```powershell
+uv run --no-project --with mcp==1.30.0 python research/replay_org_rule_mcp.py --bridge-checkout D:/sandbox/context-bridge-org
+```
+
+在 2026-12-03 的本机回放中，绑定任务通过 `tools/list` 发现 `context.organization_rule`，按编号和版本读到「报销差旅须提交原始票据。」。另一项任务无法发现此工具，直接按工具名请求同一版本也得到 `access_denied`。审核人撤回后，已打开的第一个 MCP 会话再次读取 V1，响应保留编号、版本和 `withdrawn` 状态，没有正文或来源。发布后读取和撤回后再读取，账本上的使用记录均为 0 条。
