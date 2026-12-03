@@ -37,6 +37,16 @@ class ContextTools:
             required={'context.file_history':{'file'},'context.history_details':{'refs'},'context.history_neighborhood':{'ref'}}[name]
             self._keys(arguments,required=required,optional={'budget','limit'} if name!='context.history_details' else {'budget'})
             return function(self,**{**arguments,'budget':arguments.get('budget',min(8192,self.max_read_bytes))})
+        if name in ('context.memory_graph','context.memory_page','context.memory_backlinks'):
+            from .evidence_graph import host_call
+            fields = dict(arguments)
+            budget = fields.pop('budget', min(8192,self.max_read_bytes))
+            integer(budget,1)
+            if budget > self.max_read_bytes:
+                raise InvalidRequest('Graph response exceeds the bound reader limit.')
+            operation={'context.memory_graph':'query','context.memory_page':'page',
+                       'context.memory_backlinks':'backlinks'}[name]
+            return host_call(self.store,self.scope,self.session_id,operation,fields,budget=budget)
         if name == 'context.memory_source':
             from .evidence_memory import resolve_memory
             self._keys(arguments, required={'ref'}, optional={'budget'})
@@ -192,7 +202,8 @@ class ContextTools:
 
     @staticmethod
     def definitions() -> list[dict]:
-        return [
+        from .evidence_graph import tool_definitions
+        return tool_definitions() + [
             {'name': 'context.memory_source', 'description': 'Resolve an active compact note handle to its exact original text and source coordinates for this task.',
              'input_schema': {'type': 'object', 'properties': {'ref': {'type': 'string','minLength':22,'maxLength':22},
                 'budget': {'type':'integer','minimum':1,'maximum':65536}}, 'required':['ref'],'additionalProperties':False}},

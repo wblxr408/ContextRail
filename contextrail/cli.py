@@ -23,6 +23,8 @@ PROJECT_COMMANDS = ("project-info", "project-init", "capture-result", "mcp", "br
                     "directory-sync", "directory-status", "directory-memory-enqueue", "redact-evidence", "event-import", "timeline", "timeline-reindex", "query", "brief", "memory-note", "memory-consolidate", "memory-preload", "memory-source", "memory-feedback", "memory-feedback-report", "metrics", "efficiency", "record-request",
                     "recover", "resume-bind", "resume-offer", "resume-accept", "resume-abort", "intent-project", "workscene")
 
+PROJECT_COMMANDS += ("memory-graph",)
+
 
 def serve(tools: ContextTools, source: TextIO, sink: TextIO, *, max_request_chars: int = 65536) -> None:
     while True:
@@ -106,7 +108,11 @@ def parser() -> argparse.ArgumentParser:
         if command in {'mcp','query','status','metrics','file-history','history-details','history-neighborhood','deliverables','deliverable'}:sub.add_argument('--query-binding',type=Path,help='Trusted task/workspace source selection; never supplied by model arguments')
         if command not in ("project-info", "host-hook", "client-toggle", "existing-memory-hook", "client-apply", "client-remove", "memory-save"):
             sub.add_argument("--session", required=True)
-        if command == "project-init":
+        if command == "memory-graph":
+            sub.add_argument("operation", choices=("publish","withdraw","query","page","backlinks"))
+            sub.add_argument("--epoch",type=int,help="Required for owner-authored changes")
+            sub.add_argument("--input",type=Path,help="Bounded JSON object; omit to read stdin")
+        elif command == "project-init":
             sub.add_argument("--objective", required=True)
             sub.add_argument("--provider", default="host")
             sub.add_argument("--model", default="external")
@@ -364,7 +370,22 @@ def project_command(args):
                         output=HostAccounting(store,config.scope,args.session).record_request(packet,final_request=body,**data)
                     except (OSError,ValueError,TypeError,KeyError):raise InvalidRequest('Invalid host packet or observation arguments') from None
             print(canonical(output));return
-        if args.command == "project-init":
+        if args.command == "memory-graph":
+            from .evidence_graph import host_call
+            if args.input:
+                with args.input.open('rb') as f:
+                    raw=f.read(65537)
+            else:
+                raw=sys.stdin.buffer.read(65537)
+            if len(raw)>65536:
+                raise InvalidRequest("Graph input exceeds 64 KiB.")
+            try:
+                data=json.loads(raw)
+            except (ValueError,RecursionError):
+                raise InvalidRequest("Graph input must be a bounded JSON object.") from None
+            print(canonical(host_call(store,config.scope,args.session,args.operation,data,
+                                     epoch=args.epoch,budget=config.response_bytes)))
+        elif args.command == "project-init":
             target = Target(args.session, args.provider, args.model)
             lease = store.create_task(config.scope, target, args.objective, allowed_providers=(args.provider,))
             print(canonical({**config.describe(), "lease": asdict(lease)}))
