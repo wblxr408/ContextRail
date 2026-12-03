@@ -10,6 +10,7 @@ from .semantic import RankedCandidate, RankingResult, _terms
 
 EMBEDDING = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 RERANKER = "BAAI/bge-reranker-base"
+_HOST_SETTING = object()
 
 
 class LocalHybridRanker:
@@ -20,9 +21,24 @@ class LocalHybridRanker:
     encode rank order only. The planner retains responsibility for mandatory material.
     """
 
-    def __init__(self, cache_dir):
+    def __init__(self, cache_dir, *, min_rerank_score=_HOST_SETTING):
         self.cache_dir = str(Path(cache_dir).expanduser())
         self.encoder = self.cross = None
+        # This is the deployed cross-encoder's raw score, not a probability.
+        # An explicit None disables even an inherited host threshold.
+        if min_rerank_score is _HOST_SETTING:
+            min_rerank_score = os.environ.get("RAIL_MIN_RERANK_SCORE", "").strip() or None
+        self.min_rerank_score = None
+        if min_rerank_score is not None:
+            if isinstance(min_rerank_score, bool):
+                raise InvalidRequest("The minimum rerank score must be a finite number.")
+            try:
+                value = float(min_rerank_score)
+            except (TypeError, ValueError, OverflowError):
+                raise InvalidRequest("The minimum rerank score must be a finite number.") from None
+            if not math.isfinite(value):
+                raise InvalidRequest("The minimum rerank score must be a finite number.")
+            self.min_rerank_score = value
 
     def _load(self):
         if self.cross is not None:
@@ -89,7 +105,9 @@ class LocalHybridRanker:
         scores=[float(s) for s in self.cross.rerank(query,[previews[k] for k in pool],batch_size=2)]
         if len(scores)!=len(pool) or not all(map(math.isfinite,scores)):
             raise Unavailable("Reranker returned incomplete or non-finite scores.")
-        return [k for k,_ in sorted(zip(pool,scores),key=lambda x:(-x[1],-fused[x[0]],x[0]))[:limit]]
+        eligible_scores = ((k, s) for k, s in zip(pool, scores)
+                           if self.min_rerank_score is None or s >= self.min_rerank_score)
+        return [k for k,_ in sorted(eligible_scores,key=lambda x:(-x[1],-fused[x[0]],x[0]))[:limit]]
 
     def rank(self, query, index, texts, *, config=None):
         # Use only index membership. Host-supplied extra texts must never join a pool.
