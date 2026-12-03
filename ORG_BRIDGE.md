@@ -23,6 +23,8 @@ python -m contextrail.org_knowledge --tenant local --project integration --branc
 uv run --no-project --with prov==3.2.3 --with 'jsonschema[format]==4.25.1' python research/replay_bridge_exchange.py --bridge-checkout D:/sandbox/context-bridge-org
 ```
 
+复演使用正式的带案例简表登记并冻结两个版本。每版使用各自的原文、可核对的引句与范围内外案例，由另一位成员发布。
+
 [重放程序](research/replay_bridge_exchange.py)只把独立解析器和 JSON Schema 验证库用于验收，Rail 日常运行不需要这些包，也不需要 Bridge 仓库安装为 Python 依赖。首次验证可联网取得固定公开 Schema。离线时将 [W3C PROV-JSON Schema](https://www.w3.org/submissions/prov-json/schema) 与 [OpenLineage 2-0-2 Schema](https://openlineage.io/spec/2-0-2/OpenLineage.json) 的原文分别保存为 `prov-schema.json`、`OpenLineage.json`，向重放程序传 `--schema-dir <目录>`。依赖包也需要预先可用。
 
 | 在验收中发生的实际操作 | 观察结果 |

@@ -119,7 +119,9 @@ def replay(bridge,specs):
                     demanded(len(data)<=budget,'Actual Rail UTF-8 output exceeded the acceptance budget')
                     return json.loads(data)
                 def propose(base,text):
-                    return http('owner','propose',rule=rule,scope=scope,base=base,text=text,source='差旅手册 §13')
+                    return http('owner','propose-reviewed',rule=rule,scope=scope,base=base,text=text,
+                        source='差旅手册 §13' if base==0 else '差旅手册 §13 修订版',source_text=text,quote=text,
+                        operation='办理差旅报销',outside_operation='购买办公桌',outcome='review',fact_at='2026-12-01T09:00:00+08:00')
                 def uses():
                     return len(http('owner','view')['uses'])
                 propose(0,'报销时须提供车票。')
