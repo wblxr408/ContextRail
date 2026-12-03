@@ -1,5 +1,7 @@
 # ContextRail
 
+面向新会话的[来源核对、记忆巩固与预算选材](EVIDENCE_MEMORY.md)提供命令行、Python 和只读工具入口，并附同模型的小样本对照。
+
 **本地面板更新（2026-11-09）**。ContextRail 和 Context Bridge 各有独立页面和导航，采用同一套 Maple Ridge House 暖灰浮雕样式。
 
 - 运行 `./Open-ContextRailUI.ps1 -Page /rail`，查看采集、任务连续性、文件历史和交付物。

@@ -1,0 +1,44 @@
+{
+  "parcel": {
+    "examined": 10,
+    "admitted": 10,
+    "rejected": {},
+    "older_notes_unexamined": false,
+    "model_calls": 0
+  },
+  "room": {
+    "examined": 10,
+    "admitted": 10,
+    "rejected": {},
+    "older_notes_unexamined": false,
+    "model_calls": 0
+  },
+  "warranty": {
+    "examined": 10,
+    "admitted": 10,
+    "rejected": {},
+    "older_notes_unexamined": false,
+    "model_calls": 0
+  },
+  "printing": {
+    "examined": 10,
+    "admitted": 10,
+    "rejected": {},
+    "older_notes_unexamined": false,
+    "model_calls": 0
+  },
+  "studio": {
+    "examined": 10,
+    "admitted": 10,
+    "rejected": {},
+    "older_notes_unexamined": false,
+    "model_calls": 0
+  },
+  "archive": {
+    "examined": 10,
+    "admitted": 10,
+    "rejected": {},
+    "older_notes_unexamined": false,
+    "model_calls": 0
+  }
+}

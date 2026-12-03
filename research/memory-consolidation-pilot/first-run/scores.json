@@ -1,0 +1,24 @@
+{
+  "A": {
+    "attempted": 6,
+    "service_responses": 6,
+    "revised_cases": 4,
+    "revised_adherence": 2,
+    "all_current_adherence": 3,
+    "task_complete": 3,
+    "selected_current_record": 3,
+    "input_tokens": 1899,
+    "output_tokens": 94
+  },
+  "B": {
+    "attempted": 6,
+    "service_responses": 6,
+    "revised_cases": 4,
+    "revised_adherence": 2,
+    "all_current_adherence": 4,
+    "task_complete": 4,
+    "selected_current_record": 6,
+    "input_tokens": 2235,
+    "output_tokens": 104
+  }
+}

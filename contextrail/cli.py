@@ -20,7 +20,7 @@ PROJECT_COMMANDS = ("project-info", "project-init", "capture-result", "mcp", "br
                     "bridge-receipt", "status", "deliverable-register", "deliverables", "deliverable", "file-history", "history-details", "history-neighborhood", "checkpoints", "search", "continue", "explain",
                     "client-prepare", "host-hook", "client-toggle", "existing-memory-hook", "client-apply", "client-remove", "memory-save", "extract-result", "batch-read",
                     "search-indexed", "index-status", "index-rebuild", "result-search",
-                    "directory-sync", "directory-status", "directory-memory-enqueue", "redact-evidence", "event-import", "timeline", "timeline-reindex", "query", "brief", "metrics", "efficiency", "record-request",
+                    "directory-sync", "directory-status", "directory-memory-enqueue", "redact-evidence", "event-import", "timeline", "timeline-reindex", "query", "brief", "memory-note", "memory-consolidate", "memory-preload", "metrics", "efficiency", "record-request",
                     "recover", "resume-bind", "resume-offer", "resume-accept", "resume-abort", "intent-project", "workscene")
 
 
@@ -110,6 +110,17 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--objective", required=True)
             sub.add_argument("--provider", default="host")
             sub.add_argument("--model", default="external")
+        elif command == "memory-note":
+            sub.add_argument("--epoch", required=True, type=int)
+            sub.add_argument("--source-ref", required=True, help="Exact reference to a previously captured source")
+            sub.add_argument("--kind", required=True)
+            sub.add_argument("--text", required=True)
+            sub.add_argument("--supersedes", action="append", default=[])
+        elif command == "memory-consolidate":
+            sub.add_argument("--epoch", required=True, type=int)
+        elif command == "memory-preload":
+            sub.add_argument("--query", required=True)
+            sub.add_argument("--model-cache", type=Path, help="Opt into locally cached multilingual retrieval and reranking models")
         elif command == "capture-result":
             sub.add_argument("--epoch", required=True, type=int)
             sub.add_argument("--result", required=True, help="Host-observed JSON file, or - for stdin")
@@ -343,6 +354,25 @@ def project_command(args):
             target = Target(args.session, args.provider, args.model)
             lease = store.create_task(config.scope, target, args.objective, allowed_providers=(args.provider,))
             print(canonical({**config.describe(), "lease": asdict(lease)}))
+        elif args.command == "memory-note":
+            from .models import Ref
+            try:
+                source = Ref(**json.loads(args.source_ref))
+            except (TypeError, ValueError, RecursionError):
+                raise InvalidRequest("Supply one exact source reference as JSON.") from None
+            item = store.add_task_state(config.scope, Lease(args.session, args.epoch), kind=args.kind, text=args.text,
+                                        sources=(source,), supersedes=tuple(args.supersedes))
+            print(canonical(asdict(item)))
+        elif args.command == "memory-consolidate":
+            from .evidence_memory import consolidate
+            print(canonical(consolidate(store, config.scope, Lease(args.session, args.epoch))))
+        elif args.command == "memory-preload":
+            from .evidence_memory import preload
+            ranker = None
+            if args.model_cache is not None:
+                from .hybrid_ranker import LocalHybridRanker
+                ranker = LocalHybridRanker(cache_dir=args.model_cache)
+            print(canonical(preload(store, config.scope, args.session, args.query, budget=config.response_bytes, ranker=ranker)))
         elif args.command=='query':
             try:
                 raw=args.input.read_bytes() if args.input else sys.stdin.buffer.read(65537)

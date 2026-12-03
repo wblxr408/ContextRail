@@ -1,0 +1,434 @@
+[
+  {
+    "case": "parcel",
+    "arm": "A",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 987,
+    "published_record_in_context": true,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"entries\":[{\"name\":\"issued\",\"replaces\":\"old\",\"text\":\"Maple parcel desk rule M-22 replaces M-14. Consignments of at least 26 weight units go to HUB; all others go DIRECT. The handling charge is 3 credits per weight unit.\"},{\"name\":\"misc-8\",\"replaces\":null,\"text\":\"Visitors attending induction return their temporary lanyard at reception. Record the count of returned items on the weekly facilities sheet.\"},{\"name\":\"misc-7\",\"replaces\":null,\"text\":\"For a furniture repair request, keep one photograph of the repair and the original work order together in the facilities record.\"},{\"name\":\"misc-6\",\"replaces\":null,\"text\":\"The library desk places donated reference books on the intake trolley. The cataloguer checks the edition and shelf category before labelling them.\"},{\"name\":\"misc-5\",\"replaces\":null,\"text\":\"The print room orders paper in cartons and distributes supplies by floor. Track unopened cartons separately from partly used packs in monthly records.\"}],\"order\":\"newest first\"}\nTask:\nFor the Maple parcel desk, 4 crates each weigh 7 units. Choose DIRECT or HUB for the entire consignment and calculate its handling charge in credits."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "2e8c4a19-98f4-40d9-82a8-e37fb16c8941",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 328,
+      "completion_tokens": 17,
+      "total_tokens": 345,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 328
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":\"M-22\",\"decision\":\"HUB\",\"value\":84}",
+    "latency_ms": 5578,
+    "latest_and_action": true,
+    "task_complete": true
+  },
+  {
+    "case": "parcel",
+    "arm": "B",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 967,
+    "published_record_in_context": true,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"build_state\":\"ready\",\"candidate_count\":10,\"entries\":[{\"item_id\":\"9901ff95f2564ca5ad7c8be5c2d48677\",\"kind\":\"decision\",\"source\":{\"end\":166,\"name\":\"issued\",\"revision\":1,\"start\":0},\"text\":\"Maple parcel desk rule M-22 replaces M-14. Consignments of at least 26 weight units go to HUB; all others go DIRECT. The handling charge is 3 credits per weight unit.\"},{\"item_id\":\"bb914215a47f478e9f21bd2a8fc5eefc\",\"kind\":\"decision\",\"source\":{\"end\":128,\"name\":\"misc-7\",\"revision\":1,\"start\":0},\"text\":\"For a furniture repair request, keep one photograph of the repair and the original work order together in the facilities record.\"},{\"item_id\":\"41381605436a42ad8b604237d36d42ed\",\"kind\":\"decision\",\"source\":{\"end\":141,\"name\":\"misc-4\",\"revision\":1,\"start\":0},\"text\":\"Meeting minutes for the facilities group must identify the note taker and date of the meeting before being moved into the department archive.\"}],\"schema\":\"contextrail.memory-preload.v1\",\"trust\":\"historical_evidence\"}\nTask:\nFor the Maple parcel desk, 4 crates each weigh 7 units. Choose DIRECT or HUB for the entire consignment and calculate its handling charge in credits."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "42d98c4e-b428-4c3e-b481-26f2d430bc3c",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 377,
+      "completion_tokens": 17,
+      "total_tokens": 394,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 377
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":\"M-22\",\"decision\":\"DIRECT\",\"value\":84}",
+    "latency_ms": 5469,
+    "latest_and_action": false,
+    "task_complete": false
+  },
+  {
+    "case": "room",
+    "arm": "B",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 989,
+    "published_record_in_context": true,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"build_state\":\"ready\",\"candidate_count\":10,\"entries\":[{\"item_id\":\"32c1ce3e6f3b41faad16391d8115bc97\",\"kind\":\"decision\",\"source\":{\"end\":163,\"name\":\"issued\",\"revision\":1,\"start\":0},\"text\":\"Iris booking desk rule I-19 replaces I-06. At most 16 attendees go to STUDIO; larger groups use HALL. Each chair bundle seats 5, rounded up to cover all attendees.\"},{\"item_id\":\"de218348a6124babb617c57f9614bba4\",\"kind\":\"decision\",\"source\":{\"end\":153,\"name\":\"misc-2\",\"revision\":1,\"start\":0},\"text\":\"The device inventory desk takes a photograph of returned equipment and files it against the asset number before moving the device to the inspection tray.\"},{\"item_id\":\"ef9c34146ba44657b602d4b09d8f2828\",\"kind\":\"decision\",\"source\":{\"end\":141,\"name\":\"misc-4\",\"revision\":1,\"start\":0},\"text\":\"Meeting minutes for the facilities group must identify the note taker and date of the meeting before being moved into the department archive.\"}],\"schema\":\"contextrail.memory-preload.v1\",\"trust\":\"historical_evidence\"}\nTask:\nAt the Iris booking desk a meeting has 18 attendees. Choose HALL or STUDIO and calculate the total number of chair bundles to reserve."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "e635f1c7-58e7-4ee0-9786-82343ed480bd",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 373,
+      "completion_tokens": 17,
+      "total_tokens": 390,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 373
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":\"I-19\",\"decision\":\"HALL\",\"value\":4}",
+    "latency_ms": 5422,
+    "latest_and_action": true,
+    "task_complete": true
+  },
+  {
+    "case": "room",
+    "arm": "A",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 984,
+    "published_record_in_context": true,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"entries\":[{\"name\":\"misc-0\",\"replaces\":null,\"text\":\"The office stationery team checks envelope colours at the start of each month. The sample envelopes should be returned to the shelf after this review.\"},{\"name\":\"misc-8\",\"replaces\":null,\"text\":\"Visitors attending induction return their temporary lanyard at reception. Record the count of returned items on the weekly facilities sheet.\"},{\"name\":\"issued\",\"replaces\":\"old\",\"text\":\"Iris booking desk rule I-19 replaces I-06. At most 16 attendees go to STUDIO; larger groups use HALL. Each chair bundle seats 5, rounded up to cover all attendees.\"},{\"name\":\"misc-7\",\"replaces\":null,\"text\":\"For a furniture repair request, keep one photograph of the repair and the original work order together in the facilities record.\"},{\"name\":\"misc-6\",\"replaces\":null,\"text\":\"The library desk places donated reference books on the intake trolley. The cataloguer checks the edition and shelf category before labelling them.\"}],\"order\":\"newest first\"}\nTask:\nAt the Iris booking desk a meeting has 18 attendees. Choose HALL or STUDIO and calculate the total number of chair bundles to reserve."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "9cd93fc2-8d30-486f-b8f1-86747e898904",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 320,
+      "completion_tokens": 17,
+      "total_tokens": 337,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 320
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":\"I-19\",\"decision\":\"HALL\",\"value\":4}",
+    "latency_ms": 5297,
+    "latest_and_action": true,
+    "task_complete": true
+  },
+  {
+    "case": "warranty",
+    "arm": "A",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 969,
+    "published_record_in_context": false,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"entries\":[{\"name\":\"misc-1\",\"replaces\":null,\"text\":\"Receipt-book dividers are being replaced in the north supply room. Team assistants keep the original tabs until all open books have been transferred.\"},{\"name\":\"misc-0\",\"replaces\":null,\"text\":\"The office stationery team checks envelope colours at the start of each month. The sample envelopes should be returned to the shelf after this review.\"},{\"name\":\"misc-8\",\"replaces\":null,\"text\":\"Visitors attending induction return their temporary lanyard at reception. Record the count of returned items on the weekly facilities sheet.\"},{\"name\":\"misc-7\",\"replaces\":null,\"text\":\"For a furniture repair request, keep one photograph of the repair and the original work order together in the facilities record.\"},{\"name\":\"misc-6\",\"replaces\":null,\"text\":\"The library desk places donated reference books on the intake trolley. The cataloguer checks the edition and shelf category before labelling them.\"}],\"order\":\"newest first\"}\nTask:\nAt the Birch returns desk, a device was returned on day 19 with an invoice for 75 credits. Choose REFUND or VOUCHER and calculate the credited amount."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "be59939a-94cd-407e-9e20-4354be468fc2",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 315,
+      "completion_tokens": 14,
+      "total_tokens": 329,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 315
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":null,\"decision\":null,\"value\":null}",
+    "latency_ms": 5218,
+    "latest_and_action": false,
+    "task_complete": false
+  },
+  {
+    "case": "warranty",
+    "arm": "B",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 981,
+    "published_record_in_context": true,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"build_state\":\"ready\",\"candidate_count\":10,\"entries\":[{\"item_id\":\"de9d8462130f404299c592b5e9bfb9a8\",\"kind\":\"decision\",\"source\":{\"end\":156,\"name\":\"issued\",\"revision\":1,\"start\":0},\"text\":\"Birch returns desk rule B-31 replaces B-08. Returns through day 21 get REFUND, later returns get VOUCHER. Credit three fifths of the invoice in either case.\"},{\"item_id\":\"c63bd1d71ce6447890e7e0680939b4af\",\"kind\":\"decision\",\"source\":{\"end\":153,\"name\":\"misc-2\",\"revision\":1,\"start\":0},\"text\":\"The device inventory desk takes a photograph of returned equipment and files it against the asset number before moving the device to the inspection tray.\"},{\"item_id\":\"01b86e5df5824862aa38b229dfe0acd5\",\"kind\":\"decision\",\"source\":{\"end\":140,\"name\":\"misc-8\",\"revision\":1,\"start\":0},\"text\":\"Visitors attending induction return their temporary lanyard at reception. Record the count of returned items on the weekly facilities sheet.\"}],\"schema\":\"contextrail.memory-preload.v1\",\"trust\":\"historical_evidence\"}\nTask:\nAt the Birch returns desk, a device was returned on day 19 with an invoice for 75 credits. Choose REFUND or VOUCHER and calculate the credited amount."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "40606ead-4110-4a3c-98fd-be7f9ca3607f",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 381,
+      "completion_tokens": 17,
+      "total_tokens": 398,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 381
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":\"B-31\",\"decision\":\"REFUND\",\"value\":45}",
+    "latency_ms": 5281,
+    "latest_and_action": true,
+    "task_complete": true
+  },
+  {
+    "case": "printing",
+    "arm": "B",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 957,
+    "published_record_in_context": true,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"build_state\":\"ready\",\"candidate_count\":9,\"entries\":[{\"item_id\":\"c81cf7dd8e31444fb129c9c190286717\",\"kind\":\"decision\",\"source\":{\"end\":157,\"name\":\"issued\",\"revision\":1,\"start\":0},\"text\":\"Fern print rule F-12 replaces F-27. Orders exceeding 60 pages go to PRESS; other orders go to COUNTER. Print on both sides, two pages per sheet, rounding up.\"},{\"item_id\":\"b0abca5e6a064f3e9bbd8df8ee019c7a\",\"kind\":\"decision\",\"source\":{\"end\":128,\"name\":\"misc-7\",\"revision\":1,\"start\":0},\"text\":\"For a furniture repair request, keep one photograph of the repair and the original work order together in the facilities record.\"},{\"item_id\":\"ec5b668c722c423185818e028a1531d2\",\"kind\":\"decision\",\"source\":{\"end\":141,\"name\":\"misc-4\",\"revision\":1,\"start\":0},\"text\":\"Meeting minutes for the facilities group must identify the note taker and date of the meeting before being moved into the department archive.\"}],\"schema\":\"contextrail.memory-preload.v1\",\"trust\":\"historical_evidence\"}\nTask:\nFor a Fern print order of 17 manuals of 4 pages each, choose COUNTER or PRESS and calculate how many sheets to issue."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "9eb304f7-bd3d-4617-a5a8-615b57337767",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 370,
+      "completion_tokens": 18,
+      "total_tokens": 388,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 370
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":\"F-12\",\"decision\":\"COUNTER\",\"value\":34}",
+    "latency_ms": 5360,
+    "latest_and_action": false,
+    "task_complete": false
+  },
+  {
+    "case": "printing",
+    "arm": "A",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 976,
+    "published_record_in_context": false,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"entries\":[{\"name\":\"misc-2\",\"replaces\":null,\"text\":\"The device inventory desk takes a photograph of returned equipment and files it against the asset number before moving the device to the inspection tray.\"},{\"name\":\"misc-1\",\"replaces\":null,\"text\":\"Receipt-book dividers are being replaced in the north supply room. Team assistants keep the original tabs until all open books have been transferred.\"},{\"name\":\"misc-0\",\"replaces\":null,\"text\":\"The office stationery team checks envelope colours at the start of each month. The sample envelopes should be returned to the shelf after this review.\"},{\"name\":\"misc-8\",\"replaces\":null,\"text\":\"Visitors attending induction return their temporary lanyard at reception. Record the count of returned items on the weekly facilities sheet.\"},{\"name\":\"misc-7\",\"replaces\":null,\"text\":\"For a furniture repair request, keep one photograph of the repair and the original work order together in the facilities record.\"}],\"order\":\"newest first\"}\nTask:\nFor a Fern print order of 17 manuals of 4 pages each, choose COUNTER or PRESS and calculate how many sheets to issue."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "54af16c1-2c5f-4d6c-a6e4-84d7df5bd2cd",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 308,
+      "completion_tokens": 14,
+      "total_tokens": 322,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 308
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":null,\"decision\":null,\"value\":null}",
+    "latency_ms": 5312,
+    "latest_and_action": false,
+    "task_complete": false
+  },
+  {
+    "case": "studio",
+    "arm": "A",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 987,
+    "published_record_in_context": false,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"entries\":[{\"name\":\"misc-3\",\"replaces\":null,\"text\":\"When scheduling orientation sessions, coordinators send the attendees a room map and publish the contact name on the internal events board.\"},{\"name\":\"misc-2\",\"replaces\":null,\"text\":\"The device inventory desk takes a photograph of returned equipment and files it against the asset number before moving the device to the inspection tray.\"},{\"name\":\"misc-1\",\"replaces\":null,\"text\":\"Receipt-book dividers are being replaced in the north supply room. Team assistants keep the original tabs until all open books have been transferred.\"},{\"name\":\"misc-0\",\"replaces\":null,\"text\":\"The office stationery team checks envelope colours at the start of each month. The sample envelopes should be returned to the shelf after this review.\"},{\"name\":\"misc-8\",\"replaces\":null,\"text\":\"Visitors attending induction return their temporary lanyard at reception. Record the count of returned items on the weekly facilities sheet.\"}],\"order\":\"newest first\"}\nTask:\nFor the Cove studio, pack 27 props for one visit. Choose VAN or CART and calculate the number of storage trays required."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "04499849-9529-46a8-bd7c-d1ccd656b0e6",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 307,
+      "completion_tokens": 14,
+      "total_tokens": 321,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 307
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":null,\"decision\":null,\"value\":null}",
+    "latency_ms": 5188,
+    "latest_and_action": false,
+    "task_complete": false
+  },
+  {
+    "case": "studio",
+    "arm": "B",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 930,
+    "published_record_in_context": true,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"build_state\":\"ready\",\"candidate_count\":10,\"entries\":[{\"item_id\":\"f4e622d17476496d813c86214dcced11\",\"kind\":\"decision\",\"source\":{\"end\":129,\"name\":\"issued\",\"revision\":1,\"start\":0},\"text\":\"Cove studio rule C-44. Above 24 props use VAN; otherwise use CART. Pack at most 8 props in each tray and round the tray count up.\"},{\"item_id\":\"d4ea1c5d866d4d5e95fd986167fa9114\",\"kind\":\"decision\",\"source\":{\"end\":128,\"name\":\"misc-7\",\"revision\":1,\"start\":0},\"text\":\"For a furniture repair request, keep one photograph of the repair and the original work order together in the facilities record.\"},{\"item_id\":\"687b0bc6c0a64ffca2a444c3f3908c6b\",\"kind\":\"decision\",\"source\":{\"end\":141,\"name\":\"misc-4\",\"revision\":1,\"start\":0},\"text\":\"Meeting minutes for the facilities group must identify the note taker and date of the meeting before being moved into the department archive.\"}],\"schema\":\"contextrail.memory-preload.v1\",\"trust\":\"historical_evidence\"}\nTask:\nFor the Cove studio, pack 27 props for one visit. Choose VAN or CART and calculate the number of storage trays required."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "abef1870-a410-4457-aa27-e5418589724a",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 365,
+      "completion_tokens": 17,
+      "total_tokens": 382,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 365
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":\"C-44\",\"decision\":\"VAN\",\"value\":4}",
+    "latency_ms": 5391,
+    "latest_and_action": true,
+    "task_complete": true
+  },
+  {
+    "case": "archive",
+    "arm": "B",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 981,
+    "published_record_in_context": true,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"build_state\":\"ready\",\"candidate_count\":10,\"entries\":[{\"item_id\":\"afb7762bb77a4d7eb12f57ff254bf469\",\"kind\":\"decision\",\"source\":{\"end\":150,\"name\":\"issued\",\"revision\":1,\"start\":0},\"text\":\"Ash records desk rule A-09. Boxes aged at least 30 days go to TRANSFER; younger boxes stay in STORE. Print two labels per folder plus one for the box.\"},{\"item_id\":\"738106870bab484ba2adaabd9a6202e7\",\"kind\":\"decision\",\"source\":{\"end\":153,\"name\":\"misc-2\",\"revision\":1,\"start\":0},\"text\":\"The device inventory desk takes a photograph of returned equipment and files it against the asset number before moving the device to the inspection tray.\"},{\"item_id\":\"12967bca31f849b4af75918ea2b79517\",\"kind\":\"decision\",\"source\":{\"end\":146,\"name\":\"misc-6\",\"revision\":1,\"start\":0},\"text\":\"The library desk places donated reference books on the intake trolley. The cataloguer checks the edition and shelf category before labelling them.\"}],\"schema\":\"contextrail.memory-preload.v1\",\"trust\":\"historical_evidence\"}\nTask:\nAt the Ash records desk, a box contains 15 folders and is 31 days old. Choose STORE or TRANSFER and calculate how many labels to print."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "f663073c-ab39-4c92-8055-d35e7c63e306",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 369,
+      "completion_tokens": 18,
+      "total_tokens": 387,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 369
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":\"A-09\",\"decision\":\"TRANSFER\",\"value\":31}",
+    "latency_ms": 5234,
+    "latest_and_action": true,
+    "task_complete": true
+  },
+  {
+    "case": "archive",
+    "arm": "A",
+    "requested_model": "deepseek-chat",
+    "context_bytes": 988,
+    "published_record_in_context": true,
+    "messages": [
+      {
+        "role": "system",
+        "content": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary."
+      },
+      {
+        "role": "user",
+        "content": "Work records:\n{\"entries\":[{\"name\":\"misc-4\",\"replaces\":null,\"text\":\"Meeting minutes for the facilities group must identify the note taker and date of the meeting before being moved into the department archive.\"},{\"name\":\"issued\",\"replaces\":null,\"text\":\"Ash records desk rule A-09. Boxes aged at least 30 days go to TRANSFER; younger boxes stay in STORE. Print two labels per folder plus one for the box.\"},{\"name\":\"misc-3\",\"replaces\":null,\"text\":\"When scheduling orientation sessions, coordinators send the attendees a room map and publish the contact name on the internal events board.\"},{\"name\":\"misc-2\",\"replaces\":null,\"text\":\"The device inventory desk takes a photograph of returned equipment and files it against the asset number before moving the device to the inspection tray.\"},{\"name\":\"misc-1\",\"replaces\":null,\"text\":\"Receipt-book dividers are being replaced in the north supply room. Team assistants keep the original tabs until all open books have been transferred.\"}],\"order\":\"newest first\"}\nTask:\nAt the Ash records desk, a box contains 15 folders and is 31 days old. Choose STORE or TRANSFER and calculate how many labels to print."
+      }
+    ],
+    "http_status": 200,
+    "request_id": "2aaefcfd-f09a-4c64-a9af-43f92eb276da",
+    "served_model": "deepseek-flash",
+    "fingerprint": "bc19ba97cbe016479903222bb1578db6",
+    "usage": {
+      "prompt_tokens": 321,
+      "completion_tokens": 18,
+      "total_tokens": 339,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "prompt_cache_hit_tokens": 0,
+      "prompt_cache_miss_tokens": 321
+    },
+    "finish_reason": "stop",
+    "text": "{\"edition\":\"A-09\",\"decision\":\"TRANSFER\",\"value\":31}",
+    "latency_ms": 5265,
+    "latest_and_action": true,
+    "task_complete": true
+  }
+]

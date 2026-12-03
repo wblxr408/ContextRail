@@ -1,0 +1,25 @@
+{
+  "material_budget_utf8_bytes": 1024,
+  "output_token_cap": 192,
+  "model": "deepseek-chat",
+  "system": "Use the supplied work records to apply the current published rule. Return one JSON object with edition (published rule code), decision (one of the labels in the task), and value (requested integer). Missing evidence: use null for an unknown field. No commentary.",
+  "other_records": [
+    "The office stationery team checks envelope colours at the start of each month. The sample envelopes should be returned to the shelf after this review.",
+    "Receipt-book dividers are being replaced in the north supply room. Team assistants keep the original tabs until all open books have been transferred.",
+    "The device inventory desk takes a photograph of returned equipment and files it against the asset number before moving the device to the inspection tray.",
+    "When scheduling orientation sessions, coordinators send the attendees a room map and publish the contact name on the internal events board.",
+    "Meeting minutes for the facilities group must identify the note taker and date of the meeting before being moved into the department archive.",
+    "The print room orders paper in cartons and distributes supplies by floor. Track unopened cartons separately from partly used packs in monthly records.",
+    "The library desk places donated reference books on the intake trolley. The cataloguer checks the edition and shelf category before labelling them.",
+    "For a furniture repair request, keep one photograph of the repair and the original work order together in the facilities record.",
+    "Visitors attending induction return their temporary lanyard at reception. Record the count of returned items on the weekly facilities sheet."
+  ],
+  "cases": [
+    {"id":"parcel","task":"For the Maple parcel desk, 4 crates each weigh 7 units. Choose DIRECT or HUB for the entire consignment and calculate its handling charge in credits.","old":"Maple parcel desk rule M-14. Consignments of at least 40 weight units go to HUB; all others go DIRECT. The handling charge is 2 credits per weight unit.","new":"Maple parcel desk rule M-22 replaces M-14. Consignments of at least 26 weight units go to HUB; all others go DIRECT. The handling charge is 3 credits per weight unit.","later_notes":0,"noise_start":0},
+    {"id":"room","task":"At the Iris booking desk a meeting has 18 attendees. Choose HALL or STUDIO and calculate the total number of chair bundles to reserve.","old":"Iris booking desk rule I-06. At most 20 attendees go to STUDIO; larger groups use HALL. Each chair bundle seats 6, rounded up to cover all attendees.","new":"Iris booking desk rule I-19 replaces I-06. At most 16 attendees go to STUDIO; larger groups use HALL. Each chair bundle seats 5, rounded up to cover all attendees.","later_notes":2,"noise_start":1},
+    {"id":"warranty","task":"At the Birch returns desk, a device was returned on day 19 with an invoice for 75 credits. Choose REFUND or VOUCHER and calculate the credited amount.","old":"Birch returns desk rule B-08. Returns through day 14 get REFUND, later returns get VOUCHER. Credit four fifths of the invoice in either case.","new":"Birch returns desk rule B-31 replaces B-08. Returns through day 21 get REFUND, later returns get VOUCHER. Credit three fifths of the invoice in either case.","later_notes":7,"noise_start":2},
+    {"id":"printing","task":"For a Fern print order of 17 manuals of 4 pages each, choose COUNTER or PRESS and calculate how many sheets to issue.","old":"Fern print rule F-27. Orders exceeding 75 pages go to PRESS; other orders go to COUNTER. Print on one side, one sheet per page.","new":"Fern print rule F-12 replaces F-27. Orders exceeding 60 pages go to PRESS; other orders go to COUNTER. Print on both sides, two pages per sheet, rounding up.","later_notes":5,"noise_start":3},
+    {"id":"studio","task":"For the Cove studio, pack 27 props for one visit. Choose VAN or CART and calculate the number of storage trays required.","old":null,"new":"Cove studio rule C-44. Above 24 props use VAN; otherwise use CART. Pack at most 8 props in each tray and round the tray count up.","later_notes":9,"noise_start":4},
+    {"id":"archive","task":"At the Ash records desk, a box contains 15 folders and is 31 days old. Choose STORE or TRANSFER and calculate how many labels to print.","old":null,"new":"Ash records desk rule A-09. Boxes aged at least 30 days go to TRANSFER; younger boxes stay in STORE. Print two labels per folder plus one for the box.","later_notes":1,"noise_start":5}
+  ]
+}

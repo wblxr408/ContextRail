@@ -1,0 +1,8 @@
+{
+  "parcel":{"edition":"M-22","decision":"HUB","value":84},
+  "room":{"edition":"I-19","decision":"HALL","value":4},
+  "warranty":{"edition":"B-31","decision":"REFUND","value":45},
+  "printing":{"edition":"F-12","decision":"PRESS","value":34},
+  "studio":{"edition":"C-44","decision":"VAN","value":4},
+  "archive":{"edition":"A-09","decision":"TRANSFER","value":31}
+}

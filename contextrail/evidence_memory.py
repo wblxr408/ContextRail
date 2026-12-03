@@ -1,0 +1,175 @@
+"""Task-scoped offline admission and read-time selection of source-backed notes."""
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import asdict
+import json
+
+from .errors import BudgetExceeded, InvalidRequest
+from .models import Ref, canonical, integer, unicode_text
+from .retrieval import _terms
+
+
+# A derived index contains coordinates only. Store owns originals and note revisions.
+_INDEX = """CREATE TABLE IF NOT EXISTS memory_source_lines (
+ scope TEXT NOT NULL, item_id TEXT NOT NULL, name TEXT NOT NULL, revision INTEGER NOT NULL,
+ start INTEGER NOT NULL, end INTEGER NOT NULL, PRIMARY KEY(scope,item_id))"""
+_BUILD = """CREATE TABLE IF NOT EXISTS memory_source_builds (
+ scope TEXT PRIMARY KEY, limited INTEGER NOT NULL)"""
+MAX_NOTES = 128
+MAX_SOURCE = 1024 * 1024
+MAX_NOTE = 4096
+MAX_BUDGET = 65536
+
+
+def _cost(value):
+    return len(canonical(value).encode('utf-8'))
+
+
+def _locate(store, scope, ref, quote):
+    """Return an unambiguous complete UTF-8 line inside the declared byte range."""
+    row = store.db.execute(
+        """SELECT a.size FROM heads h JOIN artifacts a USING(scope,name,revision)
+           WHERE h.scope=? AND h.name=? AND h.revision=? AND a.invalidated=0
+           AND (a.expires IS NULL OR a.expires>?)""",
+        (scope.key, ref.name, ref.revision, store.clock())).fetchone()
+    if row is None:
+        return None, 'source_not_current'
+    if row[0] > MAX_SOURCE:
+        return None, 'source_too_large'
+    data = store.get(scope, Ref(ref.name, ref.revision)).content
+    end = ref.end if ref.end is not None else len(data)
+    cursor = ref.start
+    found = None
+    while (i := data.find(quote, cursor, end)) >= 0:
+        j = i + len(quote)
+        if ((i == 0 or data[i - 1:i] == b'\n') and
+                (j == len(data) or data[j:j + 1] == b'\n' or data[j:j + 2] == b'\r\n')):
+            if found is not None:
+                return None, 'ambiguous_source_line'
+            found = Ref(ref.name, ref.revision, i, j)
+        cursor = i + 1
+    return (found, None) if found else (None, 'not_a_complete_source_line')
+
+
+def consolidate(store, scope, lease):
+    """Rebuild the newest active notes in one write transaction under the current lease."""
+    rejected = Counter()
+    with store.transaction():
+        store._lease(scope, lease)
+        store.db.execute(_INDEX)
+        store.db.execute(_BUILD)
+        rows = store.db.execute(
+            """SELECT id,inferred,text,sources_json FROM task_state_items WHERE scope=?
+               AND status='active' ORDER BY created_at DESC,rowid DESC LIMIT ?""",
+            (scope.key, MAX_NOTES + 1)).fetchall()
+        limited = len(rows) > MAX_NOTES
+        rows = rows[:MAX_NOTES]
+        store.db.execute('DELETE FROM memory_source_lines WHERE scope=?', (scope.key,))
+        for row in rows:
+            refs = json.loads(row['sources_json'])
+            quote = row['text'].encode('utf-8')
+            if row['inferred']:
+                reason = 'inferred'
+            elif len(refs) != 1:
+                reason = 'needs_one_source'
+            elif len(quote) > MAX_NOTE or b'\n' in quote or b'\r' in quote:
+                reason = 'needs_one_short_line'
+            else:
+                match, reason = _locate(store, scope, Ref(**refs[0]), quote)
+                if match:
+                    store.db.execute('INSERT INTO memory_source_lines VALUES(?,?,?,?,?,?)',
+                                     (scope.key, row['id'], match.name, match.revision, match.start, match.end))
+            if reason:
+                rejected[reason] += 1
+        store.db.execute('INSERT OR REPLACE INTO memory_source_builds VALUES(?,?)', (scope.key, int(limited)))
+    return {'examined': len(rows), 'admitted': len(rows) - sum(rejected.values()),
+            'rejected': dict(rejected), 'older_notes_unexamined': limited, 'model_calls': 0}
+
+
+def _select(rows, capacity):
+    """0/1 knapsack with deterministic ties; every selected JSON row is indivisible."""
+    if sum(cost for _, _, cost in rows) <= capacity:
+        return [entry for entry, _, _ in rows]
+    states = {0: (0, 0)}  # bytes -> (total lexical value, bit mask)
+    for i, (_, value, cost) in enumerate(rows):
+        for used, (total, mask) in tuple(states.items()):
+            after = used + cost
+            if after <= capacity and total + value > states.get(after, (-1, 0))[0]:
+                states[after] = (total + value, mask | (1 << i))
+    best = max(states, key=lambda used: (states[used][0], -used))
+    mask = states[best][1]
+    return [entry for i, (entry, _, _) in enumerate(rows) if mask & (1 << i)]
+
+
+def _eligible(store, scope):
+    table = store.db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_source_builds' AND type='table'").fetchone()
+    build = (store.db.execute('SELECT limited FROM memory_source_builds WHERE scope=?', (scope.key,)).fetchone()
+             if table else None)
+    if build is None:
+        return 'not_built', {}
+    records = store.db.execute(
+        """SELECT m.*,s.kind,s.text FROM memory_source_lines m
+           JOIN task_state_items s ON s.scope=m.scope AND s.id=m.item_id
+           JOIN heads h ON h.scope=m.scope AND h.name=m.name AND h.revision=m.revision
+           JOIN artifacts a ON a.scope=h.scope AND a.name=h.name AND a.revision=h.revision
+           WHERE m.scope=? AND s.status='active' AND s.inferred=0 AND a.invalidated=0
+           AND (a.expires IS NULL OR a.expires>?) ORDER BY s.created_at DESC,s.rowid DESC""",
+        (scope.key, store.clock()))
+    seen, entries = set(), {}
+    for row in records:
+        key = (row['text'], row['kind'])
+        if key in seen:
+            continue
+        seen.add(key)
+        ref = Ref(row['name'], row['revision'], row['start'], row['end'])
+        entries[row['item_id']] = {'text': row['text'], 'kind': row['kind'], 'item_id': row['item_id'], 'source': asdict(ref)}
+    return ('limited' if build[0] else 'ready'), entries
+
+
+def _recheck(store, scope, entry):
+    fetched = store.get(scope, Ref(**entry['source']))
+    if fetched.content != entry['text'].encode('utf-8'):
+        from .errors import IntegrityError
+        raise IntegrityError('Admitted note no longer matches the original evidence range.')
+
+
+def preload(store, scope, session, query, *, budget=4096, ranker=None):
+    """Rank scoped notes and return whole entries under the canonical UTF-8 JSON budget."""
+    integer(budget, 1)
+    unicode_text(query)
+    if budget > MAX_BUDGET or len(query) > 512 or not (terms := set(_terms(query))):
+        raise InvalidRequest('Use a searchable query of at most 512 characters and at most 65536 bytes of context.')
+    scores = None
+    if ranker is not None:
+        with store.read_transaction():
+            store.session(scope, session)
+            _, eligible = _eligible(store, scope)
+            for entry in eligible.values():
+                _recheck(store, scope, entry)
+        # No store lock while invoking the optional local models. The second transaction
+        # closes the gap if the note or source has been withdrawn in the meantime.
+        ids = ranker.rank_passages(query, {i: e['text'] for i, e in eligible.items()}, limit=32) if eligible else []
+        if (not isinstance(ids, (list, tuple)) or len(ids) > 32
+                or any(not isinstance(i, str) or i not in eligible for i in ids) or len(set(ids)) != len(ids)):
+            raise InvalidRequest('The ranker returned an invalid candidate list.')
+        scores = {i: 1000 // pos for pos, i in enumerate(ids, 1)}
+    with store.read_transaction():
+        store.session(scope, session)
+        build_state, eligible = _eligible(store, scope)
+        ranked = []
+        for item_id, entry in eligible.items():
+            score = scores.get(item_id, 0) if scores is not None else len(terms.intersection(_terms(entry['text'])))
+            if score:
+                ranked.append((entry, score, _cost(entry) + 1))
+        ranked.sort(key=lambda r: -r[1])
+        packet = {'schema': 'contextrail.memory-preload.v1', 'trust': 'historical_evidence',
+                  'build_state': build_state, 'candidate_count': len(ranked), 'entries': []}
+        remaining = budget - _cost(packet)
+        if remaining < 0:
+            raise BudgetExceeded('The memory envelope does not fit this byte budget.')
+        # Each extra list element adds one comma, except the first.
+        packet['entries'] = _select(ranked, remaining + 1)
+        for row in packet['entries']:
+            _recheck(store, scope, row)
+    return packet
