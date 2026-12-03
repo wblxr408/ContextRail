@@ -87,3 +87,5 @@ python -m unittest tests.test_evidence_memory tests.test_advanced_context.Advanc
 ```
 
 [论文与参考实现调研](research/context-memory-literature.md)解释了 Claude Code 的自动记忆、Anthropic 离线整理实验和 JevRSI 在 BM25 排序及效用门槛上的区别。这里复用机制，未复制其源代码。
+
+如需让本地重排器在低分时留空，可按[独立校准说明](research/memory-consolidation-pilot/second-pass/abstention/README.md)设置本进程的 RAIL_MIN_RERANK_SCORE。该开关默认关闭，仅模型重排路径生效。
