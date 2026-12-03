@@ -1,0 +1,32 @@
+{
+  "library": {
+    "r01":"编号 PV-612-A。校内便携投影仪借用每次上限五天，归还时需退回随附电源线。",
+    "r02":"编号 PV-612-B。教室固定投影仪故障报修由设备管理岗受理，无需办理借用。",
+    "r03":"编号 PV-621-A。音箱外借上限七天，归还时核对音频线。",
+    "r04":"异地出差时，员工须保留列车行程凭证并附到报销申请中；市内通勤不适用。",
+    "r05":"访客打车到办公地点时，接待人登记抵达时间。出租车车票不得替代访客门禁凭证。",
+    "r06":"已发布的作业评分细则如有实质修订，课程组通知所有已评分学生并安排复评。",
+    "r07":"作业提交界面的字体、标题和排版调整不改变评分，无需通知学生参加复评。",
+    "r08":"For a departing employee, the supervisor returns the building badge to reception by the final working day.",
+    "r09":"For a newly hired employee, reception issues a visitor badge until the permanent building badge is delivered.",
+    "r10":"The evening shift sends urgent printer failures to the duty technician. Daytime printer faults use the normal queue.",
+    "r11":"Late shipments of printer cartridges are tracked by the procurement desk and never sent to the duty technician.",
+    "r12":"档案室的借阅原件逐册登记，扫描形成的副本无需签领。月底由值班员核对借还台账。",
+    "r13":"Meeting room reservations must be released within one hour after cancellation, so another team can book the room.",
+    "r14":"The annual archive cleanup labels obsolete copies separately. Every original remains in the lending register."
+  },
+  "queries": {
+    "q01":"PV-612-A",
+    "q02":"PV-612-B",
+    "q03":"我去外地办公坐高铁回来申请差旅费，火车的出行证明要交吗？",
+    "q04":"课程打完分以后重新改了评判标准，要不要让已评分的同学再评一次？",
+    "q05":"同事最后一天离职，主管该把出入大楼的卡交给哪里？",
+    "q06":"The evening printer is broken. Who responds to the fault tonight?",
+    "q07":"版面样式微调但作业评判要求没变，需要重评吗？",
+    "q08":"复印扫描的档案借出时像原件一样需要逐本签收吗？",
+    "q09":"PV-619-Q",
+    "q10":"夜班打印机的墨盒采购发票要保存多少年？",
+    "q11":"What is the maximum annual reimbursement in euros for a home-office chair?",
+    "q12":"玻璃温室种植番茄时土壤酸碱度应是多少？"
+  }
+}

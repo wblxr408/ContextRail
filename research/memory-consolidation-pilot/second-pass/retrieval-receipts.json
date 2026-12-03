@@ -1,0 +1,717 @@
+{
+  "models": {
+    "dense": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    "cross": "BAAI/bge-reranker-base",
+    "dense_local_variant": "faf4aa4225822f3bc6376869cb1164e8e3feedd0",
+    "cross_local_variant": "2cfc18c9415c912f9d8155881c133215df768a70"
+  },
+  "runtime": {
+    "platform": "Windows",
+    "arch": "AMD64",
+    "provider": "CPUExecutionProvider",
+    "threads": 2,
+    "python": "3.12.13",
+    "fastembed": "0.8.1",
+    "onnxruntime": "1.30.0",
+    "model_load_ms": 6796.55
+  },
+  "summary": {
+    "lexical": {
+      "answerable": 8,
+      "hit_at_1": 6,
+      "hit_at_3": 7,
+      "mrr_at_3": 0.8125,
+      "unanswerable": 4,
+      "correctly_empty": 3,
+      "ms_median": 0.1465,
+      "ms_min": 0.046,
+      "ms_max": 1.895
+    },
+    "dense": {
+      "answerable": 8,
+      "hit_at_1": 6,
+      "hit_at_3": 8,
+      "mrr_at_3": 0.875,
+      "unanswerable": 4,
+      "correctly_empty": 1,
+      "ms_median": 161.36450000000002,
+      "ms_min": 152.106,
+      "ms_max": 252.681
+    },
+    "rrf": {
+      "answerable": 8,
+      "hit_at_1": 7,
+      "hit_at_3": 8,
+      "mrr_at_3": 0.9375,
+      "unanswerable": 4,
+      "correctly_empty": 1,
+      "ms_median": 164.9965,
+      "ms_min": 147.553,
+      "ms_max": 221.262
+    },
+    "rerank": {
+      "answerable": 8,
+      "hit_at_1": 8,
+      "hit_at_3": 8,
+      "mrr_at_3": 1.0,
+      "unanswerable": 4,
+      "correctly_empty": 1,
+      "ms_median": 631.6935,
+      "ms_min": 160.674,
+      "ms_max": 677.109
+    }
+  },
+  "queries": [
+    {
+      "id": "q01",
+      "strategy": "lexical",
+      "top3": [
+        "r01"
+      ],
+      "ms": 1.895,
+      "gold": [
+        "r01"
+      ],
+      "category": "exact-code",
+      "gold_rank": 1
+    },
+    {
+      "id": "q01",
+      "strategy": "dense",
+      "top3": [
+        "r01",
+        "r02",
+        "r03"
+      ],
+      "ms": 252.681,
+      "gold": [
+        "r01"
+      ],
+      "category": "exact-code",
+      "gold_rank": 1
+    },
+    {
+      "id": "q01",
+      "strategy": "rrf",
+      "top3": [
+        "r01",
+        "r02",
+        "r03"
+      ],
+      "ms": 147.553,
+      "gold": [
+        "r01"
+      ],
+      "category": "exact-code",
+      "gold_rank": 1
+    },
+    {
+      "id": "q01",
+      "strategy": "rerank",
+      "top3": [
+        "r01",
+        "r02",
+        "r03"
+      ],
+      "ms": 296.296,
+      "gold": [
+        "r01"
+      ],
+      "category": "exact-code",
+      "gold_rank": 1
+    },
+    {
+      "id": "q02",
+      "strategy": "dense",
+      "top3": [
+        "r01",
+        "r02",
+        "r03"
+      ],
+      "ms": 156.356,
+      "gold": [
+        "r02"
+      ],
+      "category": "exact-code",
+      "gold_rank": 2
+    },
+    {
+      "id": "q02",
+      "strategy": "rrf",
+      "top3": [
+        "r02",
+        "r01",
+        "r03"
+      ],
+      "ms": 167.166,
+      "gold": [
+        "r02"
+      ],
+      "category": "exact-code",
+      "gold_rank": 1
+    },
+    {
+      "id": "q02",
+      "strategy": "rerank",
+      "top3": [
+        "r02",
+        "r01",
+        "r03"
+      ],
+      "ms": 298.45,
+      "gold": [
+        "r02"
+      ],
+      "category": "exact-code",
+      "gold_rank": 1
+    },
+    {
+      "id": "q02",
+      "strategy": "lexical",
+      "top3": [
+        "r02"
+      ],
+      "ms": 0.046,
+      "gold": [
+        "r02"
+      ],
+      "category": "exact-code",
+      "gold_rank": 1
+    },
+    {
+      "id": "q03",
+      "strategy": "rrf",
+      "top3": [
+        "r04",
+        "r05",
+        "r08"
+      ],
+      "ms": 172.698,
+      "gold": [
+        "r04"
+      ],
+      "category": "Chinese-paraphrase",
+      "gold_rank": 1
+    },
+    {
+      "id": "q03",
+      "strategy": "rerank",
+      "top3": [
+        "r04",
+        "r05",
+        "r09"
+      ],
+      "ms": 677.109,
+      "gold": [
+        "r04"
+      ],
+      "category": "Chinese-paraphrase",
+      "gold_rank": 1
+    },
+    {
+      "id": "q03",
+      "strategy": "lexical",
+      "top3": [
+        "r04",
+        "r05"
+      ],
+      "ms": 0.168,
+      "gold": [
+        "r04"
+      ],
+      "category": "Chinese-paraphrase",
+      "gold_rank": 1
+    },
+    {
+      "id": "q03",
+      "strategy": "dense",
+      "top3": [
+        "r04",
+        "r05",
+        "r08"
+      ],
+      "ms": 181.27,
+      "gold": [
+        "r04"
+      ],
+      "category": "Chinese-paraphrase",
+      "gold_rank": 1
+    },
+    {
+      "id": "q04",
+      "strategy": "rerank",
+      "top3": [
+        "r06",
+        "r07",
+        "r13"
+      ],
+      "ms": 675.537,
+      "gold": [
+        "r06"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 1
+    },
+    {
+      "id": "q04",
+      "strategy": "lexical",
+      "top3": [
+        "r06",
+        "r07"
+      ],
+      "ms": 0.162,
+      "gold": [
+        "r06"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 1
+    },
+    {
+      "id": "q04",
+      "strategy": "dense",
+      "top3": [
+        "r06",
+        "r07",
+        "r02"
+      ],
+      "ms": 158.141,
+      "gold": [
+        "r06"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 1
+    },
+    {
+      "id": "q04",
+      "strategy": "rrf",
+      "top3": [
+        "r06",
+        "r07",
+        "r02"
+      ],
+      "ms": 149.094,
+      "gold": [
+        "r06"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 1
+    },
+    {
+      "id": "q05",
+      "strategy": "lexical",
+      "top3": [],
+      "ms": 0.143,
+      "gold": [
+        "r08"
+      ],
+      "category": "cross-lingual",
+      "gold_rank": null
+    },
+    {
+      "id": "q05",
+      "strategy": "dense",
+      "top3": [
+        "r08",
+        "r09",
+        "r05"
+      ],
+      "ms": 152.106,
+      "gold": [
+        "r08"
+      ],
+      "category": "cross-lingual",
+      "gold_rank": 1
+    },
+    {
+      "id": "q05",
+      "strategy": "rrf",
+      "top3": [
+        "r08",
+        "r09",
+        "r05"
+      ],
+      "ms": 148.809,
+      "gold": [
+        "r08"
+      ],
+      "category": "cross-lingual",
+      "gold_rank": 1
+    },
+    {
+      "id": "q05",
+      "strategy": "rerank",
+      "top3": [
+        "r08",
+        "r09",
+        "r12"
+      ],
+      "ms": 631.693,
+      "gold": [
+        "r08"
+      ],
+      "category": "cross-lingual",
+      "gold_rank": 1
+    },
+    {
+      "id": "q06",
+      "strategy": "dense",
+      "top3": [
+        "r10",
+        "r02",
+        "r03"
+      ],
+      "ms": 161.959,
+      "gold": [
+        "r10"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 1
+    },
+    {
+      "id": "q06",
+      "strategy": "rrf",
+      "top3": [
+        "r10",
+        "r11",
+        "r08"
+      ],
+      "ms": 162.827,
+      "gold": [
+        "r10"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 1
+    },
+    {
+      "id": "q06",
+      "strategy": "rerank",
+      "top3": [
+        "r10",
+        "r11",
+        "r09"
+      ],
+      "ms": 630.076,
+      "gold": [
+        "r10"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 1
+    },
+    {
+      "id": "q06",
+      "strategy": "lexical",
+      "top3": [
+        "r10",
+        "r11",
+        "r08"
+      ],
+      "ms": 0.141,
+      "gold": [
+        "r10"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 1
+    },
+    {
+      "id": "q07",
+      "strategy": "rrf",
+      "top3": [
+        "r06",
+        "r07",
+        "r02"
+      ],
+      "ms": 158.879,
+      "gold": [
+        "r07"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 2
+    },
+    {
+      "id": "q07",
+      "strategy": "rerank",
+      "top3": [
+        "r07",
+        "r06",
+        "r02"
+      ],
+      "ms": 631.694,
+      "gold": [
+        "r07"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 1
+    },
+    {
+      "id": "q07",
+      "strategy": "lexical",
+      "top3": [
+        "r06",
+        "r07"
+      ],
+      "ms": 0.225,
+      "gold": [
+        "r07"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 2
+    },
+    {
+      "id": "q07",
+      "strategy": "dense",
+      "top3": [
+        "r06",
+        "r07",
+        "r02"
+      ],
+      "ms": 162.614,
+      "gold": [
+        "r07"
+      ],
+      "category": "nearby-scope",
+      "gold_rank": 2
+    },
+    {
+      "id": "q08",
+      "strategy": "rerank",
+      "top3": [
+        "r12",
+        "r14",
+        "r07"
+      ],
+      "ms": 674.241,
+      "gold": [
+        "r12"
+      ],
+      "category": "Chinese-paraphrase",
+      "gold_rank": 1
+    },
+    {
+      "id": "q08",
+      "strategy": "lexical",
+      "top3": [
+        "r12"
+      ],
+      "ms": 0.15,
+      "gold": [
+        "r12"
+      ],
+      "category": "Chinese-paraphrase",
+      "gold_rank": 1
+    },
+    {
+      "id": "q08",
+      "strategy": "dense",
+      "top3": [
+        "r12",
+        "r14",
+        "r06"
+      ],
+      "ms": 158.4,
+      "gold": [
+        "r12"
+      ],
+      "category": "Chinese-paraphrase",
+      "gold_rank": 1
+    },
+    {
+      "id": "q08",
+      "strategy": "rrf",
+      "top3": [
+        "r12",
+        "r14",
+        "r06"
+      ],
+      "ms": 221.262,
+      "gold": [
+        "r12"
+      ],
+      "category": "Chinese-paraphrase",
+      "gold_rank": 1
+    },
+    {
+      "id": "q09",
+      "strategy": "lexical",
+      "top3": [],
+      "ms": 0.103,
+      "gold": [],
+      "category": "unseen-code",
+      "gold_rank": null
+    },
+    {
+      "id": "q09",
+      "strategy": "dense",
+      "top3": [
+        "r01",
+        "r03",
+        "r02"
+      ],
+      "ms": 174.342,
+      "gold": [],
+      "category": "unseen-code",
+      "gold_rank": null
+    },
+    {
+      "id": "q09",
+      "strategy": "rrf",
+      "top3": [
+        "r01",
+        "r03",
+        "r02"
+      ],
+      "ms": 178.931,
+      "gold": [],
+      "category": "unseen-code",
+      "gold_rank": null
+    },
+    {
+      "id": "q09",
+      "strategy": "rerank",
+      "top3": [
+        "r01",
+        "r03",
+        "r02"
+      ],
+      "ms": 338.659,
+      "gold": [],
+      "category": "unseen-code",
+      "gold_rank": null
+    },
+    {
+      "id": "q10",
+      "strategy": "dense",
+      "top3": [
+        "r10",
+        "r03",
+        "r12"
+      ],
+      "ms": 160.77,
+      "gold": [],
+      "category": "missing-attribute",
+      "gold_rank": null
+    },
+    {
+      "id": "q10",
+      "strategy": "rrf",
+      "top3": [
+        "r10",
+        "r03",
+        "r12"
+      ],
+      "ms": 172.644,
+      "gold": [],
+      "category": "missing-attribute",
+      "gold_rank": null
+    },
+    {
+      "id": "q10",
+      "strategy": "rerank",
+      "top3": [
+        "r11",
+        "r10",
+        "r12"
+      ],
+      "ms": 636.49,
+      "gold": [],
+      "category": "missing-attribute",
+      "gold_rank": null
+    },
+    {
+      "id": "q10",
+      "strategy": "lexical",
+      "top3": [],
+      "ms": 0.092,
+      "gold": [],
+      "category": "missing-attribute",
+      "gold_rank": null
+    },
+    {
+      "id": "q11",
+      "strategy": "rrf",
+      "top3": [
+        "r08",
+        "r09",
+        "r13"
+      ],
+      "ms": 173.291,
+      "gold": [],
+      "category": "absent-topic-English",
+      "gold_rank": null
+    },
+    {
+      "id": "q11",
+      "strategy": "rerank",
+      "top3": [
+        "r08",
+        "r12",
+        "r10"
+      ],
+      "ms": 636.247,
+      "gold": [],
+      "category": "absent-topic-English",
+      "gold_rank": null
+    },
+    {
+      "id": "q11",
+      "strategy": "lexical",
+      "top3": [
+        "r14",
+        "r08",
+        "r09"
+      ],
+      "ms": 0.096,
+      "gold": [],
+      "category": "absent-topic-English",
+      "gold_rank": null
+    },
+    {
+      "id": "q11",
+      "strategy": "dense",
+      "top3": [
+        "r08",
+        "r09",
+        "r13"
+      ],
+      "ms": 164.361,
+      "gold": [],
+      "category": "absent-topic-English",
+      "gold_rank": null
+    },
+    {
+      "id": "q12",
+      "strategy": "rerank",
+      "top3": [],
+      "ms": 160.674,
+      "gold": [],
+      "category": "absent-topic-Chinese",
+      "gold_rank": null
+    },
+    {
+      "id": "q12",
+      "strategy": "lexical",
+      "top3": [],
+      "ms": 0.162,
+      "gold": [],
+      "category": "absent-topic-Chinese",
+      "gold_rank": null
+    },
+    {
+      "id": "q12",
+      "strategy": "dense",
+      "top3": [],
+      "ms": 157.023,
+      "gold": [],
+      "category": "absent-topic-Chinese",
+      "gold_rank": null
+    },
+    {
+      "id": "q12",
+      "strategy": "rrf",
+      "top3": [],
+      "ms": 153.211,
+      "gold": [],
+      "category": "absent-topic-Chinese",
+      "gold_rank": null
+    }
+  ]
+}
