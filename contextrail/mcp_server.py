@@ -34,8 +34,9 @@ async def run_stdio(tools: ContextTools):
         if org_knowledge.binding(tools.scope):definitions.append(org_knowledge.TOOL)
         result=[]
         for item in definitions:
-            annotations=types.ToolAnnotations(**({'read_only_hint':True,'destructive_hint':False,'idempotent_hint':True,'open_world_hint':False}
-                if sdk_v2 else {'readOnlyHint':True,'destructiveHint':False,'idempotentHint':True,'openWorldHint':False}))
+            external=item['name']=='context.organization_rule'
+            annotations=types.ToolAnnotations(**({'read_only_hint':True,'destructive_hint':False,'idempotent_hint':True,'open_world_hint':external}
+                if sdk_v2 else {'readOnlyHint':True,'destructiveHint':False,'idempotentHint':True,'openWorldHint':external}))
             result.append(types.Tool(name=item['name'],description=item['description'],annotations=annotations,
                 **({'input_schema':item['input_schema']} if sdk_v2 else {'inputSchema':item['input_schema']})))
         return result
