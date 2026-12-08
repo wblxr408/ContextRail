@@ -10,6 +10,7 @@ import json
 from .errors import BudgetExceeded, InvalidRequest, NotFound
 from .models import Ref, canonical, integer, unicode_text
 from .retrieval import _terms
+from . import outcome_retrieval
 
 
 # A derived index contains coordinates only. Store owns originals and note revisions.
@@ -84,6 +85,7 @@ def consolidate(store, scope, lease):
                                      (scope.key, row['id'], match.name, match.revision, match.start, match.end))
             if reason:
                 rejected[reason] += 1
+        outcome_retrieval.refresh_utility(store.db, scope)
         store.db.execute('INSERT OR REPLACE INTO memory_source_builds VALUES(?,?)', (scope.key, int(limited)))
     return {'examined': len(rows), 'admitted': len(rows) - sum(rejected.values()),
             'rejected': dict(rejected), 'older_notes_unexamined': limited, 'model_calls': 0}
@@ -153,32 +155,40 @@ def _item_id(handle):
 
 
 def _short(row):
-    return {'ref': _handle(row['item_id']), 'text': row['text']}
+    item = {'ref': _handle(row['item_id']), 'text': row['text']}
+    if 'leading_route' in row:
+        item['leading_route'] = row['leading_route']
+    return item
 
 
 def compact_packet(packet):
     """Project previously selected entries, preserving their content and order."""
-    return {'state': packet['build_state'], 'evidence': [_short(row) for row in packet['entries']]}
+    compact = {'state': packet['build_state'], 'evidence': [_short(row) for row in packet['entries']]}
+    if 'source_task' in packet:
+        compact['source_task'] = packet['source_task']
+    return compact
 
 
-def resolve_memory(store, scope, session, handle, *, budget=8192):
+def resolve_memory(store, scope, session, handle, *, budget=8192, source_task=None):
     """Resolve the active note inside its task scope, respecting withdrawal and byte budget."""
     integer(budget, 1)
     if budget > MAX_BUDGET:
         raise InvalidRequest('Readback cannot exceed 65536 bytes.')
     with store.read_transaction():
-        store.session(scope, session)
+        scope = outcome_retrieval.read_scope(store, scope, session, source_task)
         _, eligible = _eligible(store, scope)
         entry = eligible.get(_item_id(handle))
         if entry is None:
             raise NotFound('The memory reference is unavailable in this task.')
         _recheck(store, scope, entry)
+        if source_task is not None:
+            entry = {**entry, 'source_task':source_task}
         if _cost(entry) > budget:
             raise BudgetExceeded('The complete source line and coordinates do not fit the readback budget.')
         return entry
 
 
-def preload(store, scope, session, query, *, budget=4096, ranker=None, form="full"):
+def preload(store, scope, session, query, *, budget=4096, ranker=None, form="full", policy="baseline", source_task=None):
     """Rank scoped notes and return whole entries under the canonical UTF-8 JSON budget."""
     integer(budget, 1)
     unicode_text(query)
@@ -186,13 +196,15 @@ def preload(store, scope, session, query, *, budget=4096, ranker=None, form="ful
         raise InvalidRequest("Choose full or compact memory presentation.")
     if budget > MAX_BUDGET or len(query) > 512 or not (terms := set(_terms(query))):
         raise InvalidRequest('Use a searchable query of at most 512 characters and at most 65536 bytes of context.')
+    if policy not in ('baseline','outcome'):
+        raise InvalidRequest('Choose baseline or outcome retrieval.')
     scores = None
     if ranker is not None:
         with store.read_transaction():
-            store.session(scope, session)
-            _, eligible = _eligible(store, scope)
+            origin = outcome_retrieval.read_scope(store, scope, session, source_task)
+            _, eligible = _eligible(store, origin)
             for entry in eligible.values():
-                _recheck(store, scope, entry)
+                _recheck(store, origin, entry)
         # No store lock while invoking the optional local models. The second transaction
         # closes the gap if the note or source has been withdrawn in the meantime.
         ids = ranker.rank_passages(query, {i: e['text'] for i, e in eligible.items()}, limit=32) if eligible else []
@@ -201,16 +213,27 @@ def preload(store, scope, session, query, *, budget=4096, ranker=None, form="ful
             raise InvalidRequest('The ranker returned an invalid candidate list.')
         scores = {i: 1000 // pos for pos, i in enumerate(ids, 1)}
     with store.read_transaction():
-        store.session(scope, session)
+        scope = outcome_retrieval.read_scope(store, scope, session, source_task)
         build_state, eligible = _eligible(store, scope)
+        if policy == 'outcome':
+            utility, routes = outcome_retrieval.weights(store.db, scope, query)
         ranked = []
         for item_id, entry in eligible.items():
-            score = scores.get(item_id, 0) if scores is not None else len(terms.intersection(_terms(entry['text'])))
+            lexical = len(terms.intersection(_terms(entry['text'])))
+            score = scores.get(item_id, 0) if scores is not None else lexical
+            if policy == 'outcome':
+                semantic = scores.get(item_id, 0) / 1000 if scores else 0
+                if getattr(ranker, 'min_rerank_score', None) is not None and not semantic:
+                    continue
+                score, leading = outcome_retrieval.score(lexical / len(terms), semantic, item_id, utility, routes)
+                entry = {**entry, 'leading_route':leading}
             if score:
                 ranked.append((entry, score, _cost(_short(entry) if form == "compact" else entry) + 1))
         ranked.sort(key=lambda r: -r[1])
         packet = {'schema': 'contextrail.memory-preload.v1', 'trust': 'historical_evidence',
                   'build_state': build_state, 'candidate_count': len(ranked), 'entries': []}
+        if source_task is not None:
+            packet['source_task'] = source_task
         remaining = budget - _cost(compact_packet(packet) if form == "compact" else packet)
         if remaining < 0:
             raise BudgetExceeded('The memory envelope does not fit this byte budget.')

@@ -49,20 +49,23 @@ class ContextTools:
             return host_call(self.store,self.scope,self.session_id,operation,fields,budget=budget)
         if name == 'context.memory_source':
             from .evidence_memory import resolve_memory
-            self._keys(arguments, required={'ref'}, optional={'budget'})
+            self._keys(arguments, required={'ref'}, optional={'budget','source_task'})
             budget = arguments.get('budget', min(8192, self.max_read_bytes))
             integer(budget, 1)
             if budget > self.max_read_bytes:
                 raise InvalidRequest('Memory source exceeds the bound reader limit.')
-            return resolve_memory(self.store, self.scope, self.session_id, arguments['ref'], budget=budget)
+            return resolve_memory(self.store, self.scope, self.session_id, arguments['ref'], budget=budget,
+                                  source_task=arguments.get('source_task'))
         if name == 'context.memory_preload':
             from .evidence_memory import preload
-            self._keys(arguments, required={'query'}, optional={'budget','form'})
+            self._keys(arguments, required={'query'}, optional={'budget','form','policy','source_task'})
             budget = arguments.get('budget', min(4096, self.max_read_bytes))
             integer(budget, 1)
             if budget > self.max_read_bytes:
                 raise InvalidRequest('Memory preload exceeds the bound reader limit.')
-            return preload(self.store, self.scope, self.session_id, arguments['query'], budget=budget, form=arguments.get('form','full'))
+            return preload(self.store, self.scope, self.session_id, arguments['query'], budget=budget,
+                           form=arguments.get('form','full'), policy=arguments.get('policy','baseline'),
+                           source_task=arguments.get('source_task'))
         if name=='context.metrics':
             from .accounting import metrics
             self._keys(arguments,required=set(),optional={'offset','limit','budget'})
@@ -206,9 +209,12 @@ class ContextTools:
         return tool_definitions() + [
             {'name': 'context.memory_source', 'description': 'Resolve an active compact note handle to its exact original text and source coordinates for this task.',
              'input_schema': {'type': 'object', 'properties': {'ref': {'type': 'string','minLength':22,'maxLength':22},
+                'source_task': {'type':'string','description':'Exact source task which granted this task access.'},
                 'budget': {'type':'integer','minimum':1,'maximum':65536}}, 'required':['ref'],'additionalProperties':False}},
             {'name': 'context.memory_preload', 'description': 'Read whole source-checked current memory notes matching a task query within a UTF-8 byte budget.',
              'input_schema': {'type': 'object', 'properties': {'query': {'type': 'string', 'minLength': 1, 'maxLength': 512},
+                 'source_task': {'type':'string','description':'Exact source task which granted this task access.'},
+                 'policy': {'type':'string','enum':['baseline','outcome']},
                  'form': {'type':'string','enum':['full','compact']}, 'budget': {'type': 'integer', 'minimum': 1, 'maximum': 65536}}, 'required': ['query'], 'additionalProperties': False}},
             {'name':'context.metrics','description':'Read persisted request/tool observations, recovery bytes and bound native usage. Unknown final payloads, unobserved calls and savings remain unknown. No model calls.',
              'input_schema':{'type':'object','properties':{'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},

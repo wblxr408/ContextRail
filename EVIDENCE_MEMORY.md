@@ -1,5 +1,23 @@
 # 从会话记录挑选下次任务应读的原文
 
+## 下一项任务如何复用经过反馈的记录
+
+源任务 owner 在同一个项目库内选择明确的目标任务。以下示例的两个任务和目标会话均已登记，`--epoch` 使用源任务的实际租约代数。
+
+```powershell
+python -m contextrail memory-consolidate --workspace . --task previous --session owner --epoch 0
+python -m contextrail memory-share grant --workspace . --task previous --session owner --epoch 0 --target-task next
+python -m contextrail memory-preload --workspace . --task next --session reader --source-task previous --query "上次审批依据" --form compact --policy outcome
+python -m contextrail memory-source --workspace . --task next --session reader --source-task previous --ref <上一步的ref>
+python -m contextrail memory-share revoke --workspace . --task previous --session owner --epoch 0 --target-task next
+```
+
+这项授权覆盖源任务当前可检索的原文笔记，也涵盖此后纳入的笔记。宿主从目标任务推导租户、项目和分支。读取时检查目标会话、源任务对服务提供方的限制、当前授权和原文版本。删除授权会阻止后续读取。只读工具 `context.memory_preload`、`context.memory_source` 同样接受 `source_task`。
+
+指定 `--policy outcome` 使用反馈排序。默认使用原有的 `baseline`。有本地多语模型时可以同时传 `--model-cache`。反馈排序会返回每条结果的 `leading_route`。宿主确认实际送达后，可在已有 `memory-feedback delivered` 上加 `--route lexical` 或 `--route semantic`，并以 `--retrieval-query` 传入实际问题。同一次送达涉及不同路线时省略路线标签。数据库只保存查询类别。可信宿主随后以独立来源登记 `used` 与 `outcome`。成功与失败分别参与路线估计，每次送达在同一路线只贡献一次平均结果。
+
+路线按查询类别使用反馈，记忆条目的效用在下次 `memory-consolidate` 时刷新。一次送达中共同使用的记录可取得较小的关联权重，单纯送达没有该权重。系统仅给已匹配当前问题的记录排序，并继续执行本地重排器的最低分要求。当前的结果、已知限制及论文来源见[变更设计](openspec/changes/outcome-aware-retrieval/design.md)。
+
 给同一任务的新会话提供一小包可追溯的历史材料。主持任务的程序先将有用的句子登记为带来源的笔记，离线运行巩固，再把与新问题相关的整条笔记交给已登记的接收会话。命令返回的是候选上下文，实际发送给模型和完成用户任务分别计量。
 
 固定模型的[首轮对照](research/memory-consolidation-pilot/REPORT.md)中，最新原文入包从 3/6 增至 6/6。四项已有规则发生修订的题目中，两个方法都正确执行了 2/4。六项任务整体完成从 3/6 变为 4/6。样本不足以证明任务完成率提升。

@@ -51,6 +51,135 @@ class EvidenceMemoryTests(unittest.TestCase):
     def read(self, query='打包', budget=4096):
         return self.cli('memory-preload', '--query', query, '--response-bytes', str(budget), session='next')
 
+    def test_only_observed_co_use_propagates_credit_to_related_notes(self):
+        from contextrail.host import ContextTools
+        lines = ['release partner','release control','evidence anchor']
+        for i,line in enumerate(lines):
+            self.note(self.source('item'+str(i),line),line)
+        self.rebuild()
+        tools=ContextTools(self.store,self.scope,'next')
+        def get(query):
+            return tools.call('context.memory_preload',dict(query=query,form='compact',policy='outcome'))['evidence']
+        before=get('release')
+        self.assertEqual(before[0]['text'],'release control')
+        partner=before[1]['ref']
+        anchor=get('anchor')[0]['ref']
+        proof=canonical(asdict(self.source('observed','Both were used to produce the accepted delivery.')))
+        self.cli('memory-feedback','delivered','--epoch','0','--delivery','joint','--receiver','next',
+                 '--ref',anchor,'--ref',partner,'--ref',before[0]['ref'])
+        for ref in (anchor,partner):
+            self.cli('memory-feedback','used','--epoch','0','--delivery','joint','--ref',ref,'--observation-ref',proof)
+        self.cli('memory-feedback','outcome','--epoch','0','--delivery','joint','--ref',anchor,'--observation-ref',proof,'--result','success')
+        self.rebuild()
+        self.assertEqual(get('release')[0]['ref'],partner)
+        self.assertEqual(get('volcano'),[])
+
+    def test_route_learning_is_conditional_on_the_observed_query(self):
+        from contextrail.evidence_memory import preload
+        class Model:
+            def rank_passages(self,query,passages,limit):
+                return [k for k,v in passages.items() if v=='knowledge base']
+        for key,line in [('manual','knowledge base'),('log','ticket X-304 schedule')]:
+            self.note(self.source(key,line),line)
+        self.rebuild()
+        def read(query):
+            return preload(self.store,self.scope,'next',query,ranker=Model(),policy='outcome',form='compact')['evidence']
+        memory=next(x for x in read('schedule') if x['text']=='knowledge base')['ref']
+        source=canonical(asdict(self.source('result','The manual answered the planning question.')))
+        try:
+            self.cli('memory-feedback','delivered','--epoch','0','--delivery','planning','--receiver','next','--ref',memory,
+                     '--route','semantic','--retrieval-query','timetable')
+        except (ValueError,SystemExit):
+            self.fail('The retrieval outcome cannot be attributed to its query family')
+        for stage,flags in [('used',[]),('outcome',['--result','success'])]:
+            self.cli('memory-feedback',stage,'--epoch','0','--delivery','planning','--ref',memory,'--observation-ref',source,*flags)
+        self.assertEqual(read('schedule')[0]['ref'],memory)
+        self.assertEqual(read('X-304')[0]['text'],'ticket X-304 schedule')
+
+    def test_source_provider_policy_applies_to_shared_task_readers(self):
+        from dataclasses import replace
+        from contextrail.host import ContextTools
+        from contextrail.errors import AccessDenied
+        self.note(self.source('memo','release alpha'),'release alpha')
+        self.rebuild()
+        target=replace(self.scope,task='external')
+        self.store.create_task(target, Target('other','outside','model'),'new task',allowed_providers=('outside',))
+        self.cli('memory-share','grant','--target-task','external','--epoch','0')
+        with self.assertRaises(AccessDenied):
+            ContextTools(self.store,target,'other').call('context.memory_preload',dict(query='alpha',source_task=self.scope.task))
+
+    def test_route_credit_changes_an_independent_query_with_competing_routes(self):
+        from contextrail.evidence_memory import preload
+        class Ranked:
+            def rank_passages(self,query,passages,limit):
+                return [key for key,line in passages.items() if 'train' in line]
+        self.note(self.source('old','train timetable'),'train timetable')
+        self.note(self.source('new','schedule desk'),'schedule desk')
+        self.rebuild()
+        def recall():
+            return preload(self.store,self.scope,'next','schedule',ranker=Ranked(),form='compact',policy='outcome')['evidence']
+        baseline=recall()
+        self.assertEqual(baseline[0]['text'],'schedule desk')
+        target=next(row for row in baseline if row['text']=='train timetable')
+        self.assertEqual(target.get('leading_route'),'semantic')
+        obs=canonical(asdict(self.source('proof','The passenger reached the destination.')))
+        for stage,flags in [('delivered',['--receiver','next','--route','semantic']),
+                            ('used',['--observation-ref',obs]),('outcome',['--result','success','--observation-ref',obs])]:
+            self.cli('memory-feedback',stage,'--delivery','ticket','--epoch','0','--ref',target['ref'],*flags)
+        self.assertEqual(recall()[0]['text'],'train timetable')
+        self.assertEqual(self.cli('memory-feedback','delivered','--delivery','ticket','--epoch','0','--ref',target['ref'],
+                                  '--receiver','next','--route','lexical',success=False),'conflict')
+
+    def test_attributed_feedback_changes_the_next_query_after_a_bank_update(self):
+        from contextrail.host import ContextTools
+        from contextrail.errors import InvalidRequest
+        for key in ('old', 'new'):
+            line = 'release approval ' + key
+            self.note(self.source(key, line), line)
+        self.rebuild()
+        tools = ContextTools(self.store, self.scope, 'next')
+        def ranked():
+            try:
+                return tools.call('context.memory_preload', {'query':'release','form':'compact','policy':'outcome'})['evidence']
+            except InvalidRequest as exc:
+                self.fail(f'The next session could not select outcome-aware recall: {exc}')
+        prior = ranked()
+        preferred = prior[1]['ref']
+        proof = canonical(asdict(self.source('observation','release succeeded after actual use')))
+        for stage, flags in [('delivered',['--receiver','next','--route','lexical']),
+                             ('used',['--observation-ref',proof]),('outcome',['--observation-ref',proof,'--result','success'])]:
+            self.cli('memory-feedback',stage,'--delivery','request','--epoch','0','--ref',preferred,*flags)
+        self.assertEqual(ranked(), prior)
+        self.rebuild()
+        self.assertEqual(ranked()[0]['ref'], preferred)
+        self.assertEqual(tools.call('context.memory_preload',{'query':'unrelated','policy':'outcome'})['entries'], [])
+
+    def test_shared_task_recall_obeys_source_grant_and_revocation(self):
+        from dataclasses import replace
+        from contextrail.host import ContextTools
+        from contextrail.errors import AccessDenied, InvalidRequest
+        source = self.source('decision','release needs signoff')
+        self.note(source,'release needs signoff')
+        self.rebuild()
+        later = replace(self.scope, task='later')
+        self.store.create_task(later, Target('consumer','host','fixed'),'publish',allowed_providers=('host',))
+        reader = ContextTools(self.store, later, 'consumer')
+        args = dict(query='signoff',source_task=self.scope.task,form='compact',policy='outcome')
+        try:
+            with self.assertRaises(AccessDenied):
+                reader.call('context.memory_preload',args)
+        except InvalidRequest as exc:
+            self.fail(f'Cannot make a scoped historical query: {exc}')
+        self.cli('memory-share','grant','--target-task','later','--epoch','0')
+        packet = reader.call('context.memory_preload',args)
+        self.assertEqual(packet['source_task'], self.scope.task)
+        params = dict(ref=packet['evidence'][0]['ref'],source_task=self.scope.task)
+        original = reader.call('context.memory_source',params)
+        self.assertEqual(original['text'],'release needs signoff')
+        self.cli('memory-share','revoke','--target-task','later','--epoch','0')
+        with self.assertRaises(AccessDenied):
+            reader.call('context.memory_source',params)
+
     def test_next_session_gets_complete_current_evidence_only(self):
         text = '次日更正：打包成 TAR，保留目录。'
         source = self.source('user-log', '开始\r\n' + text + '\r\n结束')

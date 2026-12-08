@@ -18,9 +18,12 @@ _EVENTS = """CREATE TABLE IF NOT EXISTS memory_feedback_events (
  UNIQUE(scope,item_id,stage,observation))"""
 
 
-def record_feedback(store, scope, lease, stage, *, delivery, refs, receiver=None, observation=None, result=None):
+def record_feedback(store, scope, lease, stage, *, delivery, refs, receiver=None, observation=None, result=None,
+                    route=None, retrieval_query=None):
     """One actual delivery can lead to independently evidenced use and result for each note."""
     identifier(delivery)
+    if stage != 'delivered' and (route is not None or retrieval_query is not None):
+        raise InvalidRequest('Record the actual retrieval route at delivery.')
     if (not isinstance(refs, (tuple, list)) or not 1 <= len(refs) <= MAX_NOTES
             or any(not isinstance(h, str) for h in refs) or len(set(refs)) != len(refs)):
         raise InvalidRequest('Provide distinct compact references from one actual delivery.')
@@ -44,7 +47,9 @@ def record_feedback(store, scope, lease, stage, *, delivery, refs, receiver=None
         head = store.db.execute('SELECT receiver,refs FROM memory_deliveries WHERE scope=? AND delivery=?',
                                 (scope.key, delivery)).fetchone()
         if stage == 'delivered':
+            from .outcome_retrieval import bind_route
             store.session(scope, receiver)
+            bind_route(store.db, scope, delivery, route, retrieval_query, existing=head is not None)
             signature = canonical(item_ids)
             if head:
                 if head['receiver'] != receiver or head['refs'] != signature:
