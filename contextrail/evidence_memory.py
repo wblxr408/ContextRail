@@ -57,36 +57,40 @@ def _locate(store, scope, ref, quote):
 
 def consolidate(store, scope, lease):
     """Rebuild the newest active notes in one write transaction under the current lease."""
-    rejected = Counter()
     with store.transaction():
         store._lease(scope, lease)
-        store.db.execute(_INDEX)
-        store.db.execute(_BUILD)
-        rows = store.db.execute(
-            """SELECT id,inferred,text,sources_json FROM task_state_items WHERE scope=?
-               AND status='active' ORDER BY created_at DESC,rowid DESC LIMIT ?""",
-            (scope.key, MAX_NOTES + 1)).fetchall()
-        limited = len(rows) > MAX_NOTES
-        rows = rows[:MAX_NOTES]
-        store.db.execute('DELETE FROM memory_source_lines WHERE scope=?', (scope.key,))
-        for row in rows:
-            refs = json.loads(row['sources_json'])
-            quote = row['text'].encode('utf-8')
-            if row['inferred']:
-                reason = 'inferred'
-            elif len(refs) != 1:
-                reason = 'needs_one_source'
-            elif len(quote) > MAX_NOTE or b'\n' in quote or b'\r' in quote:
-                reason = 'needs_one_short_line'
-            else:
-                match, reason = _locate(store, scope, Ref(**refs[0]), quote)
-                if match:
-                    store.db.execute('INSERT INTO memory_source_lines VALUES(?,?,?,?,?,?)',
-                                     (scope.key, row['id'], match.name, match.revision, match.start, match.end))
-            if reason:
-                rejected[reason] += 1
-        outcome_retrieval.refresh_utility(store.db, scope)
-        store.db.execute('INSERT OR REPLACE INTO memory_source_builds VALUES(?,?)', (scope.key, int(limited)))
+        return _consolidate_locked(store,scope)
+
+
+def _consolidate_locked(store,scope):
+    rejected = Counter()
+    store.db.execute(_INDEX)
+    store.db.execute(_BUILD)
+    rows = store.db.execute(
+        """SELECT id,inferred,text,sources_json FROM task_state_items WHERE scope=?
+           AND status='active' ORDER BY created_at DESC,rowid DESC LIMIT ?""",
+        (scope.key, MAX_NOTES + 1)).fetchall()
+    limited = len(rows) > MAX_NOTES
+    rows = rows[:MAX_NOTES]
+    store.db.execute('DELETE FROM memory_source_lines WHERE scope=?', (scope.key,))
+    for row in rows:
+        refs = json.loads(row['sources_json'])
+        quote = row['text'].encode('utf-8')
+        if row['inferred']:
+            reason = 'inferred'
+        elif len(refs) != 1:
+            reason = 'needs_one_source'
+        elif len(quote) > MAX_NOTE or b'\n' in quote or b'\r' in quote:
+            reason = 'needs_one_short_line'
+        else:
+            match, reason = _locate(store, scope, Ref(**refs[0]), quote)
+            if match:
+                store.db.execute('INSERT INTO memory_source_lines VALUES(?,?,?,?,?,?)',
+                                 (scope.key, row['id'], match.name, match.revision, match.start, match.end))
+        if reason:
+            rejected[reason] += 1
+    outcome_retrieval.refresh_utility(store.db, scope)
+    store.db.execute('INSERT OR REPLACE INTO memory_source_builds VALUES(?,?)', (scope.key, int(limited)))
     return {'examined': len(rows), 'admitted': len(rows) - sum(rejected.values()),
             'rejected': dict(rejected), 'older_notes_unexamined': limited, 'model_calls': 0}
 
@@ -156,6 +160,8 @@ def _item_id(handle):
 
 def _short(row):
     item = {'ref': _handle(row['item_id']), 'text': row['text']}
+    if 'memory' in row:
+        item['memory']=row['memory']
     if 'leading_route' in row:
         item['leading_route'] = row['leading_route']
     return item
@@ -196,6 +202,9 @@ def preload(store, scope, session, query, *, budget=4096, ranker=None, form="ful
         raise InvalidRequest("Choose full or compact memory presentation.")
     if budget > MAX_BUDGET or len(query) > 512 or not (terms := set(_terms(query))):
         raise InvalidRequest('Use a searchable query of at most 512 characters and at most 65536 bytes of context.')
+    if policy == 'coevo':
+        from .coevo_runtime import packet
+        return packet(store,scope,session,query,budget,form,source_task)
     if policy not in ('baseline','outcome'):
         raise InvalidRequest('Choose baseline or outcome retrieval.')
     scores = None

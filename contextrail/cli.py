@@ -23,7 +23,7 @@ PROJECT_COMMANDS = ("project-info", "project-init", "capture-result", "mcp", "br
                     "directory-sync", "directory-status", "directory-memory-enqueue", "redact-evidence", "event-import", "timeline", "timeline-reindex", "query", "brief", "memory-note", "memory-consolidate", "memory-preload", "memory-source", "memory-feedback", "memory-feedback-report", "metrics", "efficiency", "record-request",
                     "recover", "resume-bind", "resume-offer", "resume-accept", "resume-abort", "intent-project", "workscene")
 
-PROJECT_COMMANDS += ("memory-graph", "memory-share")
+PROJECT_COMMANDS += ("memory-graph", "memory-share", "memory-coevo")
 
 
 def serve(tools: ContextTools, source: TextIO, sink: TextIO, *, max_request_chars: int = 65536) -> None:
@@ -108,7 +108,11 @@ def parser() -> argparse.ArgumentParser:
         if command in {'mcp','query','status','metrics','file-history','history-details','history-neighborhood','deliverables','deliverable'}:sub.add_argument('--query-binding',type=Path,help='Trusted task/workspace source selection; never supplied by model arguments')
         if command not in ("project-info", "host-hook", "client-toggle", "existing-memory-hook", "client-apply", "client-remove", "memory-save"):
             sub.add_argument("--session", required=True)
-        if command == "memory-graph":
+        if command == "memory-coevo":
+            sub.add_argument("operation",choices=("begin","finish","cancel","history","status","advance","configure"))
+            sub.add_argument("--epoch",type=int,required=True)
+            sub.add_argument("--input",type=Path,help="Interaction JSON, or stdin")
+        elif command == "memory-graph":
             sub.add_argument("operation", choices=("publish","withdraw","query","page","backlinks"))
             sub.add_argument("--epoch",type=int,help="Required for owner-authored changes")
             sub.add_argument("--input",type=Path,help="Bounded JSON object; omit to read stdin")
@@ -145,7 +149,7 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--epoch", required=True, type=int)
             sub.add_argument("--ref", required=True)
         elif command == "memory-preload":
-            sub.add_argument("--policy", choices=("baseline","outcome"), default="baseline")
+            sub.add_argument("--policy", choices=("baseline","outcome","coevo"), default="baseline")
             sub.add_argument("--source-task")
             sub.add_argument("--form", choices=("full","compact"), default="full")
             sub.add_argument("--query", required=True)
@@ -379,6 +383,17 @@ def project_command(args):
                         output=HostAccounting(store,config.scope,args.session).record_request(packet,final_request=body,**data)
                     except (OSError,ValueError,TypeError,KeyError):raise InvalidRequest('Invalid host packet or observation arguments') from None
             print(canonical(output));return
+        if args.command == "memory-coevo":
+            from .coevo_runtime import run
+            if args.input:
+                with args.input.open("rb") as stream: raw=stream.read(1048577)
+            else: raw=b"{}" if args.operation in ("advance","status") else sys.stdin.buffer.read(1048577)
+            if len(raw)>1048576: raise InvalidRequest("CoEvo input exceeds 1 MiB.")
+            try:
+                result=run(store,config.scope,args.session,args.operation,json.loads(raw),args.epoch)
+            except (ValueError,TypeError,RecursionError) as exc:
+                raise InvalidRequest("Invalid CoEvo input: "+str(exc)) from None
+            print(canonical(result));return
         if args.command == "memory-graph":
             from .evidence_graph import host_call
             if args.input:

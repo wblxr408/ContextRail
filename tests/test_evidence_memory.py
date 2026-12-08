@@ -51,6 +51,40 @@ class EvidenceMemoryTests(unittest.TestCase):
     def read(self, query='打包', budget=4096):
         return self.cli('memory-preload', '--query', query, '--response-bytes', str(budget), session='next')
 
+    def test_coevo_owner_builds_memory_and_reader_loses_withdrawn_source(self):
+        from contextrail.host import ContextTools
+        source = self.source('tax', 'Use supplier invoice for tax credit')
+        note = self.note(source, 'Use supplier invoice for tax credit')
+        self.rebuild()
+        def owner(op, **data):
+            path = self.config.workspace / 'memory-input.json'
+            path.write_text(json.dumps(data), encoding='utf-8')
+            return self.cli('memory-coevo', op, '--epoch', '0', '--input', str(path))
+        owner('begin', event='trial', query='tax credit')
+        observation = dict(event='trial', item_id=note.id, answer='supplier invoice',
+                           reward=1, success=True, utilities={})
+        owner('finish', **observation)
+        owner('finish', **observation)
+        owner('advance')
+        client = ContextTools(self.store, self.scope, 'next')
+        def read():
+            return client.call('context.memory_preload', {'query':'tax credit','policy':'coevo'})['entries']
+        self.assertEqual([entry['text'] for entry in read()], ['Use supplier invoice for tax credit'])
+        self.source('tax', 'Replaced rule', prev=1)
+        self.assertEqual(read(), [])
+
+    def test_coevo_failure_becomes_source_backed_memory_in_one_interaction(self):
+        from contextrail.coevo_runtime import run
+        from contextrail.evidence_memory import preload
+        run(self.store,self.scope,'owner','begin',{'event':'failure','query':'vat'},0)
+        terminal={'event':'failure','answer':'Invoice absent','reward':0,'success':False}
+        result=run(self.store,self.scope,'owner','finish',terminal,0)
+        repeated=run(self.store,self.scope,'owner','finish',terminal,0)
+        self.assertEqual(result,repeated)
+        memory=preload(self.store,self.scope,'next','vat',policy='coevo')['entries']
+        self.assertEqual([m['text'] for m in memory],['Invoice absent'])
+        self.assertEqual(memory[0]['item_id'],result['item_id'])
+
     def test_only_observed_co_use_propagates_credit_to_related_notes(self):
         from contextrail.host import ContextTools
         lines = ['release partner','release control','evidence anchor']

@@ -1,5 +1,7 @@
 # ContextRail
 
+[CoEvo-Mem 任务记忆](COEVO_MEMORY.md)提供按任务反馈学习的检索路由、记忆图与 CLI/MCP 接口。
+
 [多来源笔记与两跳证据检索](EVIDENCE_GRAPH.md)和[按版本从组织工作台读取规则](ORG_BRIDGE.md)现可从命令行、Python 和 MCP 使用。
 
 [研究与实施 TODO](EVIDENCE_MEMORY_TODO.md)可查本轮交付、对应研究与验收证据。参见[紧凑格式与模型实测](research/memory-consolidation-pilot/second-pass/REPORT.md)和[无依据材料的拒答校准](research/memory-consolidation-pilot/second-pass/abstention/README.md)。

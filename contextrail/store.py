@@ -792,13 +792,17 @@ class Store:
                     raise Conflict("Task-state item to supersede is missing or no longer active.")
                 self.db.execute("UPDATE task_state_items SET status='superseded' WHERE scope=? AND id IN (" +
                                 ",".join("?" for _ in supersedes) + ")", (scope.key, *supersedes))
-            item_id, created = uuid.uuid4().hex, self.clock()
-            self.db.execute("INSERT INTO task_state_items VALUES(?,?,?,?,?,?,?,?,?)",
-                            (scope.key, item_id, kind, text, canonical([asdict(ref) for ref in sources]), "active",
-                             int(inferred), canonical(supersedes), created))
-            self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
-            self._event(scope, "task_state.added", item=item_id, item_kind=kind, inferred=inferred,
-                        source_count=len(sources), supersedes=len(supersedes))
+            return self._insert_state(scope,uuid.uuid4().hex,kind,text,sources,inferred,supersedes)
+
+    def _insert_state(self,scope,item_id,kind,text,sources,inferred,supersedes):
+        # Caller holds the owner-fenced transaction and has checked the source.
+        created = self.clock()
+        self.db.execute("INSERT INTO task_state_items VALUES(?,?,?,?,?,?,?,?,?)",
+                        (scope.key, item_id, kind, text, canonical([asdict(ref) for ref in sources]), "active",
+                         int(inferred), canonical(supersedes), created))
+        self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
+        self._event(scope, "task_state.added", item=item_id, item_kind=kind, inferred=inferred,
+                    source_count=len(sources), supersedes=len(supersedes))
         return TaskStateItem(item_id, kind, text, sources, "active", inferred, supersedes, created)
 
     def archive_task_state(self, scope: Scope, lease: Lease, item_id: str) -> None:

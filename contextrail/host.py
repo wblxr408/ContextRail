@@ -214,7 +214,7 @@ class ContextTools:
             {'name': 'context.memory_preload', 'description': 'Read whole source-checked current memory notes matching a task query within a UTF-8 byte budget.',
              'input_schema': {'type': 'object', 'properties': {'query': {'type': 'string', 'minLength': 1, 'maxLength': 512},
                  'source_task': {'type':'string','description':'Exact source task which granted this task access.'},
-                 'policy': {'type':'string','enum':['baseline','outcome']},
+                 'policy': {'type':'string','enum':['baseline','outcome','coevo']},
                  'form': {'type':'string','enum':['full','compact']}, 'budget': {'type': 'integer', 'minimum': 1, 'maximum': 65536}}, 'required': ['query'], 'additionalProperties': False}},
             {'name':'context.metrics','description':'Read persisted request/tool observations, recovery bytes and bound native usage. Unknown final payloads, unobserved calls and savings remain unknown. No model calls.',
              'input_schema':{'type':'object','properties':{'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},

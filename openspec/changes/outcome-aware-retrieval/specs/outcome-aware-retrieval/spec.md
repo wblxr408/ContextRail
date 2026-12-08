@@ -4,6 +4,13 @@
 
 ## ADDED Requirements
 
+### Requirement: Scoped co-adaptation
+The runtime SHALL retain the active mechanism across subsequent tasks within its authorized scope.
+
+#### Scenario: Alternate the active learning phase
+- **WHEN** the owner closes a router phase and records a memory interaction
+- **THEN** the router stays fixed while terminal outcomes update the exposed memory graph.
+
 ### Requirement: 结果反馈
 
 系统 SHALL 支持结果反馈。在显式反馈模式中，查询相关的记忆依据归因结果参与排序。重复回执只计一次，失效来源不能因高分重新进入结果。
