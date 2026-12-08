@@ -19,7 +19,7 @@ from .store import Store
 PROJECT_COMMANDS = ("project-info", "project-init", "capture-result", "mcp", "bridge-import", "bridge-packet",
                     "bridge-receipt", "status", "deliverable-register", "deliverables", "deliverable", "file-history", "history-details", "history-neighborhood", "checkpoints", "search", "continue", "explain",
                     "client-prepare", "host-hook", "client-toggle", "existing-memory-hook", "client-apply", "client-remove", "memory-save", "extract-result", "batch-read",
-                    "search-indexed", "index-status", "index-rebuild", "result-search",
+                    "search-indexed", "index-status", "index-rebuild", "inquiry-index", "result-search",
                     "directory-sync", "directory-status", "directory-memory-enqueue", "redact-evidence", "event-import", "timeline", "timeline-reindex", "query", "brief", "memory-note", "memory-consolidate", "memory-preload", "memory-source", "memory-feedback", "memory-feedback-report", "metrics", "efficiency", "record-request",
                     "recover", "resume-bind", "resume-offer", "resume-accept", "resume-abort", "intent-project", "workscene")
 
@@ -250,6 +250,8 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument("--query", required=True)
             sub.add_argument("--limit", type=int, default=20)
             sub.add_argument("--offset", type=int, default=0)
+        elif command == "inquiry-index":
+            sub.add_argument("--limit",type=int,default=32)
         elif command == "index-rebuild":
             sub.add_argument("--epoch", type=int, required=True)
         elif command in ("continue", "explain", "brief"):
@@ -424,6 +426,12 @@ def project_command(args):
                 from .hybrid_ranker import LocalHybridRanker
                 ranker = LocalHybridRanker(cache_dir=args.model_cache)
             print(canonical(preload(store, config.scope, args.session, args.query, budget=config.response_bytes, ranker=ranker, form=args.form)))
+        elif args.command=='inquiry-index':
+            from .inquiry import configured_model
+            from .inquiry_index import build
+            if not 1 <= args.limit <= 1024:raise InvalidRequest("Supply a limit from 1 to 1024")
+            tools=ContextTools(store,config.scope,args.session,max_read_bytes=config.read_bytes)
+            print(canonical(build(tools,configured_model(),args.limit)))
         elif args.command=='query':
             try:
                 raw=args.input.read_bytes() if args.input else sys.stdin.buffer.read(65537)

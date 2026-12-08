@@ -83,6 +83,13 @@ class ContextTools:
             packet=Compiler(self.store).brief(self.scope,arguments['snapshot'],self.session_id,**{**{k:v for k,v in arguments.items() if k not in {'snapshot','requested','budget'}},'budget':budget,'requested':refs})
             return json.loads(packet.body)
         if name=='context.query':
+            if 'question' in arguments:
+                from .inquiry import inquire
+                self._keys(arguments,required={'question'},optional={'rounds','budget','since','until'})
+                budget=arguments.get('budget',min(16384,self.max_read_bytes))
+                integer(budget,1)
+                if budget>self.max_read_bytes:raise InvalidRequest('Inquiry exceeds the bound reader limit')
+                return inquire(self,**{**arguments,'budget':budget})
             from .federation import query
             self._keys(arguments,required={'queries'},optional={'view','limits','offsets','budget','source_bytes','refresh','since','until'})
             budget=arguments.get('budget',min(16384,self.max_read_bytes))
@@ -231,14 +238,15 @@ class ContextTools:
              'input_schema':{'type':'object','properties':{'refs':{'type':'array','minItems':1,'maxItems':10,'items':{'type':'object'}},'budget':{'type':'integer','minimum':1024,'maximum':65536}},'required':['refs'],'additionalProperties':False}},
             {'name':'context.history_neighborhood','description':'Read the occurrence-time neighborhood of an exact source ref without task claiming or lease changes.',
              'input_schema':{'type':'object','properties':{'ref':{'type':'object'},'budget':{'type':'integer','minimum':1024,'maximum':65536},'limit':{'type':'integer','minimum':1,'maximum':40}},'required':['ref'],'additionalProperties':False}},
-            {'name':'context.query','description':'Batch search task evidence, explicitly bound native events and existing main memory. Source failures and history roles remain explicit; refresh and exact refs stay available.',
+            {'name':'context.query','description':'Use question for model-assisted historical inquiry and sufficient evidence, or queries for batch search. Source failures and history roles remain explicit; refresh and exact refs stay available.',
              'input_schema':{'type':'object','properties':{
+                 'question':{'type':'string','minLength':1,'maxLength':1024},'rounds':{'type':'integer','minimum':1,'maximum':8},
                  'queries':{'type':'array','minItems':1,'maxItems':8,'items':{'type':'string','minLength':1,'maxLength':1024}},
                  'view':{'type':'string','enum':['relevance','timeline']},'budget':{'type':'integer','minimum':2048,'maximum':65536},
                  'source_bytes':{'type':'integer','minimum':2048,'maximum':16384},'refresh':{'type':'boolean'},
                  'limits':{'type':'object','properties':{s:{'type':'integer','minimum':1,'maximum':20} for s in ('task','events','memory')},'additionalProperties':False},
                  'offsets':{'type':'object','properties':{s:{'type':'integer','minimum':0,'maximum':10000} for s in ('task','events','memory')},'additionalProperties':False},
-                 'since':{'type':'string'},'until':{'type':'string'}},'required':['queries'],'additionalProperties':False}},
+                 'since':{'type':'string'},'until':{'type':'string'}},'oneOf':[{'required':['queries']},{'required':['question']}],'additionalProperties':False}},
             {'name':'context.status','description':'Explain current task, requirements, observed capture, workspace learning queue, source errors and actual adapter capability evidence; no model call or liveness probe.',
              'input_schema':{'type':'object','properties':{'snapshot':{'type':'string','minLength':1},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},
             {'name':'context.timeline','description':'Browse task-owned event evidence by actual occurrence, with exact refs, unknown times and source gaps. Error categories are derived heuristics.',
