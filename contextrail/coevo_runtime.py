@@ -6,6 +6,8 @@ import json
 import os
 import random
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict
 from urllib import error, request
 
@@ -20,7 +22,21 @@ EVENT = """CREATE TABLE IF NOT EXISTS coevo_events(scope TEXT,event TEXT,pending
 PRIMARY KEY(scope,event))"""
 
 
+_inference = ContextVar("coevo_inference", default=None)
+
+
+@contextmanager
+def inference_backend(model_call, embed_call):
+    token = _inference.set((model_call, embed_call))
+    try:
+        yield
+    finally:
+        _inference.reset(token)
+
+
 def model(role, prompt, data):
+    if backend := _inference.get():
+        return backend[0](role,prompt,data)
     url = os.getenv("CONTEXTRAIL_COEVO_MODEL_URL", "").rstrip("/")
     name = os.getenv("CONTEXTRAIL_COEVO_" + role + "_MODEL") or os.getenv(
         "CONTEXTRAIL_COEVO_MODEL"
@@ -61,6 +77,8 @@ def invoke(url, data, chat=False):
 
 
 def embed(text):
+    if backend := _inference.get():
+        return backend[1](text)
     name = os.getenv("CONTEXTRAIL_COEVO_EMBEDDING_MODEL")
     url = os.getenv("CONTEXTRAIL_COEVO_MODEL_URL", "").rstrip("/")
     if name:
@@ -72,6 +90,10 @@ def embed(text):
         if not coevo.finite_vector(v):
             raise InvalidRequest("Embedding service returned an invalid vector.")
         return v
+    return offline_embed(text)
+
+
+def offline_embed(text):
     # Offline feature hashing is deterministic across OSes and process restarts.
     v = [0.0] * 128
     for w in coevo.words(text):
