@@ -1,5 +1,21 @@
 # 统一查询、重复处理与状态入口
 
+## 历史问题与证据充分性
+
+向现有 MCP 工具 `context.query` 或 CLI 的 `query --input` 传入下列 JSON，即可启用多轮取证。
+
+```json
+{"question":"Context Bridge 和 ContextRail 中，哪个项目原先承载组织规则管理？","rounds":4,"budget":16384}
+```
+
+宿主通过 `CONTEXT_RAIL_INQUIRY_BASE_URL`、`CONTEXT_RAIL_INQUIRY_MODEL`、`CONTEXT_RAIL_INQUIRY_API_KEY` 选择兼容 Chat Completions 的模型。启用后，该端点会收到当前任务待索引的原文和本次检索选中的历史片段。部署时可选择本地模型。原有 `queries` 请求继续使用普通批量检索。
+
+每次历史查询推进最多八段任务材料的语义索引。批量回填使用 `python -m contextrail inquiry-index --workspace <路径> --task <任务> --session <会话> --limit 32`，直到结果中的 `complete` 为真。索引从当前任务有效版本提取事实、短语、摘要与时间事件，用原文字节范围返回证据。外部事件和长期记忆仍通过已有的显式来源绑定检索。
+
+结果中的 `status` 表示交付证据是否充分，`gap` 记录缺口，`rounds` 记录实际执行的搜索轮数，`unavailable_sources` 标明无法访问的来源。问题可附带带时区的 `since` 和 `until` 限定半开时间区间。
+
+使用 `python -m contextrail.evaluation.long_memory <官方数据.json> --output <新结果.jsonl>` 逐题运行。可用 `--start` 和 `--limit` 选择样本。输出含原版评分器可读取的 question_id 和 hypothesis，以及本次模型判分、召回率和检索轮数。
+
 本阶段一次交付C06/C08/H01。沿用既有MCP/CLI、R任务库、原生事件库与main资源服务；没有新增observer或模型服务。原文仍分别由context.get、原M stream-get和Basic Memory read_note拥有。
 
 ## 可信来源绑定
