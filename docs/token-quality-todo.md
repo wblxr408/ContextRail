@@ -2,6 +2,8 @@
 
 计划：[token-quality-plan.md](token-quality-plan.md)。2026-11-30 开始，直接编辑。
 
+2026-12-10，两条功能分支和此前的 Windows 部署修复已整合。当前运行版本为 `589e92c7`，第 5 代。通过本机已配置的 MCP 查询 R004，并用精确引用逐字核对了 258 个 UTF-8 字节。Claude 任务包在原生字符和字节限额内保留了必需证据和完整记忆原文。下文 11 月的部署指针为历史记录。
+
 2026-11-30，用户要求续做此前暂停的 11 组优化。Rail 的 5 组实现及复核修复已在 Windows 部署为 `f3b65b8f47bc9c5c146adee67cf9a10bc3ce8e0c`，generation 2。实际配置的新 MCP 连接已完成有界原文查询和精确回读。跨账号接续入口为 `D:/ContextRail/CONTINUE_OPTIMIZATION.md`。
 
 - [x] 建立基于 b4d6e124 的独立任务分支，保留根目录未提交工作。
