@@ -16,7 +16,7 @@ from .errors import InvalidRequest
 from .models import Ref, Selection, integer, unicode_text
 
 
-CHUNKER_VERSION = "structural-v1"
+CHUNKER_VERSION = "structural-v2"
 _HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*$")
 
 
@@ -64,6 +64,14 @@ class StructuralChunker:
         unicode_text(text)
         if not text:
             return ()
+        if ref.start:
+            local = Ref(ref.name, ref.revision, 0, len(content))
+            chunks = self.chunk(local, content, source_sha256=source_sha256, media_type=media_type)
+            def absolute(span):
+                return Ref(span.name, span.revision, span.start + ref.start, span.end + ref.start)
+            return tuple(EvidenceChunk(absolute(chunk.ref), chunk.source_sha256, chunk.kind, chunk.path,
+                                       tuple(absolute(dep) for dep in chunk.dependencies), chunk.chunker_version)
+                         for chunk in chunks)
         lower_name = ref.name.casefold()
         if lower_name.endswith(".py") or media_type in {"text/x-python", "application/x-python"}:
             chunks = self._python(ref, text, source_sha256)
@@ -105,22 +113,45 @@ class StructuralChunker:
         except SyntaxError:
             return ()
         offsets = self._line_offsets(text)
-        chunks: list[EvidenceChunk] = []
-        import_end = 0
-        for node in tree.body:
-            if isinstance(node, (ast.Import, ast.ImportFrom)):
-                import_end = max(import_end, offsets[node.end_lineno - 1] + len(text.splitlines(keepends=True)[node.end_lineno - 1].encode("utf-8")))
-        imports = Ref(ref.name, ref.revision, 0, import_end) if import_end else None
-        if imports is not None:
-            chunks.append(EvidenceChunk(imports, sha, "imports", "<module.imports>"))
-        for node in tree.body:
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                continue
-            start = offsets[node.lineno - 1]
-            end = offsets[node.end_lineno - 1] + len(text.splitlines(keepends=True)[node.end_lineno - 1].encode("utf-8"))
-            deps = () if imports is None or start == 0 else (imports,)
-            kind = "class" if isinstance(node, ast.ClassDef) else "function"
-            chunks.append(EvidenceChunk(Ref(ref.name, ref.revision, start, end), sha, kind, node.name, deps))
+        lines = text.splitlines(keepends=True)
+        definitions = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+        spans, bindings, imports = [], {}, set()
+        for index, node in enumerate(tree.body):
+            decorators = getattr(node, 'decorator_list', ())
+            first = min([node.lineno, *(item.lineno for item in decorators)])
+            end = offsets[node.end_lineno - 1] + len(lines[node.end_lineno - 1].encode('utf-8'))
+            spans.append(Ref(ref.name, ref.revision, offsets[first - 1], end))
+            if isinstance(node, definitions):
+                names = {node.name}
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                imports.add(index)
+                names = {alias.asname or alias.name.split('.')[0] for alias in node.names}
+            else:
+                names = {item.id for item in ast.walk(node) if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Store)}
+                names.update(item.name for item in ast.walk(node) if isinstance(item, definitions))
+            for name in names:
+                bindings.setdefault(name, set()).add(index)
+        dependencies = []
+        for index, node in enumerate(tree.body):
+            needed = set(imports) if isinstance(node, definitions) else set()
+            for item in ast.walk(node):
+                if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Load):
+                    needed.update(bindings.get(item.id, ()))
+            needed.discard(index)
+            dependencies.append(needed)
+        chunks = []
+        for index, node in enumerate(tree.body):
+            seen, pending = {index}, list(dependencies[index])
+            while pending:
+                dep = pending.pop()
+                if dep not in seen:
+                    seen.add(dep)
+                    pending.extend(dependencies[dep] - seen)
+            deps = tuple(spans[dep] for dep in sorted(seen - {index}))
+            kind = ('class' if isinstance(node, ast.ClassDef) else 'function' if isinstance(node, definitions)
+                    else 'imports' if index in imports else 'module_statement')
+            path = node.name if isinstance(node, definitions) else f'<module.{kind}:{index + 1}>'
+            chunks.append(EvidenceChunk(spans[index], sha, kind, path, deps))
         return tuple(chunks)
 
     def _markdown(self, ref: Ref, text: str, sha: str) -> tuple[EvidenceChunk, ...]:
@@ -130,6 +161,9 @@ class StructuralChunker:
             return ()
         offsets = self._line_offsets(text)
         chunks = []
+        if starts[0] > 0 and any(line.strip() for line in lines[:starts[0]]):
+            chunks.append(EvidenceChunk(Ref(ref.name, ref.revision, 0, offsets[starts[0]]),
+                                        sha, 'markdown_preamble', '<document.preamble>'))
         for index, start_line in enumerate(starts):
             end_line = starts[index + 1] if index + 1 < len(starts) else len(lines)
             title = _HEADING.match(lines[start_line]).group(1)  # type: ignore[union-attr]
@@ -186,15 +220,16 @@ def uncovered_spans(ref: Ref, size: int, chunks: tuple[EvidenceChunk, ...]) -> t
     instead of silently dropping the range.  Only same-revision chunks of this
     artifact are considered.
     """
-    intervals = sorted((chunk.ref.start, chunk.ref.end if chunk.ref.end is not None else size)
+    end_bound = ref.start + size
+    intervals = sorted((chunk.ref.start, chunk.ref.end if chunk.ref.end is not None else end_bound)
                        for chunk in chunks
                        if chunk.ref.name == ref.name and chunk.ref.revision == ref.revision)
     gaps: list[tuple[str, int, int, int]] = []
-    cursor = 0
+    cursor = ref.start
     for start, end in intervals:
         if start > cursor:
             gaps.append((ref.name, ref.revision, cursor, start))
         cursor = max(cursor, end)
-    if cursor < size:
-        gaps.append((ref.name, ref.revision, cursor, size))
+    if cursor < end_bound:
+        gaps.append((ref.name, ref.revision, cursor, end_bound))
     return tuple(gaps)

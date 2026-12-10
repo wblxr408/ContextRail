@@ -121,7 +121,7 @@ def history_details(tools,refs,*,budget=8192):
         item={'ref':ref}
         try:
             if ref.get('origin')=='task' or ref.get('reader')=='context.get':
-                exact=ref.get('ref') or {k:v for k,v in ref.items() if k in {'name','revision','start','end'}}
+                exact=ref.get('ref') or {k:v for k,v in ref.items() if k in {'name','revision','start','end','scope_key'}}
                 data=tools.call('context.get',exact)
             elif ref.get('reader')=='basic-memory.read_note':
                 binding=bound_sources(tools)
@@ -151,7 +151,7 @@ def history_neighborhood(tools,ref,*,budget=8192,limit=10):
     if not isinstance(ref,dict):raise InvalidRequest('Supply an exact history ref.')
     if ref.get('origin')=='task':return tools.call('context.timeline',{'around':ref['id'],'limit':limit,'budget':budget})
     if ref.get('reader')=='context.get':
-        exact=Ref(**{k:v for k,v in ref.items() if k in {'name','revision','start','end'}})
+        exact=tools.task_ref({k:v for k,v in ref.items() if k in {'name','revision','start','end','scope_key'}})
         tools.store.get(tools.scope,exact)
         name=exact.name
         if name.startswith('tool-result/') and name.rsplit('/',1)[-1] in {'stdout','stderr'}:name=name.rsplit('/',1)[0]+'/result'

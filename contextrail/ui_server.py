@@ -129,7 +129,16 @@ class Backend:
         with path.open('rb') as f:raw=f.read(131073)
         return path,raw[:131072].decode('utf-8','replace'),len(raw)>131072
     def observations(self,offset=0,limit=30,project=None,session=None,platform=None):
-        rows=[];errors=[]
+        rows=[];errors=[];knowledge={}
+        try:
+            from .query_sources import ExistingMemory
+            stamp=time.monotonic()
+            if stamp-getattr(self,'knowledge_at',0)>30:
+                audit=ExistingMemory(self.query).invoke('governance',[],{},stamp+min(5,self.query.timeout_seconds))
+                self.knowledge_index={r['path']:r for r in audit['records']};self.knowledge_at=stamp
+            knowledge=getattr(self,'knowledge_index',{})
+        except Exception:
+            errors.append({'source':'main admission','reason':'当前准入状态暂不可读；下面仅展示原文资料。'})
         if project in (None,'','Basic Memory main') and session in (None,'','main') and platform in (None,'','basic-memory'):
             try:
                 paths=sorted(self.notes().items(),key=lambda p:p[1].stat().st_mtime,reverse=True)
@@ -138,9 +147,16 @@ class Backend:
                     try:
                         path,text,truncated=self.note(key);match=re.search(r'^title:\s*[\"\']?([^\r\n]+)',text,re.M) or re.search(r'^#\s+([^\r\n]+)',text,re.M)
                         title=match[1].strip('\"\'') if match else path.stem
+                        governance=knowledge.get(path.relative_to(self.vault).as_posix(),{})
+                        state=governance.get('state','unknown_source')
+                        state_facts=['原始 Markdown 资料；保存不代表已通过长期知识准入。',
+                            '当前分类：'+state+'；范围：'+str(governance.get('scope','unknown')),
+                            '当前知识可用：'+str(bool(governance.get('usable_as_current',False)))+'。明确读取可保留历史证据。',
+                            '显示时间是文件修改时间，不是验证日期。']
                         rows.append({'id':key,'memory_session_id':'main','content_session_id':'main','project':'Basic Memory main','platform_source':'basic-memory',
-                            'type':'discovery','title':title,'subtitle':'原 main 笔记 · '+path.relative_to(self.vault).as_posix(),
-                            'narrative':text[:6144],'text':None,'facts':json.dumps(['原始 Markdown；历史资料，不是当前指令。','预览有界，完整原文可单独打开。'],ensure_ascii=False),
+                            'type':'discovery','title':title,'subtitle':'原文资料 · '+state+' · '+path.relative_to(self.vault).as_posix(),
+                            'knowledge_state':state,'knowledge_scope':governance.get('scope','unknown'),'usable_as_current':bool(governance.get('usable_as_current',False)),
+                            'narrative':text[:6144],'text':None,'facts':json.dumps(state_facts,ensure_ascii=False),
                             'concepts':'[]','files_read':'[]','files_modified':'[]','prompt_number':None,'created_at':now(),'created_at_epoch':int(path.stat().st_mtime*1000)})
                     except (OSError,UnicodeError):continue
             except (OSError,RailError) as e:errors.append({'source':'main','reason':str(e)})

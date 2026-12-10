@@ -47,7 +47,45 @@ memory-command 文件是可信本机 argv 数组，不能来自模型参数或�
 .venv/Scripts/python.exe -m contextrail client-apply --workspace D:/my-project --layout D:/my-project/.context-rail/clients/v1
 ```
 
-可用重复的 `--client codex` / `--client claude` 只准备或应用实际使用的一端。应用保留其他 MCP、Hook、用户字段与 Codex TOML 注释；重复应用同一布局不重复添加处理器。已有同名 MCP entry 内容不同则明确冲突，不覆盖未知配置。变更前的文件备份保存到 `.context-rail/client-config-backups/`。这还不是任意版本配置的自动迁移/卸载器，相关 H05 后续继续实施。
+可用重复的 `--client codex` / `--client claude` 只准备或应用实际使用的一端。准备结果的 `configuration` 显示实际预算和来源。任务与 Hook 额度写入生成布局，调整后重新准备并应用。MCP 读取和响应限额在服务进程启动时解析，准备时显式指定的限额写入启动参数。见 [项目配置说明](SELF_USE.md#项目配置与初始化)。
+
+重复应用同一布局不会新增处理器。升级时在原有位置替换受管 Hook，保留其他 Hook 的顺序、MCP、用户字段以及 Codex TOML 注释和换行。安装回执记录布局与受管条目。已有同名 MCP 内容不同，或回执中的条目已被手工改动时，应用或移除报告冲突，保留配置供人工核对。变更前的文件备份保存到 `.context-rail/client-config-backups/`。
+
+```powershell
+.venv/Scripts/python.exe -m contextrail client-remove --workspace D:/my-project --client codex
+```
+
+此命令移除 Codex 的受管条目，原有记忆 Hook 及其他配置照常使用。旧布局没有安装回执时，可通过 `client-apply --adopt-layout <旧布局目录>` 提供原生成文件，只有实际配置中唯一且精确匹配的条目才会纳入管理。
+
+## Windows 本地调用
+
+从 PowerShell 调用时，带空格或中文的路径用单引号包住。PowerShell 5 写出的带 UTF-8 BOM 的项目和个人 TOML 可以直接使用。项目 junction 别名解析到同一工作区和任务库。按 Ref 回读的原文保留 CRLF。
+
+可信记忆命令使用 JSON argv，也可指定完整路径的 `.cmd` 或 `.bat`。批处理参数可包含空格、中文及字面的 `%`、`!` 和 `&`。如果参数本身含双引号或换行，直接配置实际可执行文件或 Python 入口。记忆命令的 UTF-8 JSON 走 stdout，诊断走 stderr。Hook 返回的 stdout 仍只有原生协议数据。
+
+Windows 上，Bridge 校验器、组合记忆 Hook 和配置写入适配器在隐藏控制台的进程树中运行。超时包含 stdin 写入，超时或取消时清理其子进程；命令已结束但子进程还持有输出管道时，也会清理。切换 registry 时遇到短暂的文件占用会重试，持续占用会返回冲突并保留原配置。
+
+可通过实际安装的 Claude Code 验证 Windows 传输。以下命令在新目录创建测试任务和中文 junction，用本次进程专用的回环 Messages 端点提供确定性的工具请求。真实原生 Hook 和 MCP stdio 执行读写，JSONL 及验收回执保存在该目录。添加 `--with-codex` 可用已有认证在同一任务上运行原生 Codex。参见 [Claude Code 网关配置](https://code.claude.com/docs/en/llm-gateway) 和 [Messages 流式格式](https://platform.claude.com/docs/en/build-with-claude/streaming)。
+
+```powershell
+$reportDir = Join-Path ([System.IO.Path]::GetTempPath()) ('H08 中文传输 ' + [Guid]::NewGuid().ToString('N'))
+.venv/Scripts/python.exe examples/windows_claude_transport.py --output $reportDir
+```
+
+## 通过指定客户端继续同一工作块
+
+在 `client-prepare` 后，使用布局的 `registry`、当前精确 Rail `snapshot` 和 UTF-8 提示文件。两端分别运行自己的 CLI 并创建各自的原生会话。
+
+```powershell
+contextrail client-continue --workspace 'D:/my-project' --task my-task --session owner --registry 'D:/my-project/.context-rail/clients/v1/registry.json' --snapshot '<Rail-ID>' --client codex --input 'D:/prompts/继续.md'
+contextrail client-continue --workspace 'D:/my-project' --task my-task --session owner --registry 'D:/my-project/.context-rail/clients/v1/registry.json' --snapshot '<Rail-ID>' --client claude --input 'D:/prompts/继续.md' --source-client codex --source-native-session '<实际返回的原生 ID>'
+```
+
+省略 `--input` 时从 stdin 读 UTF-8，保留原换行。启动器在前面附上精确任务入口，客户端按该快照调用 `context.packet` 和按需 `context.get`。快照过期或发布与布局不一致时，先按 Bridge 流程准备当前视图，再显式选择新 ID。
+
+源会话必须出现在同工作区、同任务的可信查询绑定内。可以在准备布局时绑定，也可以用 `--history-binding` 选择该次的绑定文件。缺失或未绑定的历史会标在回执中，仍可通过任务包接续。可读的历史通过现有只读工具按原会话回读。目标会话 ID 仅取原生启动事件，任务所有者仍由原租约记录。
+
+stdout 是原生 JSON 流，客户端退出后原样交付。stderr 带原生诊断和 ContextRail 回执。实际客户端退出码原样返回，等待超时为 124，取消为 130。`--timeout` 的默认值是 180 秒。自定义安装路径可通过可信 JSON argv 文件传给 `--client-command`。Windows Codex 自定义入口使用实际 exe 或 Node argv，因为其 TOML 覆盖参数含有引号。客户端继续使用原生模型、认证、权限与 Hook 信任配置。Claude 的本次受管调用仅挂接当前任务的 MCP，授权该 Rail 只读工具集。参见 [Codex CLI](https://learn.chatgpt.com/docs/developer-commands?surface=cli) 和 [Claude Code CLI](https://code.claude.com/docs/en/cli-reference)。
 
 ## 任务包与冷页
 
@@ -57,7 +95,7 @@ memory-command 文件是可信本机 argv 数组，不能来自模型参数或�
 {"snapshot":"<exact-Rail-snapshot>","budget":8192}
 ```
 
-只接受 snapshot/budget，scope/session 固定于可信启动参数。预算为 context JSON 的 UTF-8 bytes，不能超过 reader 的配置读取额度；工具外层元数据另计。无写入、命令执行或源路径覆盖接口。[OpenAI stdio MCP 配置](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+只接受 snapshot/budget，scope/session 固定于可信启动参数。省略 `budget` 时，使用有效 `context_bytes` 和 reader 读取额度中较小的值；准备布局时显式设置的 `--context-bytes` 随 MCP 启动参数传入。预算为 context JSON 的 UTF-8 bytes，不能超过 reader 的配置读取额度；工具外层元数据另计。无写入、命令执行或源路径覆盖接口。[OpenAI stdio MCP 配置](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
 
 UserPromptSubmit 包装器校验 cwd 与显式绑定，使用原生 session_id 和可选 turn_id；Claude 没有 turn_id 时保留 null，不伪造。transcript_path 不会被打开。输入中的 prompt 不用于选择 task、数据库或导出路径。[两端 Hook 字段与输出](https://learn.chatgpt.com/docs/hooks)、[Claude Hooks](https://code.claude.com/docs/en/hooks)
 
@@ -96,3 +134,7 @@ stdin 仍是原生 UserPromptSubmit JSON。默认 mode=hybrid；显式 text 使�
 当前行为用例：`python -m unittest tests.test_native_client_context`。真实客户端验收脚本为 examples/native_client_acceptance.py，沿用用户当前模型与登录，不带模型替换、权限/Hook 信任绕过或新 daemon 参数。它单独记录真实工具传输是否精确，以及模型最终回显是否精确，不能混为同一个结论。
 
 原生验收原文日志保存在本地忽略目录 `.artifact-work/native-client-acceptance-*/`，不作为分发包内容。实际结果与剩余激活工作见 openspec/changes/native-client-context/verification.md。
+
+## 日常工具集
+
+`client-prepare` 新生成的 Codex 和 Claude MCP 配置采用 `--tool-profile daily`。它向模型列出查询、原文回读、目录、简报、批读、状态及 MCP 本身的包和能力入口。专项审阅或历史诊断需要完整列表时，生成配置时传 `--tool-profile full`。现有配置和直接启动 `mcp` 时未指定配置项的调用继续使用完整列表。选项控制工具发现，不授予读写权限。CLI 可用 `contextrail tools --tool-profile daily` 查看宿主中立的 schema。

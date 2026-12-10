@@ -8,7 +8,6 @@ output directory; stdout contains only selected acceptance results.
 import argparse
 from dataclasses import asdict
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,12 +21,13 @@ sys.path.insert(0, str(SOURCE))
 
 from contextrail import Lease, Ref, Store, Target
 from contextrail.bridge import BridgeEvidence
+from contextrail.local_process import run_local
 from contextrail.models import canonical
 from contextrail.native_clients import host_hook, prepare_clients
 from contextrail.project import load_project
 
 
-def fixture(output):
+def fixture(output, *, existing_memory=True):
     output.mkdir(parents=True, exist_ok=False)
     workspace = output / "workspace"
     workspace.mkdir()
@@ -55,9 +55,11 @@ def fixture(output):
         exported = BridgeEvidence(store, config.scope, lease.session).import_bundle(bundle, "implementation", lease)
         manifest = json.loads(store.get(config.scope, Ref(**exported["manifest_ref"])).content)
         # Existing main-memory hook command: the same program invoked by current Codex hooks.json.
-        command_file = output / "existing-memory-command.json"
-        command_file.write_text(canonical([str(Path.home() / "AppData/Roaming/uv/tools/basic-memory/Scripts/python.exe"),
-                                          str(Path.home() / ".codex/services/engineering-memory/app/memory_cli.py"), "hook"]), encoding="utf-8")
+        command_file = None
+        if existing_memory:
+            command_file = output / "existing-memory-command.json"
+            command_file.write_text(canonical([str(Path.home() / "AppData/Roaming/uv/tools/basic-memory/Scripts/python.exe"),
+                                              str(Path.home() / ".codex/services/engineering-memory/app/memory_cli.py"), "hook"]), encoding="utf-8")
         layout = prepare_clients(store, config, lease, exported["snapshot"], output / "layout", memory_command=command_file,
                                   context_bytes=7000)
     schema = {"type": "object", "properties": {"objective": {"type": "string"}, "cold_tail": {"type": "string"}},
@@ -82,9 +84,15 @@ def prompt(data):
             "Do not infer either value from this prompt; retrieve both from the tools.")
 
 
-def run_client(client, output, data, expected):
+def run_client(client, output, data, expected, *, managed=False, source=None):
     profile = data["layout"]["clients"][client]
-    if client == "codex":
+    if managed:
+        args = [sys.executable, "-m", "contextrail", "client-continue", "--workspace", data["workspace"],
+                "--task", data["scope"]["task"], "--session", "owner", "--registry", data["layout"]["registry"],
+                "--snapshot", data["snapshot"], "--client", client, "--timeout", "170"]
+        if source:
+            args += ["--source-client", source["client"], "--source-native-session", source["native_session"]]
+    elif client == "codex":
         server = tomllib.loads(Path(profile["mcp_config"]).read_text(encoding="utf-8"))["mcp_servers"]["contextrail"]
         args = [shutil.which("codex.exe") or "codex", "exec", "--ephemeral", "--json", "--skip-git-repo-check",
                 "--sandbox", "read-only", "-C", data["workspace"], "--color", "never",
@@ -101,19 +109,15 @@ def run_client(client, output, data, expected):
     (output / (client + "-invocation.json")).write_text(canonical({"argv": args, "model_override": False,
         "hook_trust_bypass": False}), encoding="utf-8")
     start = time.monotonic()
-    creationflags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    process = subprocess.Popen(args, cwd=data["workspace"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, creationflags=creationflags)
-    timed_out = False
     try:
-        stdout, stderr = process.communicate(prompt(data).encode("utf-8"), timeout=180)
-    except subprocess.TimeoutExpired:
+        cwd = SOURCE if managed else data["workspace"]
+        process = run_local(args, cwd=cwd, input=prompt(data).encode("utf-8"), timeout=180)
+        stdout, stderr = process.stdout, process.stderr
+        returncode, timed_out = process.returncode, False
+    except subprocess.TimeoutExpired as exc:
         timed_out = True
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
-        else:
-            process.kill()
-        stdout, stderr = process.communicate()
+        returncode = None
+        stdout, stderr = exc.output or b"", exc.stderr or b""
     (output / (client + "-stdout.jsonl")).write_bytes(stdout)
     (output / (client + "-stderr.txt")).write_bytes(stderr)
     events = []
@@ -155,7 +159,11 @@ def run_client(client, output, data, expected):
                 inspect_content(block.get("content"))
     result = None
     try:
-        if client == "codex":
+        if client == "codex" and managed:
+            final = next(event["item"]["text"] for event in reversed(events)
+                         if event.get("item", {}).get("type") == "agent_message")
+            result = json.loads(final.strip().removeprefix("```json").removesuffix("```"))
+        elif client == "codex":
             result = json.loads((output / "codex-final.json").read_bytes())
         else:
             final = next(event for event in reversed(events) if event.get("type") == "result")
@@ -165,19 +173,28 @@ def run_client(client, output, data, expected):
     exact = result == expected
     packet_called = any(name in {"context.packet", "mcp__contextrail__context_packet", "mcp__contextrail__context.packet"} for name in tool_names)
     get_called = any(name in {"context.get", "mcp__contextrail__context_get", "mcp__contextrail__context.get"} for name in tool_names)
-    summary = {"client": client, "exit_code": process.returncode, "timed_out": timed_out,
+    summary = {"client": client, "exit_code": returncode, "timed_out": timed_out,
         "elapsed_seconds": round(time.monotonic() - start, 2), "tool_names": tool_names,
         "exact_result": exact, "packet_called": packet_called, "cold_get_called": get_called,
-        "passed": process.returncode == 0 and exact and packet_called and get_called,
+        "passed": returncode == 0 and exact and packet_called and get_called,
         "packet_wire_exact": packet_read_exact, "cold_wire_exact": cold_read_exact,
-        "retrieval_passed": process.returncode == 0 and packet_read_exact and cold_read_exact and packet_called and get_called,
+        "retrieval_passed": returncode == 0 and packet_read_exact and cold_read_exact and packet_called and get_called,
         "native_session": native_session,
-        "hook_activation": "not_changed_requires_native_review" if client == "codex" else "explicit_settings_invocation"}
+        "hook_activation": ("existing_native_configuration" if managed else
+                            "not_changed_requires_native_review" if client == "codex" else "explicit_settings_invocation")}
     with Store(data["store"]) as store:
         from contextrail.models import Scope
         receipts = [row["metadata"] for row in store.events(Scope(**data["scope"])) if row["kind"] == "native_context.prepared"
                     and row["metadata"].get("native_session") == native_session and row["metadata"].get("client") == client]
         summary["hook_preparation_receipts"] = receipts
+        if managed:
+            attempts = [row["metadata"] for row in store.events(Scope(**data["scope"]))
+                        if row["kind"] == "native_managed.finished" and row["metadata"]["client"] == client]
+            summary["managed_receipt"] = attempts[-1] if attempts else None
+            if attempts and attempts[-1]["state"] == "timed_out":
+                summary["timed_out"] = True
+            summary["rate_limited"] = any(b"429" in line and (b"rate" in line.lower() or b"api error" in line.lower())
+                                          for line in (stdout + b"\n" + stderr).splitlines())
     (output / (client + "-summary.json")).write_text(canonical(summary), encoding="utf-8")
     print(canonical(summary), flush=True)
     return summary
@@ -204,6 +221,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--client", action="append", choices=("codex", "claude"))
     parser.add_argument("--existing-fixture", action="store_true")
+    parser.add_argument("--managed", action="store_true", help="Use the explicit client-continue entry")
     args = parser.parse_args()
     output = args.output.resolve()
     if args.existing_fixture:
@@ -212,7 +230,11 @@ if __name__ == "__main__":
     else:
         data, expected = fixture(output)
     print(canonical({"fixture": str(output), "snapshot": data["snapshot"]}), flush=True)
-    if not args.existing_fixture:
+    if not args.existing_fixture and not args.managed:
         live_memory(output, data)
+    source = None
     for client in args.client or ("codex", "claude"):
-        run_client(client, output, data, expected)
+        result = run_client(client, output, data, expected, managed=args.managed,
+                            source=source if source and source["client"] != client else None)
+        if result["native_session"]:
+            source = result

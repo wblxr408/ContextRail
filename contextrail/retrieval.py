@@ -7,16 +7,33 @@ the paired A/C gate before adopting a configuration for a task class.
 """
 
 from dataclasses import dataclass
+from contextlib import nullcontext
 import math
 import re
 
 from .errors import AccessDenied, InvalidRequest, Unavailable
-from .chunking import EvidenceChunk, StructuralChunker, selections_for_chunks
+from .chunking import EvidenceChunk, StructuralChunker, selections_for_chunks, uncovered_spans
 from .models import Ref, Scope, Selection, integer, unicode_text
 from .store import Store
 
 
 _TERM = re.compile(r"[a-z0-9_./:=+\-]{2,}|[\u4e00-\u9fff]+", re.IGNORECASE)
+_INDEX_TOKEN = re.compile(
+    r"(?<![\w./\\-])[\\/]?(?:[\w.:-]+[\\/])+[\w.-]+|"
+    r"[a-z0-9_./:=+\-]{2,}|[\u4e00-\u9fff]+", re.IGNORECASE,
+)
+
+
+def lexical_tokens(text):
+    """Source character ranges paired with normalized lexical terms."""
+    for match in _INDEX_TOKEN.finditer(text):
+        raw = match.group().rstrip(".:")
+        if raw and (len(raw.encode("utf-8")) <= 512 or han_term(raw)):
+            yield match.start(), match.start() + len(raw), raw.casefold().replace("\\", "/")
+
+
+def han_term(term):
+    return "\u4e00" <= term[0] <= "\u9fff" and all("\u4e00" <= char <= "\u9fff" for char in term)
 
 
 def _terms(value: str) -> tuple[str, ...]:
@@ -173,11 +190,16 @@ class ChunkedEvidenceSelector:
         self.store, self.chunker, self.max_artifacts = store, chunker or StructuralChunker(), max_artifacts
 
     def select(self, scope: Scope, query: str, *, must_include: tuple[EvidenceChunk, ...] = (),
-               max_optional: int = 20, min_score: float = 0.01) -> ChunkSelectionPlan:
+               max_optional: int = 20, min_score: float = 0.01,
+               candidate_refs: tuple[Ref, ...] | None = None) -> ChunkSelectionPlan:
         if not isinstance(scope, Scope) or not isinstance(query, str) or not query.strip():
             raise InvalidRequest("Chunked retrieval requires a scope and nonempty query.")
         if not isinstance(must_include, tuple) or any(not isinstance(chunk, EvidenceChunk) for chunk in must_include):
             raise InvalidRequest("must_include must contain evidence chunks.")
+        if candidate_refs is not None and (not isinstance(candidate_refs, tuple)
+                or any(not isinstance(ref, Ref) for ref in candidate_refs)
+                or len(set(candidate_refs)) != len(candidate_refs)):
+            raise InvalidRequest("Candidate refs must be unique exact evidence references.")
         integer(max_optional)
         if max_optional > self.max_artifacts:
             raise InvalidRequest("Optional selection limit exceeds selector artifact limit.")
@@ -186,19 +208,28 @@ class ChunkedEvidenceSelector:
         terms = _terms(query)
         if not terms:
             raise InvalidRequest("Retrieval query contains no searchable terms.")
-        # One consistent read snapshot across enumeration, chunking and every span
-        # read, so a concurrent invalidate cannot abort the whole selection.
-        with self.store.read_transaction():
-            total = self.store.current_ref_count(scope)
-            refs = self.store.current_refs(scope, limit=self.max_artifacts)
+        # Reuse the compiler's snapshot when invoked inside its read transaction.
+        # A standalone selector opens one consistent read view of its own.
+        with (nullcontext() if self.store.db.in_transaction else self.store.read_transaction()):
+            total = self.store.current_ref_count(scope) if candidate_refs is None else len(candidate_refs)
+            refs = (self.store.current_refs(scope, limit=self.max_artifacts) if candidate_refs is None
+                    else candidate_refs[:self.max_artifacts])
             chunks: list[tuple[EvidenceChunk, str]] = []
             for ref in refs:
                 try:
                     artifact = self.store.get(scope, ref)
                     chunk_specs = self.chunker.chunk(ref, artifact.content, source_sha256=artifact.sha256,
                                                      media_type=artifact.media_type)
+                    if chunk_specs:
+                        gaps = uncovered_spans(ref, len(artifact.content), chunk_specs)
+                        chunk_specs += tuple(EvidenceChunk(Ref(name, revision, start, end), artifact.sha256,
+                                                 'raw_gap', '<source.gap>') for name, revision, start, end in gaps
+                                             if artifact.content[start - ref.start:end - ref.start].strip())
                     for chunk in chunk_specs:
-                        text = self.store.get(scope, chunk.ref).content.decode("utf-8", errors="replace").casefold()
+                        # The artifact read already checked integrity and scope. Reuse its
+                        # bytes instead of re-reading the complete object for each span.
+                        start, end = chunk.ref.start - ref.start, chunk.ref.end - ref.start
+                        text = artifact.content[start:end].decode("utf-8").casefold()
                         chunks.append((chunk, text))
                 except Unavailable:
                     continue

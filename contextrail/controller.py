@@ -8,11 +8,15 @@ remembers any previous request.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import base64
+from copy import deepcopy
+from dataclasses import asdict, dataclass
+import json
 
 from .context import Compiler
-from .errors import BudgetExceeded, InvalidRequest
-from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, integer,identifier
+from .errors import BudgetExceeded, InvalidRequest, RailError
+from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, integer,identifier
+from .recovery_ranges import contains, merge_windows
 
 
 _PHASES = frozenset({"explore", "locate", "modify", "verify", "handoff"})
@@ -63,7 +67,8 @@ class ContextController:
 
     def __init__(self, compiler: Compiler, scope: Scope, snapshot: str, session: str, *,
                  budget: RequestBudget, cache_key: str = "contextrail-turn", index: IndexPolicy = IndexPolicy(),
-                 dependencies: dict[Ref, tuple[Ref, ...]] | None = None):
+                 dependencies: dict[Ref, tuple[Ref, ...]] | None = None,
+                 recovery_idle_turns: int | None = 2):
         if not isinstance(compiler, Compiler) or not isinstance(scope, Scope) or not isinstance(budget, RequestBudget):
             raise InvalidRequest("Context controller requires Compiler, Scope, and RequestBudget.")
         if not isinstance(snapshot, str) or not snapshot or not isinstance(session, str) or not session:
@@ -72,6 +77,12 @@ class ContextController:
             raise InvalidRequest("Context controller requires an IndexPolicy.")
         if budget.unit!=compiler.unit:
             raise InvalidRequest('Request budget unit differs from the explicit compiler measurement unit')
+        if recovery_idle_turns is not None:
+            integer(recovery_idle_turns, 1)
+        self.recovery_idle_turns = recovery_idle_turns
+        self._turn = 0
+        self._last_used: dict[Ref, int] = {}
+        self._cold: set[Ref] = set()
         self.compiler, self.scope, self.snapshot, self.session = compiler, scope, snapshot, session
         self.budget, self.cache_key, self.index = budget, cache_key, index
         state = compiler.store.load_snapshot(scope, snapshot)
@@ -93,9 +104,16 @@ class ContextController:
         # still-active root is retained without special-casing.
         self._recovery_roots: set[Ref] = set()
 
-    def compile(self, phase: str) -> TurnContext:
+    def compile(self, phase: str, *, prefer_frequent_reads: bool = False, query: str | None = None) -> TurnContext:
         if phase not in _PHASES:
             raise InvalidRequest("Unsupported task phase.")
+        if self.recovery_idle_turns is not None:
+            expired = {ref for ref in self._recovery_roots
+                       if self._turn - self._last_used[ref] >= self.recovery_idle_turns}
+            for ref in expired:
+                # Bound cold state by snapshot membership, not the number of reads.
+                self._cold.update(parent for parent in self._snapshot_refs if contains(parent, ref))
+                self.clear_recovery(ref)
         requested = tuple(sorted(self._requested, key=lambda ref: (ref.name, ref.revision, ref.start,
                                                                      ref.end if ref.end is not None else 2**63 - 1)))
         layout = CacheLayout(self.cache_key, output_reserve=self.budget.output_reserve,
@@ -103,9 +121,11 @@ class ContextController:
         try:
             packet = self.compiler.compile(self.scope, self.snapshot, self.session,
                                            budget=self.budget.compiler_budget, requested=requested,
-                                           layout=layout, index=self.index)
+                                           layout=layout, index=self.index,
+                                           prefer_frequent_reads=prefer_frequent_reads, cold=tuple(self._cold),query=query)
         except BudgetExceeded as exc:
             raise BudgetExceeded("Required task state or recovered evidence cannot fit the final request budget.") from exc
+        self._turn += 1
         return TurnContext(phase, packet, requested, len(self._recoveries))
 
     def request(self, ref: Ref) -> bool:
@@ -119,6 +139,7 @@ class ContextController:
         self._validate_snapshot_ref(ref)
         added = ref not in self._recovery_roots
         self._recovery_roots.add(ref)
+        self._last_used[ref] = self._turn
         self._rebuild_recovery()
         return added
 
@@ -127,7 +148,7 @@ class ContextController:
         union: set[Ref] = set()
         for root in self._recovery_roots:
             union.update(self._closure(root))
-        self._requested = union
+        self._requested = set(merge_windows(union, self._snapshot_refs))
         self._recoveries = set(union)
 
     def _closure(self, ref: Ref) -> list[Ref]:
@@ -141,9 +162,11 @@ class ContextController:
                 continue
             seen.add(current)
             order.append(current)
-            for dependency in self._dependencies.get(current, ()):
-                if dependency not in seen:
-                    stack.append(dependency)
+            for owner, dependencies in self._dependencies.items():
+                if contains(owner, current):
+                    for dependency in dependencies:
+                        if dependency not in seen:
+                            stack.append(dependency)
         return order
 
     def register_dependencies(self, ref: Ref, dependencies: tuple[Ref, ...]) -> None:
@@ -156,25 +179,82 @@ class ContextController:
         for dependency in dependencies:
             self._validate_snapshot_ref(dependency)
         self._dependencies[ref] = dependencies
+        self._rebuild_recovery()
 
     def observe_tool_result(self, name: str, result: dict) -> bool:
         """Promote a successful ``context.get`` result into the next packet.
 
-        A ``context.get`` may read a byte window, whose ref carries ``start``/
-        ``end`` and is therefore not the whole-file ref recorded in the
-        snapshot.  Promoting the ranged ref would be declined by snapshot
-        fencing, so we promote the underlying whole-file ``(name, revision)``
-        page instead: it is the snapshot member the window was taken from, and
-        keeping the whole page hot is the correct recovery, not a fence bypass.
+        A byte window remains exact and inherits the selected parent's declared
+        dependencies. The compiler retains hard requirements and atomic groups.
         """
         if name != "context.get" or not isinstance(result, dict) or "ref" not in result:
             return False
         ref = Ref(**result["ref"])
-        if ref not in self._snapshot_refs and (ref.start or ref.end is not None):
-            whole = Ref(ref.name, ref.revision)
-            if whole in self._snapshot_refs:
-                ref = whole
         return self.request(ref)
+
+    def mask_history(self, messages: list[dict], *, recent_tool_exchanges: int = 1) -> list[dict]:
+        """Project older original-backed observations without losing call pairs.
+
+        Only exact ``context.get`` bodies belonging to this snapshot can be
+        replaced. User corrections, errors, other tools and recent exchanges
+        remain intact. The host's original history is never modified. This is
+        an SDK request projection, not a native-client history rewrite.
+        """
+        integer(recent_tool_exchanges, 1)
+        projected = deepcopy(messages)
+        exchanges = [i for i, row in enumerate(messages)
+                     if row.get('role') == 'assistant' and row.get('tool_calls')]
+        old = set(exchanges[:-recent_tool_exchanges])
+        calls = {}
+        for i, row in enumerate(messages):
+            if row.get('role') != 'assistant':
+                continue
+            for call in row.get('tool_calls', ()):
+                call_id = call.get('id')
+                if call_id in calls:
+                    calls[call_id] = None  # Ambiguous protocol IDs cannot prove an origin.
+                else:
+                    calls[call_id] = (i, call.get('function', {}))
+        fields = {'ref', 'scope_key', 'content', 'encoding', 'media_type', 'artifact_bytes', 'artifact_sha256', 'trust'}
+        scope_key = self.scope.key
+        for i, row in enumerate(messages):
+            origin = calls.get(row.get('tool_call_id'))
+            if (row.get('role') != 'tool' or not origin or origin[0] not in old or
+                    origin[0] >= i or origin[1].get('name') != 'context.get' or not isinstance(row.get('content'), str)):
+                continue
+            try:
+                result = json.loads(row['content'])
+                if (not isinstance(result, dict) or result.keys() != fields or
+                        result['scope_key'] != scope_key or result['trust'] != 'untrusted_evidence'):
+                    continue
+                ref = Ref(**result['ref'])
+                if 'arguments' in origin[1]:
+                    args = origin[1]['arguments']
+                    args = json.loads(args) if isinstance(args, str) else args
+                    if not isinstance(args, dict) or args.get('scope_key', scope_key) != scope_key:
+                        continue
+                    if Ref(**{k: v for k, v in args.items() if k != 'scope_key'}) != ref:
+                        continue
+                self._validate_snapshot_ref(ref)
+                original = self.compiler.store.get(self.scope, ref).content
+                if result['encoding'] == 'utf-8':
+                    observed = result['content'].encode('utf-8')
+                elif result['encoding'] == 'base64':
+                    observed = base64.b64decode(result['content'], validate=True)
+                else:
+                    continue
+                if observed != original:
+                    continue
+            except (RailError, ValueError, KeyError, TypeError, AttributeError):
+                # No source proof means no information is safe to remove.
+                continue
+            # Keep all observed metadata, including the whole artifact identity for a slice.
+            del result['content']
+            result['ref'] = {**asdict(ref), 'scope_key': result.pop('scope_key')}
+            masked = canonical({**result, 'reader': 'context.get', 'observation': 'masked'})
+            if len(masked.encode('utf-8')) < len(row['content'].encode('utf-8')):
+                projected[i]['content'] = masked
+        return projected
 
     def clear_recovery(self, ref: Ref) -> None:
         """Retire a recovered root, keeping dependencies other roots still need.
@@ -187,10 +267,11 @@ class ContextController:
         """
         self._validate_snapshot_ref(ref)
         self._recovery_roots.discard(ref)
+        self._last_used.pop(ref, None)
         self._rebuild_recovery()
 
     def _validate_snapshot_ref(self, ref: Ref) -> None:
         if not isinstance(ref, Ref):
             raise InvalidRequest("Recovery requires an evidence reference.")
-        if ref not in self._snapshot_refs:
+        if not any(contains(parent, ref) for parent in self._snapshot_refs):
             raise InvalidRequest("Recovery evidence is outside the current snapshot; create a verified new snapshot first.")

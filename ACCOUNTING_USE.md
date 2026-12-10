@@ -35,7 +35,11 @@ OpenAI usage的cached是input子集、reasoning是output子集，不重复相加
 .venv/Scripts/python.exe -m contextrail metrics --workspace D:/ContextRail --task self-use-01a161c7 --session host-01a161c7 --query-binding D:/ContextRail/.context-rail/clients/self-use-01a161c7/v1/query-sources.json
 ```
 
-observation.json包含observation_id、components/reserves，以及可选usage/usage_format/request_id/run_id/attempt/latency_ms。final-request文件是宿主已序列化的实际输入，ledger不保存其内容；本CLI不发API请求。MCP对应context.metrics，可按offset/limit/budget分页；统计本身不再递归计量。
+observation.json 包含 observation_id、components/reserves，以及可选的 usage、usage_format、request_id、run_id、attempt 和 latency_ms。还可提供 `timestamp`（请求发生的 Unix 秒）、`price_version`、`request_cost`（USD）、`ttft_ms`、`tool_calls`、`retries`、`error_code`、`strategy` 和 `model_revision`。provider 由已注册的 Packet 目标标识，`at` 是账本接收时间。旧行在 schema 11 迁移后保留原数值，新字段为 null。
+
+已发出的请求按原快照身份入账。快照内容完整性和 scope 归属仍需校验，证据后来过期、撤销或被替换不影响记账。读取历史原文仍执行原有可用性检查。账本回执重试需要保持同一观测 ID 和测量数据。
+
+`UsageLedger.totals` 汇总两个账本。不同单位分别列在 `by_unit`，每项含有值的样本数和观测小计。用量单位不一致或某字段缺失时，相应总量为 null。宿主应选择一条记账路径记录每个实际请求，旧聚合行没有 provider request ID 可用于跨账本去重。final-request 文件是宿主已序列化的实际输入，账本只保存测量数据。MCP 的 `context.metrics` 提供分页查看。
 
 既有MCP adapter记录工具应用结果JSON的returned_bytes、context.get原文窗口readback_bytes和执行该工具的elapsed ms；这些是应用层返回，不是整个JSONRPC wire，也不代表provider输入。capture-result保存raw/returned关联同source_call_id，raw去重计来源体积，重复响应和后续回读分别保留。索引source bytes是存储/处理量，不是节省。SDK显式meter.call_tool可绑定request_observation_id，原MCP不知道provider request ID时保持null。
 
@@ -60,3 +64,33 @@ context.metrics读取query binding限定的workspace/精确会话最新200份报
 宿主可显式使用`CompactionLifecycle.begin_if_efficient(scope, lease, snapshot, proposal)`：未知或非正收益返回kept_current、无compaction记录；正收益只准备原有生命周期，仍不调用模型。`CacheLayoutPolicy.compile_if_efficient(..., proposal=...)`依建议选择原layout或当前普通包，provider_cache_hit保持unknown。二者是主机SDK接线；MCP的efficiency始终只读，原手动begin仍是主机明确操作。
 
 当前阶段契约tests/test_request_accounting_stage.py；结果见openspec/changes/observed-request-accounting/verification.md。
+
+## 按实际回读热度预取可选材料
+
+在同一任务下，先用 `context.get` 回读所需原文。MCP、JSON-lines `serve`、CLI `batch-read` 和显式使用 `HostAccounting.call_tool` 的 SDK 宿主会记录实际返回的窗口。批量响应只计完整返回的原文，同一批对一个窗口只贡献一次观测。预览、编译、失败读取和仅在批量内部加载后被省略的内容不增加热度。
+
+```powershell
+contextrail read-heat --workspace D:/ContextRail --task my-task --session owner --snapshot <snapshot>
+contextrail continue --workspace D:/ContextRail --task my-task --session owner --snapshot <snapshot> --budget 8192 --prefer-frequent-reads
+```
+
+MCP 用 `context.read_heat` 查看现行快照的热度和建议。用 `context.list` 的 `prefer_frequent_reads: true` 查看排序后的可选目录。Bridge 包可用 `bridge-packet --prefer-frequent-reads` 或 MCP `context.packet` 的同名布尔参数。自管 SDK 可为 `Compiler.compile` 或 `ContextController.compile` 显式开启。
+
+热度只匹配同任务、同 revision、字节范围相交的成功回读。最近 90 天最多使用 2000 条回执，每条按 7 天半衰期折算。没有观测时显示 `unobserved`。显式优先级先于热度，同优先级的可选材料按热度排序。共享成员的依赖组按一个单元装载。超出预算时，原文继续由 `context.get` 精确回读。
+
+低热度建议供人工复核。至少有一次可见的回读且最近一次距今已满 21 天，才可能建议降级或合并。回执达到扫描上限时保留覆盖提示并暂停此类建议。必读材料、现行任务条目的来源、依赖组成员和 Bridge 导出的权威原件有保护原因。该入口不执行整理，原有过期、失效和删除规则继续各自生效。
+
+这个视图使用 Rail 保存的任务材料和宿主回执。独立 Basic Memory 阅读以及是否进入模型的最终输入仍是未知。半衰期思路参考了 [ai-memory 的保留公式](https://github.com/akitaonrails/ai-memory/blob/1c86aebc14addccc7ac875913d565c681bfa4a50/crates/ai-memory-store/src/decay.rs)。
+
+## 完整任务成本
+
+每次实际发送模型请求都提交各自的 `record-request` 回执，包括超时和失败。重送同一份回执沿用原 `observation_id`；重试模型请求使用新的回执 ID，沿用业务 `operation_id` 并递增 `attempt`。可用 `phase` 标注 task、retrieval、recovery 或 summary。记录各次实际计量或价格表估算的 USD，并保留已有计价版本；缺少的费用和 token 留空。只知道内部重试次数时，报告保留已观察费用和缺口。
+
+任务结束后，当前写入宿主提交最终状态与独立统计的实际模型发送次数。该回执可重复提交，冲突的终态会被拒绝。读者通过 MCP 的 `context.metrics({"view":"task_cost"})` 或 CLI 查看整个任务。
+
+```powershell
+contextrail record-task-outcome --workspace D:/ContextRail --task my-task --session owner --epoch 0 --status succeeded --request-attempts 3
+contextrail metrics --workspace D:/ContextRail --task my-task --session owner --view task_cost
+```
+
+`known_cost_usd` 是已观察请求的小计。终态申报和独立请求行对齐、没有待分摊旧账或只报次数的内部重试、各次费用齐全时，才给出整个任务的费用。每个任务范围最多贡献一个成功任务，失败任务保留费用；汇总多个任务时，将全部任务费用除以成功任务数，若任一任务费用未知，总费用也未知。缓存命中属于输入子项。工具字节和本地工具耗时分开记录，外部自行产生的工具费用需由对应提供方计量。工具尝试来自实际调用；旧记录中的重复传输无法回溯。原生累计用量仍以原来的会话视图展示。

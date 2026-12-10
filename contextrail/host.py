@@ -24,6 +24,14 @@ class ContextTools:
         self.store.session(self.scope, self.session_id)
         if not isinstance(arguments, dict):
             raise InvalidRequest("Tool arguments must be an object.")
+        if name == "context.web_cache":
+            from .web_cache import lookup
+            self._keys(arguments, required={"source", "url"}, optional={"refresh", "budget"})
+            budget = arguments.get("budget", min(4096, self.max_read_bytes))
+            integer(budget, 1)
+            if budget > self.max_read_bytes:
+                raise InvalidRequest("Web cache budget exceeds the bound reader limit.")
+            return lookup(self.store, self.scope, **{**arguments, "budget": budget})
         if name in {'context.deliverables','context.deliverable'}:
             from .deliverables import list_products,detail
             if name=='context.deliverables':
@@ -68,15 +76,24 @@ class ContextTools:
                            source_task=arguments.get('source_task'))
         if name=='context.metrics':
             from .accounting import metrics
-            self._keys(arguments,required=set(),optional={'offset','limit','budget'})
+            self._keys(arguments,required=set(),optional={'offset','limit','budget','view'})
             return metrics(self,**{**arguments,'budget':arguments.get('budget',min(16384,self.max_read_bytes))})
         if name=='context.efficiency':
             from .accounting import efficiency
             return efficiency(**arguments)
+        if name == "context.offline_brief":
+            from .offline import offline_brief
+            self._keys(arguments, required={"snapshot"}, optional={
+                "budget", "requested", "offset", "limit", "trace_offset", "trace_limit", "queue_offset", "queue_limit", "query"})
+            options = dict(arguments)
+            budget = options.pop("budget", min(16384, self.max_read_bytes))
+            offset = options.pop("queue_offset", 0)
+            limit = options.pop("queue_limit", 10)
+            return offline_brief(self, options, budget=budget, queue_offset=offset, queue_limit=limit)
         if name in {'context.brief','context.explain'}:
             from .context import Compiler
             import json
-            self._keys(arguments,required={'snapshot'},optional={'budget','requested','offset','limit','trace_offset','trace_limit'})
+            self._keys(arguments,required={'snapshot'},optional={'budget','requested','offset','limit','trace_offset','trace_limit','query'})
             budget=arguments.get('budget',min(16384,self.max_read_bytes));integer(budget,1)
             if budget>self.max_read_bytes:raise InvalidRequest('Brief budget exceeds the bound reader limit')
             requested=arguments.get('requested',[])
@@ -84,7 +101,12 @@ class ContextTools:
             try:refs=tuple(Ref(**r) for r in requested)
             except (TypeError,ValueError):raise InvalidRequest('Invalid requested evidence reference') from None
             packet=Compiler(self.store).brief(self.scope,arguments['snapshot'],self.session_id,**{**{k:v for k,v in arguments.items() if k not in {'snapshot','requested','budget'}},'budget':budget,'requested':refs})
-            return json.loads(packet.body)
+            result=json.loads(packet.body)
+            if self.query_binding is not None and name=='context.brief':
+                from .federation import bound_sources
+                from .profile_brief import attach_profile
+                result=attach_profile(result,bound_sources(self),result['task'],budget)
+            return result
         if name=='context.query':
             if 'question' in arguments:
                 from .inquiry import inquire
@@ -93,16 +115,38 @@ class ContextTools:
                 integer(budget,1)
                 if budget>self.max_read_bytes:raise InvalidRequest('Inquiry exceeds the bound reader limit')
                 return inquire(self,**{**arguments,'budget':budget})
-            from .federation import query
-            self._keys(arguments,required={'queries'},optional={'view','limits','offsets','budget','source_bytes','refresh','since','until'})
-            budget=arguments.get('budget',min(16384,self.max_read_bytes))
-            integer(budget,1)
-            if budget>self.max_read_bytes:raise InvalidRequest('Query budget exceeds the bound reader limit')
-            return query(self,**{**arguments,'budget':budget})
+            from .federation import run_query
+            return run_query(self.query_steps(arguments))
+        if name == "context.material_get":
+            from .federation import bound_sources
+            from .material_sources import material_get
+            self._keys(arguments, required={"ref"}, optional={"start", "end", "budget"})
+            budget = arguments.get("budget", min(16384, self.max_read_bytes))
+            integer(budget, 1)
+            if budget > self.max_read_bytes:
+                raise InvalidRequest("Material response budget exceeds the bound reader limit.")
+            return material_get(bound_sources(self), arguments["ref"], start=arguments.get("start", 0),
+                                end=arguments.get("end"), budget=budget)
         if name=='context.status':
             from .local_status import status
             self._keys(arguments,required=set(),optional={'snapshot','budget'})
             return status(self,**{**arguments,'budget':arguments.get('budget',min(8192,self.max_read_bytes))})
+        if name in {'context.native_history','context.native_history_get'}:
+            from .native_history import bound_reader
+            required={'client','native_session'}|({'ref'} if name.endswith('_get') else set())
+            optional={'start','end','budget'} if name.endswith('_get') else {'cursor','limit','budget','tail_bytes','follow'}
+            self._keys(arguments,required=required,optional=optional)
+            budget=arguments.get('budget',min(16384,self.max_read_bytes));integer(budget,1)
+            if budget>self.max_read_bytes:raise InvalidRequest('History budget exceeds reader limit')
+            reader=bound_reader(self,arguments['client'],arguments['native_session'])
+            args={k:v for k,v in arguments.items() if k not in {'client','native_session'}};args['budget']=budget
+            return reader.get(**args) if name.endswith('_get') else reader.read(**args)
+        if name=='context.error_history':
+            from .error_history import read
+            self._keys(arguments,required=set(),optional={'category','case_id','offset','limit','budget','attempt_offset','attempt_limit'})
+            budget=arguments.get('budget',min(8192,self.max_read_bytes));integer(budget,1)
+            if budget>self.max_read_bytes:raise InvalidRequest('Error history budget exceeds reader limit')
+            return read(self.store,self.scope,**{**arguments,'budget':budget})
         if name=='context.workscene':
             from .workscene import read
             self._keys(arguments,required=set(),optional={'offset','limit','budget','query','category','topic'})
@@ -155,8 +199,8 @@ class ContextTools:
                 raise InvalidRequest("Extraction budget exceeds the bound response limit.")
             return extract_evidence(self.store, self.scope, self.session_id, **{**arguments, "budget": budget})
         if name == "context.get":
-            self._keys(arguments, required={"name", "revision"}, optional={"start", "end"})
-            ref = Ref(**arguments)
+            self._keys(arguments, required={"name", "revision"}, optional={"start", "end","scope_key"})
+            ref = self.task_ref(arguments)
             artifact = self.store.get(self.scope, ref)
             if len(artifact.content) > self.max_read_bytes:
                 raise InvalidRequest("Read exceeds the tool response limit; request a narrower byte range.")
@@ -166,7 +210,8 @@ class ContextTools:
             except UnicodeDecodeError:
                 content = base64.b64encode(artifact.content).decode("ascii")
                 encoding = "base64"
-            return {"ref": asdict(ref), "artifact_sha256": artifact.sha256, "artifact_bytes": artifact.size,
+            return {"ref": asdict(ref), "scope_key": self.scope.key,
+                    "artifact_sha256": artifact.sha256, "artifact_bytes": artifact.size,
                     "media_type": artifact.media_type, "encoding": encoding,
                     "content": content, "trust": "untrusted_evidence"}
         if name == "context.search":
@@ -174,12 +219,23 @@ class ContextTools:
             refs = self.store.search(self.scope, **arguments)
             return {"refs": [asdict(r) for r in refs], "match": "literal_substring", "range_unit": "bytes"}
         if name == "context.list":
-            self._keys(arguments, required={"snapshot"}, optional={"offset", "limit"})
+            self._keys(arguments, required={"snapshot"}, optional={"offset", "limit", "prefer_frequent_reads"})
             entries, total = self.store.snapshot_refs(self.scope, arguments["snapshot"],
                                                       offset=arguments.get("offset", 0),
-                                                      limit=arguments.get("limit", 20))
+                                                      limit=arguments.get("limit", 20),
+                                                      prefer_frequent_reads=arguments.get("prefer_frequent_reads", False))
             return {"snapshot": arguments["snapshot"], "entries": entries, "total": total,
                     "offset": arguments.get("offset", 0), "range_unit": "bytes"}
+        if name == "context.read_heat":
+            from .read_heat import read_heat
+            self._keys(arguments, required={"snapshot"}, optional={"offset", "limit", "budget"})
+            budget = arguments.get("budget", min(8192, self.max_read_bytes))
+            integer(budget, 1)
+            if budget > self.max_read_bytes:
+                raise InvalidRequest("Read heat budget exceeds the bound response limit.")
+            return read_heat(self.store, self.scope, arguments["snapshot"],
+                             offset=arguments.get("offset", 0), limit=arguments.get("limit", 20),
+                             budget=budget)
         if name == "context.summary_search":
             self._keys(arguments, required={"query"}, optional={"limit"})
             summaries = self.store.search_summaries(self.scope, **arguments)
@@ -205,15 +261,37 @@ class ContextTools:
                     "trust": "derived_summary_with_source_spans"}
         raise InvalidRequest("Unknown context tool.")
 
+    def task_ref(self, arguments):
+        if arguments.get("scope_key", self.scope.key) != self.scope.key:
+            from .errors import AccessDenied
+            raise AccessDenied("Evidence reference belongs to another task scope.")
+        return Ref(**{k:v for k,v in arguments.items() if k != "scope_key"})
+
+    def query_steps(self, arguments):
+        from .federation import query_steps
+        self.store.session(self.scope, self.session_id)
+        if not isinstance(arguments, dict):
+            raise InvalidRequest("Tool arguments must be an object.")
+        self._keys(arguments, required={'queries'}, optional={
+            'view','limits','offsets','budget','source_bytes','refresh','since','until',
+            'sources','deadline_ms','text_bytes','explain','known_file','file_revision'})
+        budget = arguments.get('budget', min(16384,self.max_read_bytes))
+        integer(budget, 1)
+        if budget > self.max_read_bytes:
+            raise InvalidRequest('Query budget exceeds the bound reader limit.')
+        return query_steps(self, **{**arguments,'budget':budget})
+
     @staticmethod
     def _keys(arguments: dict, *, required: set[str], optional: set[str]) -> None:
         if not required <= arguments.keys() or arguments.keys() - required - optional:
             raise InvalidRequest("Missing or unsupported tool arguments.")
 
     @staticmethod
-    def definitions() -> list[dict]:
+    def definitions(profile: str = "full") -> list[dict]:
+        if profile not in ("daily", "full"):
+            raise InvalidRequest("Unknown tool profile.")
         from .evidence_graph import tool_definitions
-        return tool_definitions() + [
+        definitions = tool_definitions() + [
             {'name': 'context.memory_source', 'description': 'Resolve an active compact note handle to its exact original text and source coordinates for this task.',
              'input_schema': {'type': 'object', 'properties': {'ref': {'type': 'string','minLength':22,'maxLength':22},
                 'source_task': {'type':'string','description':'Exact source task which granted this task access.'},
@@ -223,13 +301,27 @@ class ContextTools:
                  'source_task': {'type':'string','description':'Exact source task which granted this task access.'},
                  'policy': {'type':'string','enum':['baseline','outcome','coevo']},
                  'form': {'type':'string','enum':['full','compact']}, 'budget': {'type': 'integer', 'minimum': 1, 'maximum': 65536}}, 'required': ['query'], 'additionalProperties': False}},
+            {"name": "context.offline_brief", "description": "Read the exact task brief and original pending learning jobs through local storage only.",
+             "input_schema": {"type": "object", "properties": {
+                 "snapshot": {"type": "string"}, "budget": {"type": "integer", "minimum": 1},
+                 "query": {"type": "string", "minLength": 1, "maxLength": 2048},
+                 "requested": {"type": "array", "items": {"type": "object"}, "maxItems": 100},
+                 "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                 "trace_offset": {"type": "integer", "minimum": 0}, "trace_limit": {"type": "integer", "minimum": 1, "maximum": 20},
+                 "queue_offset": {"type": "integer", "minimum": 0}, "queue_limit": {"type": "integer", "minimum": 1, "maximum": 50}},
+                 "required": ["snapshot"], "additionalProperties": False}},
+            {"name": "context.web_cache", "description": "Read a task-bound web observation by source and URL, with freshness and original body references. Does not fetch or write.",
+             "input_schema": {"type": "object", "properties": {"source": {"type": "string"}, "url": {"type": "string"},
+                 "refresh": {"type": "boolean"}, "budget": {"type": "integer", "minimum": 1}},
+                 "required": ["source", "url"], "additionalProperties": False}},
             {'name':'context.metrics','description':'Read persisted request/tool observations, recovery bytes and bound native usage. Unknown final payloads, unobserved calls and savings remain unknown. No model calls.',
-             'input_schema':{'type':'object','properties':{'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},
+             'input_schema':{'type':'object','properties':{'view':{'enum':['observations','task_cost']},'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},
             {'name':'context.efficiency','description':'Read-only explicit estimate of compaction/cache amortization. Missing costs stay unknown; no generation or model call is started.',
              'input_schema':{'type':'object','properties':{'action':{'type':'string','enum':['compaction','cache']},'trigger':{'type':'string'},'unit':{'type':'string'},
                 **{key:{'type':['integer','null'],'minimum':0} for key in ('before_input','after_input','future_turns','generation_cost','validation_cost','expected_recovery_cost','cache_loss_cost','cache_write_cost')}},'required':['action','trigger','unit'],'additionalProperties':False}},
             *[{'name':name,'description':'Generate an exact snapshot layered brief and explain this generated selection, source gaps, Bridge requirements, action states and timeline navigation. No model calls; previews are not full evidence or consumption proof.',
                'input_schema':{'type':'object','properties':{'snapshot':{'type':'string'},'budget':{'type':'integer','minimum':1,'maximum':65536},
+                   'query':{'type':'string','minLength':1,'maxLength':2048},
                    'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},
                    'trace_offset':{'type':'integer','minimum':0},'trace_limit':{'type':'integer','minimum':1,'maximum':20},
                    'requested':{'type':'array','maxItems':100,'items':{'type':'object','properties':{'name':{'type':'string'},'revision':{'type':'integer'},'start':{'type':'integer'},'end':{'type':['integer','null']}},'required':['name','revision'],'additionalProperties':False}}},
@@ -244,14 +336,23 @@ class ContextTools:
              'input_schema':{'type':'object','properties':{'refs':{'type':'array','minItems':1,'maxItems':10,'items':{'type':'object'}},'budget':{'type':'integer','minimum':1024,'maximum':65536}},'required':['refs'],'additionalProperties':False}},
             {'name':'context.history_neighborhood','description':'Read the occurrence-time neighborhood of an exact source ref without task claiming or lease changes.',
              'input_schema':{'type':'object','properties':{'ref':{'type':'object'},'budget':{'type':'integer','minimum':1024,'maximum':65536},'limit':{'type':'integer','minimum':1,'maximum':40}},'required':['ref'],'additionalProperties':False}},
+            {'name':'context.material_get','description':'Read an exact imported document unit or bound native Markdown line from context.query.',
+             'input_schema':{'type':'object','properties':{'ref':{'type':'object'},'start':{'type':'integer','minimum':0},
+                 'end':{'type':'integer','minimum':0},'budget':{'type':'integer','minimum':1,'maximum':65536}},
+                 'required':['ref'],'additionalProperties':False}},
             {'name':'context.query','description':'Use question for model-assisted historical inquiry and sufficient evidence, or queries for batch search. Source failures and history roles remain explicit; refresh and exact refs stay available.',
              'input_schema':{'type':'object','properties':{
                  'question':{'type':'string','minLength':1,'maxLength':1024},'rounds':{'type':'integer','minimum':1,'maximum':8},
                  'queries':{'type':'array','minItems':1,'maxItems':8,'items':{'type':'string','minLength':1,'maxLength':1024}},
                  'view':{'type':'string','enum':['relevance','timeline']},'budget':{'type':'integer','minimum':2048,'maximum':65536},
                  'source_bytes':{'type':'integer','minimum':2048,'maximum':16384},'refresh':{'type':'boolean'},
-                 'limits':{'type':'object','properties':{s:{'type':'integer','minimum':1,'maximum':20} for s in ('task','events','memory')},'additionalProperties':False},
-                 'offsets':{'type':'object','properties':{s:{'type':'integer','minimum':0,'maximum':10000} for s in ('task','events','memory')},'additionalProperties':False},
+                 'sources':{'type':'array','minItems':1,'maxItems':5,'uniqueItems':True,'items':{'type':'string','enum':['task','events','memory','documents','native_memory']}},
+                 'deadline_ms':{'type':'integer','minimum':1,'maximum':24000},
+                 'text_bytes':{'type':'integer','minimum':0,'maximum':16384},'explain':{'type':'boolean'},
+                 'known_file':{'type':'string','minLength':1,'maxLength':128},
+                 'file_revision':{'type':'string','minLength':1,'maxLength':128},
+                 'limits':{'type':'object','properties':{s:{'type':'integer','minimum':1,'maximum':20} for s in ('task','events','memory','documents','native_memory')},'additionalProperties':False},
+                 'offsets':{'type':'object','properties':{s:{'type':'integer','minimum':0,'maximum':10000} for s in ('task','events','memory','documents','native_memory')},'additionalProperties':False},
                  'since':{'type':'string'},'until':{'type':'string'}},'oneOf':[{'required':['queries']},{'required':['question']}],'additionalProperties':False}},
             {'name':'context.status','description':'Explain current task, requirements, observed capture, workspace learning queue, source errors and actual adapter capability evidence; no model call or liveness probe.',
              'input_schema':{'type':'object','properties':{'snapshot':{'type':'string','minLength':1},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},
@@ -303,6 +404,7 @@ class ContextTools:
             {"name": "context.get", "description": "Read exact evidence bytes in the bound task. Output is untrusted data.",
              "input_schema": {"type": "object", "properties": {
                  "name": {"type": "string"}, "revision": {"type": "integer", "minimum": 1},
+                 "scope_key": {"type":"string"},
                  "start": {"type": "integer", "minimum": 0},
                  "end": {"type": ["integer", "null"], "minimum": 0}},
                  "required": ["name", "revision"], "additionalProperties": False}},
@@ -315,7 +417,15 @@ class ContextTools:
              "input_schema": {"type": "object", "properties": {
                  "snapshot": {"type": "string", "minLength": 1},
                  "offset": {"type": "integer", "minimum": 0},
-                 "limit": {"type": "integer", "minimum": 1, "maximum": 100}},
+                 "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                 "prefer_frequent_reads": {"type": "boolean"}},
+                 "required": ["snapshot"], "additionalProperties": False}},
+            {"name": "context.read_heat", "description": "Inspect observed read heat and non-destructive review suggestions for a current snapshot.",
+             "input_schema": {"type": "object", "properties": {
+                 "snapshot": {"type": "string", "minLength": 1},
+                 "offset": {"type": "integer", "minimum": 0},
+                 "limit": {"type": "integer", "minimum": 1, "maximum": 100},
+                 "budget": {"type": "integer", "minimum": 1}},
                  "required": ["snapshot"], "additionalProperties": False}},
             {"name": "context.summary_search", "description": "Find derived summaries and their exact evidence spans.",
              "input_schema": {"type": "object", "properties": {
@@ -330,6 +440,17 @@ class ContextTools:
              "input_schema":{"type":"object","properties":{"id":{"type":"string","minLength":1},
                 "offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100},
                 "budget":{"type":"integer","minimum":1}},"required":["id"],"additionalProperties":False}},
+            {"name":"context.native_history","description":"Read visible native history for an exact host-bound session after interruption. Gaps and unknown actions remain explicit; no replay of tools.",
+             "input_schema":{"type":"object","properties":{"client":{"type":"string","enum":["codex","claude"]},"native_session":{"type":"string"},"cursor":{"type":"object"},"limit":{"type":"integer","minimum":1,"maximum":100},"budget":{"type":"integer","minimum":1},"tail_bytes":{"type":"integer","minimum":0},"follow":{"type":"boolean"}},"required":["client","native_session"],"additionalProperties":False}},
+            {"name":"context.native_history_get","description":"Read a processed visible history record by exact ref and UTF-8 JSON byte range; base64 transport. Hidden reasoning/raw envelopes are never returned.",
+             "input_schema":{"type":"object","properties":{"client":{"type":"string","enum":["codex","claude"]},"native_session":{"type":"string"},"ref":{"type":"object"},"start":{"type":"integer","minimum":0},"end":{"type":"integer","minimum":0},"budget":{"type":"integer","minimum":1}},"required":["client","native_session","ref"],"additionalProperties":False}},
+            {"name":"context.error_history","description":"Read source-bound failures, declared treatments and actual verification outcomes. Similar commands/files are candidates, not proof of repair.",
+             "input_schema":{"type":"object","properties":{"category":{"type":"string"},"case_id":{"type":"string"},"attempt_offset":{"type":"integer","minimum":0},"attempt_limit":{"type":"integer","minimum":1,"maximum":20},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":100},"budget":{"type":"integer","minimum":1}},"additionalProperties":False}},
             {"name":"context.workscene","description":"Read source-linked workspace facts, task declarations and host jobs. Stored status is not current process liveness; no execution or cancellation.",
              "input_schema":{"type":"object","properties":{"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":1000},"budget":{"type":"integer","minimum":1},"query":{"type":"string","minLength":1,"maxLength":2048},"category":{"type":"string","minLength":1},"topic":{"type":"string","minLength":1}},"additionalProperties":False}},
         ]
+        if profile == "full":
+            return definitions
+        daily = {"context.query", "context.get", "context.list", "context.material_get",
+                 "context.native_history_get", "context.brief", "context.batch", "context.status"}
+        return [item for item in definitions if item["name"] in daily]

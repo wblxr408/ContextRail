@@ -16,12 +16,20 @@ class TaskNavigation:
         self.store, self.config, self.scope, self.session = store, config, config.scope, session
         store.session(self.scope, session)
 
-    def _resume(self, sid):
+    def _resume(self, sid, *, budget=None, prefer_frequent_reads=False, query_binding_path=None):
         argv = [sys.executable, "-m", "contextrail", "continue", "--workspace", str(self.config.workspace),
-                "--store", str(self.config.store), "--project-id", self.scope.project, "--task", self.scope.task,
+                "--store", str(self.config.store), "--project-id", self.scope.project, "--tenant", self.scope.tenant, "--task", self.scope.task,
                 "--session", self.session, "--snapshot", sid]
         if self.config.config:
             argv += ["--config", str(self.config.config)]
+        if self.config.defaults and self.config.defaults_explicit:
+            argv += ["--defaults", str(self.config.defaults)]
+        if budget is not None:
+            argv += ["--budget", str(budget)]
+        if prefer_frequent_reads:
+            argv.append("--prefer-frequent-reads")
+        if query_binding_path is not None:
+            argv += ["--query-binding", str(query_binding_path)]
         return {"argv": argv, "powershell": "& " + " ".join("'" + arg.replace("'", "''") + "'" for arg in argv)}
 
     def _source(self, sid):
@@ -77,13 +85,18 @@ class TaskNavigation:
         result = ContextTools(self.store, self.scope, self.session).call("context.search", {"query": query, "limit": limit})
         return {**result, "source_current": "not_checked", "historical_exports_may_match": True}
 
-    def resume(self, sid, *, budget=8192):
+    def resume(self, sid, *, budget=8192, prefer_frequent_reads=False, query_binding_path=None):
         # Continue never chooses another cursor, creates a chat or acquires a lease.
         source = self._source(sid)
         if source["kind"] == "bridge":
-            result = BridgeEvidence(self.store, self.scope, self.session).packet(sid, budget=budget)
+            result = BridgeEvidence(self.store, self.scope, self.session).packet(
+                sid, budget=budget, prefer_frequent_reads=prefer_frequent_reads)
         else:
-            packet = Compiler(self.store).compile(self.scope, sid, self.session, budget=budget, index=IndexPolicy(max_entries=5))
+            packet = Compiler(self.store).compile(
+                self.scope, sid, self.session, budget=budget, index=IndexPolicy(max_entries=5),
+                prefer_frequent_reads=prefer_frequent_reads)
             result = {"snapshot": sid, "context": json.loads(packet.body), "units": packet.units,
                       "unit": packet.unit, "budget": packet.budget}
-        return {**result, "resume": self._resume(sid)}
+        return {**result, "resume": self._resume(sid, budget=budget,
+                                               prefer_frequent_reads=prefer_frequent_reads,
+                                               query_binding_path=query_binding_path)}

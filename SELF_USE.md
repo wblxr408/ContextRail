@@ -17,7 +17,19 @@ Copy-Item .contextrail.example.toml .contextrail.toml
 
 配置见 [.contextrail.example.toml](.contextrail.example.toml)。从 `--workspace` 指定目录向上找最近的 `.contextrail.toml`，也可 `--config` 指定。所有配置相对路径和相对 `--store` 都锚定 marker 所在目录；无 marker 时锚定传入目录。`--workspace` 是查找起点，marker 的 `project.workspace` 决定实际工作区。
 
-`--task`、`--project-id`、`--store`、`--response-bytes`、`--read-bytes` 优先于配置；`project-info.sources` 显示来源，覆盖只对本次调用有效：
+预算依次采用本次命令参数、项目设置、个人默认值和内置值。个人默认文件是 `~/.contextrail/defaults.toml`，也可用 `--defaults` 指定，传入的相对路径以 `--workspace` 为起点。它只接受以下 `[context]` 字段，项目身份、库路径和采集规则仍由项目设置及相应命令参数决定。
+
+```toml
+[context]
+response_bytes = 4096
+read_bytes = 65536
+context_bytes = 8192
+hook_bytes = 24576
+```
+
+`context_bytes` 是 Bridge 任务包和原生任务上下文的默认额度，Bridge 命令的 `--budget` 可覆盖单次任务包。`hook_bytes` 限制原生 Hook 完整输出，包含任务和记忆。已生成的原生 Hook 使用准备布局时解析的任务和 Hook 额度。修改后用 `client-prepare` 生成新布局，再用 `client-apply` 升级。
+
+`project-info` 显示生效值，`sources` 标记为 `explicit`、`config`、`personal` 或 `default`。`--task`、`--project-id`、`--store` 也可临时覆盖项目设置。以下命令只调整本次调用。
 
 ```powershell
 .venv/Scripts/python.exe -m contextrail project-info --workspace D:/ContextRail --task investigate --response-bytes 2048
@@ -26,6 +38,35 @@ Copy-Item .contextrail.example.toml .contextrail.toml
 `project.id` 可显式指定；默认使用本机 Git common dir 身份，linked worktree 共享 repository ID。`Scope.branch` 在这些新入口中使用 worktree ID，分支名另放在 `identity.branch_label`，因此换分支不会意外创建另一个任务。不同 worktree、不同 task 各自隔离。非 Git 目录以规范绝对路径标识；Windows 大小写与 junction 解析为相同身份，同时保留 `requested_workspace` 供展示。本机目录移动或 Git 初始化可能改变默认 ID；需要固定项目命名时设置显式 ID，跨机状态迁移仍需专门设计。
 
 `context.required` 目前声明必读路径，供后续 Bridge/启动注入消费，不会自动打开文件。`capture.ignore` 使用相对工作区的 glob（`/` 分隔，`*` 可跨目录；Windows 不区分大小写）。接收器检查 cwd 及宿主声明的 `source_paths`，命中忽略规则或越出工作区就拒绝整条结果。工具输出可能来自任意外部来源；接收器无法从自由文本推断它读了哪些文件，宿主应如实提供来源。它不递归扫描目录。
+
+## 本地备份与故障恢复
+
+`backup-create` 将整份 Rail SQLite 库保存到新目录。SQLite 在线备份包含已提交的 WAL 数据，并保留任务、快照、原文、动作、交接和各任务作用域。若项目使用了 TOML，原文件另存为 `project.toml`。
+
+```powershell
+contextrail backup-create --workspace 'D:/我的项目' --task my-task --output 'D:/Backups/项目-01'
+contextrail backup-restore --backup 'D:/Backups/项目-01' --output 'D:/Backups/项目-01-恢复'
+contextrail status --workspace 'D:/我的项目' --task my-task --session owner --store 'D:/Backups/项目-01-恢复/rail.sqlite3'
+```
+
+输出目录必须是父目录下的新名字。`manifest.json` 在其他文件写完后发布，列出各类数据和原任务作用域。按需要给 `backup-create` 加上以下选项。
+
+| 选项 | 包含的内容 |
+| --- | --- |
+| `--include-code` | `source.zip`，Git HEAD 中可归档的文件，遵循项目的归档属性 |
+| `--knowledge-root <目录>` | `knowledge/`，指定目录下的 Markdown 原文，保留相对路径及行尾，跳过隐藏项和符号链接或 junction |
+| `--queue-db <文件>` | `queue.sqlite3`，显式指定的工程记忆 `state.sqlite` 一致快照。复制整份队列库，包括其他工作区的数据 |
+
+各 SQLite 库独立取提交快照。Git、Markdown、Rail 和队列之间没有共同事务。需要同一时点时，先停止相关写入再取备份。项目以外的个人配置、凭据、未提交代码、原生会话日志、Bridge 外部原文件和模型缓存均需各自管理。已有 Rail 原文引用仍可用，后续编译 Bridge 任务包时仍会按既有规则验证外部来源。
+
+恢复时先确认代码和配置版本，再按需恢复知识 Markdown。用原工作区与 task 通过 `--store` 指向审阅副本，核对原任务、要求、动作终态和交接状态。回执中 `selected_task_review` 列出当前任务前 20 个待核对动作及未完成交接。用既有现场记录和宿主结果逐项确认，然后再切换任务库。恢复的记忆队列也先审阅待处理项，确认实际结果后再接回原服务。命令只输出恢复副本，默认 `manual_review`，不会启动客户端、记忆服务或重放动作。
+
+如果当前库的**证据 FTS 或 Rail 时间线**损坏，运行下面的命令。它保留原库，复制可读取的权威表，再从副本的原文重建派生索引。原文或权威表有错误时停止并给出原因，改从已知正常的备份恢复。工程记忆的时间线继续使用原 listener 的 `timeline-reindex`，按原工作区和原生会话选择。
+
+```powershell
+contextrail index-recover --workspace 'D:/我的项目' --task my-task --output 'D:/Backups/项目-索引审阅'
+contextrail search-indexed --workspace 'D:/我的项目' --task my-task --session owner --store 'D:/Backups/项目-索引审阅/rail.sqlite3' --query '已知原文'
+```
 
 ## 交给接收器的结果
 
@@ -131,3 +172,28 @@ D:/ContextRail/.venv/Scripts/python.exe -m contextrail mcp --workspace D:/Contex
 ```
 
 旧回归套件本轮未执行；官方 SDK 客户端调用已验证，个人桌面会话注册和 Hook 拦截仍待 A06。来源参考与其余批次见 [自用 TODO](docs/self-use-integration-todo.md) 及 `openspec/changes/self-use-output-loop/`。
+
+## 用实际任务校准读取收益
+
+`contextrail-eval self-use --case case.json --output report.json` 对照完整来源和「任务包加一次精确冷读」。先选真实任务、当前快照及其冷证据，在本地 JSON 中写下已知的正确下一步和必读要求。工具在私有 SQLite 副本上运行，将本地读取量、时间、遗漏和原文一致性写入新报告。
+
+```json
+{
+  "schema": 1,
+  "workspace": "D:/my-project",
+  "task": "my-task",
+  "session": "owner",
+  "snapshot": "<exact Rail snapshot>",
+  "budget": 20000,
+  "oracle": {
+    "required_ids": ["R001", "R003"],
+    "next_action": "由宿主独立确认的下一步",
+    "cold_ref": {"name": "logs/query", "revision": 2, "start": 1024, "end": 1040},
+    "cold_text": "\"complete\": true"
+  }
+}
+```
+
+示例中的 `cold_ref` 和 `cold_text` 要一起换成选定快照的精确字节窗口和独立确认的原文。可用 `secondary` 指定同库的第二任务，字段为 `task`、`session`、`snapshot`、`objective`。可用 `interruption` 指定先前的原生历史 `report`，提供 `client`、`native_session`、`expected_gap`。可用 `outage` 指定受管启动的 `report` 及其 `workspace`、`task`、`session`、`snapshot`、`client`、`objective`。中断和故障会保留原来的证据缺口。未采样的字段以 `null` 表示。完整来源计算交付的原始字节，按需路径计算实际序列化的任务包和冷页响应字节。
+
+本轮实测和各交付模块的可观察结果见 [交付记录](DELIVERY.md#第二十模块-i08)。

@@ -82,9 +82,10 @@ def save(home, workspace, payload):
             raise Unavailable('Existing M could not finish recording. Retry the same event_id; do not infer a completed index.') from None
     excerpt,_ = excerpt_from_page({},narrative)
     return {**result,'learning_state':'explicit_user_record_not_model_derived','model_calls':0,
+        'knowledge_admission':'separate_source_bound_review_required',
         'index_state':'not_observed','model_consumption':'unknown',
         'observation_type':observation['type'],'title':observation['title'],
         'brief':{'mode':'deterministic_excerpt','text':excerpt,'source':result['source']},
-        'recall':{'existing_tool':'memory_recall','arguments':{'query':observation['title'],'scope':str(root)},
-            'offline_sdk':{'method':'MemoryRuntime.recall','arguments':{'query':observation['title'],'scope':str(root),'mode':'text'}}},
+        'recall':{'existing_tool':'memory_recall','arguments':{'query':observation['title'],'scope':str(root),'include_history':True},
+            'offline_sdk':{'method':'MemoryRuntime.recall','arguments':{'query':observation['title'],'scope':str(root),'mode':'text','include_history':True}}},
         'trust':'explicit_user_history_not_current_task_policy'}

@@ -43,11 +43,34 @@ def _artifact(value):
         kind='context_brief'
     elif schema=='contextrail.metrics.v1' and isinstance(value.get('scope'),dict) and isinstance(value.get('requests'),dict) and isinstance(value.get('tools'),dict):kind='runtime_metrics'
     elif schema=='contextrail.efficiency.v1' and value.get('action') in {'compaction','cache'} and value.get('basis')=='explicit_estimates_not_verified_savings':kind='efficiency_estimate'
+    elif (schema=='contextrail.experience-rule-draft/v1' and isinstance(value.get('diff'),str)
+          and isinstance(value.get('reverse_diff'),str) and isinstance(value.get('source'),dict)):
+        kind='rule_draft_projection'
+        evidence=value['source'].get('evidence')
+        if isinstance(evidence,list):
+            for item in evidence[:4]:
+                if not isinstance(item,dict) or not isinstance(item.get('refs'),list):
+                    continue
+                refs.extend(ref['event_id'] for ref in item['refs'][:4]
+                            if isinstance(ref,dict) and isinstance(ref.get('event_id'),str))
+    elif schema=='contextrail.note-consolidation/v1' and value.get('status') in (
+            'reviewed','recorded','observed','source_changed','unavailable','invalid_representative'):
+        kind='note_consolidation_projection'
+        if isinstance(value.get('group_id'),str):
+            refs.append('note-consolidation:'+value['group_id'])
+    elif schema=='contextrail.personal-profile/v1' and (
+            isinstance(value.get('entries'),list) or value.get('action') in ('set','revoke')):
+        kind='personal_profile_projection'
+        if isinstance(value.get('event_id'),str):
+            refs.append(value['event_id'])
     elif schema=='contextrail.resume-intent.v1' and isinstance(value.get('anchors'),dict) and value.get('coverage')=='declared_anchors_only_not_all_user_history':kind='bridge_projection'
     elif schema=='contextrail.user-intent-source.v1' and isinstance(value.get('source'),dict) and isinstance(value.get('loss'),dict):kind='native_event_projection'
     elif schema in {'contextrail.resume-candidates.v1','contextrail.resume-offer.v1','contextrail.resume-accepted.v1'} and isinstance(value.get('scope',value.get('lease',value.get('resume_intent'))),dict):kind='recovery_management'
     elif schema=='contextrail.capture-queue.v1' and isinstance(value.get('jobs'),dict) and isinstance(value.get('deliveries'),dict):kind='capture_management'
     elif schema in {'contextrail.delivery-submit.v1','contextrail.delivery-drain.v1','contextrail.job-cancel.v1','contextrail.stream-cursors.v1'} and isinstance(value.get('entries'),list):kind='capture_management'
+    elif schema=='contextrail.error-history.v1' and isinstance(value.get('entries'),list) and value.get('authority')=='recorded_attempts_and_check_results_not_resolution_proof':kind='workscene_projection'
+    elif schema=='contextrail.native-history.v1' and isinstance(value.get('entries'),list) and value.get('authority')=='visible_source_history_not_current_instructions':kind='native_event_projection'
+    elif schema=='contextrail.native-history-content.v1' and isinstance(value.get('ref'),dict) and value.get('trust')=='untrusted_visible_source':kind='native_event_projection'
     elif schema=='contextrail.workscene.v1' and all(isinstance(value.get(k),list) for k in ('entries','topics','jobs')):kind='workscene_projection'
     elif schema=='contextrail.scene-candidates.v1' and isinstance(value.get('candidates'),list) and value.get('authority')=='source_declarations_not_completed_effects':kind='workscene_projection'
     elif schema=='contextrail.bridge/v1' and isinstance(value.get('task_id'),str):kind='bridge_projection'

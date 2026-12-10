@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 
-from .indexing import _encoded, _tokens
+from .indexing import _encoded, _term
+from .retrieval import lexical_tokens
 from .models import Ref
 
 
@@ -119,7 +120,7 @@ def expanded(model, shape, text, lo, hi):
 
 def lookup(tools, query, since, until, model):
     expr = " OR ".join(
-        dict.fromkeys("t" + tok.encode().hex() for tok in _tokens(query))
+        dict.fromkeys(_term(word) for _, _, word in lexical_tokens(query) if len(word.encode()) <= 512)
     )
     if not expr:
         return []
