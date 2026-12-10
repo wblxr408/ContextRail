@@ -476,7 +476,11 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
             # above this native limit. Count UTF-16 units, including emoji pairs.
             chars = len(result["hookSpecificOutput"]["additionalContext"].encode("utf-16-le")) // 2
             return size <= binding["hook_bytes"] and (inline_characters is None or chars <= inline_characters)
-        if not fits(0):
+        # A complete reviewed excerpt can be acknowledged and deduplicated.
+        # First reclaim repeated display metadata when the combined packet is tight.
+        target = len(history) if len(history.encode('utf-8')) <= binding["hook_bytes"] and (
+            inline_characters is None or len(history.encode('utf-16-le')) // 2 <= inline_characters) else 0
+        if not fits(target):
             # The full required intent remains in START/evidence. Avoid repeating
             # its source inventory in the transport envelope, then let the
             # original compiler omit optional pages within native limits.
@@ -495,15 +499,20 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                 return value
             context['task']=compact(task)
             task_budget=binding['context_bytes']
-            while not fits(0):
-                serialized=canonical(result);inline=result['hookSpecificOutput']['additionalContext']
-                overflow=max(len(serialized.encode('utf-8'))-binding['hook_bytes'],
-                    len(inline.encode('utf-16-le'))//2-(inline_characters or 2**63-1),256)
-                task_budget-=overflow
-                if task_budget<=0:break
-                with Store(binding['store']) as store:
-                    smaller=BridgeEvidence(store,scope,binding['session']).packet(sid,budget=task_budget,intent_details=False,query=query)
-                task=smaller;context['task']=compact(smaller)
+            for reserve in dict.fromkeys((0, target)):
+                while not fits(reserve):
+                    serialized=canonical(result);inline=result['hookSpecificOutput']['additionalContext']
+                    overflow=max(len(serialized.encode('utf-8'))-binding['hook_bytes'],
+                        len(inline.encode('utf-16-le'))//2-(inline_characters or 2**63-1),256)
+                    task_budget-=overflow
+                    if task_budget<=0:break
+                    try:
+                        with Store(binding['store']) as store:
+                            smaller=BridgeEvidence(store,scope,binding['session']).packet(sid,budget=task_budget,intent_details=False,query=query)
+                    except BudgetExceeded:
+                        # The last complete task still wins when the excerpt cannot fit.
+                        break
+                    task=smaller;context['task']=compact(smaller)
         if not fits(0):
             raise BudgetExceeded("Complete current task context does not fit the native hook byte/inline budget.")
         low, high = 0, len(history)

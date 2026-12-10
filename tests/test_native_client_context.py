@@ -151,6 +151,27 @@ class NativeContextTests(unittest.TestCase):
         self.assertEqual(body["origin"]["native_session"], "claude-native-session")
         self.assertTrue(body["memory"]["truncated"])
 
+    def test_claude_fits_cited_original_before_repeating_task_display_metadata(self):
+        self.prepare()
+        source = "复核时保留原始依据。 " * 22 + "(main/reviewed-source)"
+        def memory(text):
+            output = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}
+            self.memory_script.write_text("print(" + repr(json.dumps(output)) + ")", encoding="utf-8")
+        memory("")
+        required = self.hook("claude")
+        from contextrail.models import canonical
+        wire_budget = len(canonical(required).encode("utf-8")) + 140
+        for binding in self.registry["bindings"]:
+            binding["hook_bytes"] = wire_budget
+        self.registry_path.write_text(json.dumps(self.registry), encoding="utf-8")
+        memory(source)
+        result = self.hook("claude")
+        packet = json.loads(result["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(packet["memory"]["text"], source)
+        self.assertFalse(packet["memory"]["truncated"])
+        self.assertEqual(packet["task"]["context"]["task"]["objective"], self.statement)
+        self.assertLessEqual(len(canonical(result).encode("utf-8")), wire_budget)
+
     def test_task_specific_memory_override_is_removed_when_rail_is_disabled(self):
         self.prepare()
         special = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "explicit task-only retrieval mode"}}
