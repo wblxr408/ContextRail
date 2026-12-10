@@ -494,7 +494,13 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                 for key in ('stable_evidence','evidence'):
                     value['context'][key]=[{k:v for k,v in row.items() if k in {'ref','text','required','trust'}}
                         for row in value['context'].get(key,[])]
-                value['transport_view']={'omitted':'per_evidence_display_metadata_only','full_packet':{
+                # Optional directory previews are recoverable through the list tool.
+                # Preserve the count and the exact references of all selected evidence.
+                catalog=value['context']
+                if history and catalog.get('available'):
+                    catalog['available']=[]
+                    catalog['available_truncated']=True
+                value['transport_view']={'omitted':'display_metadata_and_optional_directory_previews' if history else 'per_evidence_display_metadata_only','full_packet':{
                     'tool':'context.packet','arguments':{'snapshot':sid,'budget':binding['context_bytes']}}}
                 return value
             context['task']=compact(task)
