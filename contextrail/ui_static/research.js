@@ -56,20 +56,45 @@ function metrics(task) {
   if(data.unknownCosts) spend.push(`${data.unknownCosts} 次费用未知`);
   $('spend-note').textContent=spend.join(' · ')||(data.completedCalls?'来自网关费用报告':'不将未知记为零');
 }
+function renderAnswer(task) {
+  const answer=$('answer'), budget=task.evidence_budget;
+  answer.replaceChildren();
+  if(task.answer?.status==='insufficient_evidence' && budget?.reason==='request_exceeds_daily_budget'){
+    const count=n=>Object.assign(node('data',n.toLocaleString('zh-CN')),{value:String(n)});
+    const daily=budget.max_tokens_per_day, available=budget.available_tokens_per_day??daily;
+    answer.append('单次请求预计需预留 ',count(budget.estimate_tokens),' 个 token，超过可用日上限 ',
+      count(available),' 个。');
+    if(available<daily)answer.append('共享日总额为 ',count(daily),' 个，其中一部分已为其他任务保留。');
+    answer.append('请缩小检索范围后重新提问，或调整日上限后沿用已保存的来源。');
+    return;
+  }
+  answer.textContent=task.answer?.status==='insufficient_evidence'?'当前选定来源不足以支持回答。':task.answer?.answer||(task.status==='running'?'正在检索与核对。已完成的步骤会持续保存。':'任务结果将在这里显示。');
+}
+function showRoute(item,route) {
+  if(!route || !['standard','oversize'].includes(route.name)) return;
+  const label=route.name==='oversize'?'超大证据请求':'普通请求';
+  const meter=node('meter');
+  meter.max=route.limit_bytes;
+  meter.value=route.request_bytes;
+  meter.dataset.route=route.name;
+  meter.setAttribute('aria-label',label+'字节占用');
+  item.append(node('p',label+' · '+route.request_bytes.toLocaleString('zh-CN')+' / '+
+    route.limit_bytes.toLocaleString('zh-CN')+' B'),meter);
+}
 function render(task) {
   current=task; $('result').hidden=false; $('result-title').textContent=task.query;
   metrics(task);
   $('task-status').textContent=task.status==='completed'&&task.answer?.status==='insufficient_evidence'?'证据不足':statuses[task.status]||task.status;
   $('task-status').dataset.status=task.status;
   $('task-time').textContent='创建于 '+new Date(task.created_at).toLocaleString('zh-CN');
-  $('quality-status').hidden=!task.review_required;
-  $('quality-status').textContent=task.status==='completed'&&!task.steps.length&&task.answer?.status==='insufficient_evidence'?'没有选定来源，未调用模型。':task.quality?.state==='approved'?`精确引用与语义核对通过 · ${task.quality.attempts.length} 次候选`:task.quality?.state==='rejected'?'候选未通过核对，未发布回答。':'候选通过核对后才会发布。';
+  $('quality-status').hidden=!task.review_required||task.evidence_budget?.reason==='request_exceeds_daily_budget';
+  $('quality-status').textContent=task.status==='completed'&&!task.steps.length&&!task.sources.length&&task.answer?.status==='insufficient_evidence'?'没有选定来源，未调用模型。':task.quality?.state==='approved'?`精确引用与语义核对通过 · ${task.quality.attempts.length} 次候选`:task.quality?.state==='rejected'?'候选未通过核对，未发布回答。':'候选通过核对后才会发布。';
   $('reuse-sources').disabled=task.status!=='completed'||!task.sources.length;
   const snapshot=task.answer_context?.run_facts;
   $('accounting-snapshot').hidden=!snapshot;
   $('accounting-snapshot').textContent=snapshot?`综合前快照：${snapshot.completed_calls} 次已完成调用。不含本次综合、核对及后续分析；当前已报告费用见调用账本。`:'';
   resumeControl();
-  $('answer').textContent=task.answer?.status==='insufficient_evidence'?'当前选定来源不足以支持回答。':task.answer?.answer||(task.status==='running'?'正在检索与核对。已完成的步骤会持续保存。':'任务结果将在这里显示。');
+  renderAnswer(task);
   $('citations').replaceChildren();
   for(const [i,cite] of (task.answer?.citations||[]).entries()){
     const b=node('button',`[${i+1}] `+(task.sources.find(s=>s.permalink===cite)?.title||cite),'citation');
@@ -89,10 +114,13 @@ function render(task) {
   }
   $('source-warnings').replaceChildren(...(task.source_warnings||[]).map(t=>node('p',t)));
   $('timeline').replaceChildren(); $('ledger').replaceChildren();
+  const firstLarge=task.steps.find(step=>step.request_route?.name==='oversize');
   for(const step of task.steps){
     const result=step.result, meta=result?.usage?.otari||{};
     const item=node('li');
     item.append(node('strong',names[step.name]||step.name),node('p',step.state==='completed'?'已保存结果':'请求已准备，等待完成'));
+    showRoute(item,step.request_route);
+    if(step===firstLarge)item.append(node('p','超大证据请求与普通请求共用调用次数和 token 预算。'));
     if(meta.request_id) item.append(node('p',meta.request_id));
     if(step.arguments.role==='review'&&result?.value){
       item.append(node('p',result.value.approved?'审查通过':'需要修订'));

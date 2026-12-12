@@ -18,7 +18,7 @@ class Element {
   reset(){}
   setAttribute(name,value){this[name]=value;}
 }
-async function browser(){
+async function browser(detailA={}){
   const elements={},listeners={},timers=new Set(),requests=[];
   const get=id=>elements[id]??=new Element();
   const filters=['all','continue','completed'].map(key=>{
@@ -52,7 +52,7 @@ async function browser(){
         unassigned_billing:{calls:8,known_cost_usd:'0.009151',unpriced:0}});
     }
     if(route==='/tasks/a/progress')return reply(a);
-    if(route==='/tasks/a')return reply({...a,...detail});
+    if(route==='/tasks/a')return reply({...a,...detail,...detailA});
     if(route==='/tasks/b')return reply({...b,...detail});
     if(route==='/tasks/a/rebind'){Object.assign(a,{status:'pending',version:3,can_resume:true,resume_reason:null});}
     return reply({id:'a'});
@@ -135,4 +135,45 @@ test('R10 task receipts include failed calls once and exclude unassigned costs',
   assert.equal(get('ledger').children.length,3);
   assert.deepEqual(get('ledger').children.map(row=>row.dataset.state),['succeeded','failed','failed']);
   assert.equal(Number(get('spend-value').textContent),0.012354);
+});
+test('answer and review display their own byte limits without charging twice',async()=>{
+  const {get,filters,select}=await browser({status:'completed',steps:[
+    {name:'answer',state:'completed',arguments:{role:'reflect'},
+     request_route:{name:'standard',request_bytes:521000,limit_bytes:524288}},
+    {name:'review',state:'completed',arguments:{role:'review'},
+     request_route:{name:'oversize',request_bytes:533010,limit_bytes:1048576}},
+  ]});
+  const capacities=()=>get('timeline').children.flatMap(item=>
+    item.children.filter(el=>el.max>0).map(el=>[el.dataset.route,el.value,el.max]));
+  await select();
+  get('events-tab').onclick();
+  assert.equal(get('events-panel').hidden,false);
+  assert.deepEqual(capacities(),[['standard',521000,524288],['oversize',533010,1048576]]);
+  assert.equal(Number(get('spend-value').textContent),0.012354);
+  await filters[2].onclick(); await select();
+  assert.deepEqual(capacities(),[]);
+  assert.equal(get('timeline').children.length,1);
+});
+test('a single request beyond the daily limit shows the estimate and allows source reuse',async()=>{
+  const {get,filters,select}=await browser({status:'completed',review_required:true,steps:[],
+    answer:{status:'insufficient_evidence'},sources:[{title:'Order',permalink:'main/order',excerpt:'Terms'}],
+    billing_attempts:[],evidence_budget:{reason:'request_exceeds_daily_budget',
+      estimate_tokens:215360,max_tokens_per_day:200000}});
+  const limits=()=>get('answer').children.filter(el=>el.value).map(el=>Number(el.value));
+  await select();
+  assert.deepEqual(limits(),[215360,200000]);
+  assert.equal(get('reuse-sources').disabled,false);
+  assert.equal(get('resume').hidden,true);
+  assert.equal(get('ledger').children.length,0);
+  await filters[2].onclick(); await select();
+  assert.deepEqual(limits(),[]);
+});
+test('a protected lane can reduce the daily allowance below the shared total',async()=>{
+  const {get,select}=await browser({status:'completed',review_required:true,steps:[],
+    answer:{status:'insufficient_evidence'},sources:[{title:'Order',permalink:'main/order',excerpt:'Terms'}],
+    billing_attempts:[],evidence_budget:{reason:'request_exceeds_daily_budget',
+      estimate_tokens:195000,available_tokens_per_day:190000,max_tokens_per_day:200000}});
+  await select();
+  assert.deepEqual(get('answer').children.filter(el=>el.value).map(el=>Number(el.value)),
+                   [195000,190000,200000]);
 });
