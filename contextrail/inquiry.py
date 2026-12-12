@@ -6,10 +6,11 @@ import time
 
 from .errors import BudgetExceeded, InvalidRequest, Unavailable
 from .evaluation.models import OpenAICompatibleModel
-from .federation import SOURCES, query_steps, run_query, validate
+from .federation import SOURCES, confirm_memory_revision, query_steps, run_query, validate
 from .inquiry_index import build_steps, lookup_steps
 from .inquiry_runtime import ConfiguredModel, InquiryBusy, InquiryRun
 from .models import canonical
+from .query_sources import SourceFailure
 from .timeline_index import occurrence
 
 
@@ -94,6 +95,7 @@ def search_batch(tools, queries, budget, since, until, sources, run):
             since=since,
             until=until,
             refresh=True,
+            _full_memory=True,
         )
         return result["queries"]
     except BudgetExceeded:
@@ -128,6 +130,23 @@ def merge_provenance(prior, hit):
         prior['time'] = {**incoming, 'model_dates':previous['dates']}
 
 
+def _memory_revision(found, prior):
+    source = found["sources"].get("memory")
+    if source is None or source.get("error", {}).get("code") == "not_configured":
+        return prior
+    if source["status"] != "ok":
+        raise SourceFailure(source["error"]["code"])
+    rows = [hit for hit in found["hits"] if hit["origin"] == "memory"]
+    if source.get("retry_with_more_budget") or any(hit.get("preview_truncated") for hit in rows):
+        raise SourceFailure("memory_evidence_exceeds_budget")
+    if not rows:
+        return prior
+    current = source["revision"]["value"]
+    if not current or (prior is not None and current != prior):
+        raise SourceFailure("memory_revision_changed")
+    return current
+
+
 def inquire(tools, question, budget, rounds=4, since=None, until=None, **options):
     return run_query(inquiry_steps(tools, question, budget, rounds, since, until, **options))
 
@@ -147,6 +166,7 @@ def inquiry_steps(tools, question, budget, rounds=4, since=None, until=None, *,
     decide = getattr(tools, "inquiry_model", None) or configured_model()
     run = InquiryRun(tools, decide, deadline=deadline, async_model=async_model)
     pool, seen = [], set()
+    memory_revision = None
     response = {
         "schema": "contextrail.inquiry.v1",
         "status": "insufficient",
@@ -195,6 +215,7 @@ def inquiry_steps(tools, question, budget, rounds=4, since=None, until=None, *,
             refs = {canonical(hit["ref"]):hit for hit in pool}
             batches = yield from search_batch(tools, fresh, budget, low, high, sources, run)
             for found in batches:
+                memory_revision = _memory_revision(found, memory_revision)
                 term = found["query"]
                 missing = {
                     s for s, v in found["sources"].items() if v["status"] != "ok"
@@ -206,6 +227,8 @@ def inquiry_steps(tools, question, budget, rounds=4, since=None, until=None, *,
                 for hit in indexed + found["hits"]:
                     ref = canonical(hit["ref"])
                     if ref in refs:
+                        if hit["origin"] == "memory" and hit.get("preview") and hit["preview"] != refs[ref]["preview"]:
+                            raise SourceFailure("memory_revision_changed")
                         merge_provenance(refs[ref], hit)
                         continue
                     if not hit.get("preview"):
@@ -227,19 +250,29 @@ def inquiry_steps(tools, question, budget, rounds=4, since=None, until=None, *,
                     refs[ref] = pool[-1]
             with run.database():
                 pool = [hit for hit in pool if current(tools, hit)]
+            if memory_revision and len(canonical(pool).encode()) > budget:
+                raise SourceFailure("memory_evidence_exceeds_budget")
             reflected = yield from run.model("reflect", {"question": question, "evidence": pool})
             keep = reflected["keep"]
             with run.database():
                 pool = [pool[i] for i in dict.fromkeys(keep) if current(tools, pool[i])]
-            response["evidence"] = pool
             response["gap"] = str(reflected.get("gap", ""))[:256]
-            # Reserve room for the verdict and its gap before showing evidence to the judge.
-            while pool and len(canonical(response).encode()) + 1100 > budget:
-                pool.pop()
+            if any(hit["origin"] == "memory" for hit in pool):
+                # The verdict must fit with every chosen source. A long optional
+                # gap can be shortened separately by _bounded_response.
+                if len(canonical(dict(response, evidence=pool, gap="")).encode()) + 128 > budget:
+                    raise SourceFailure("memory_evidence_exceeds_budget")
+                yield from confirm_memory_revision(tools, memory_revision, deadline)
+            else:
+                response["evidence"] = pool
+                while pool and len(canonical(response).encode()) + 1100 > budget:
+                    pool.pop()
             # A later round can merge dates into nested evidence structures.
             # It must not mutate the last reviewed result if that round fails.
             response["evidence"] = deepcopy(pool)
             verdict = yield from run.model("judge", {"question": question, "evidence": pool})
+            if any(hit["origin"] == "memory" for hit in pool):
+                yield from confirm_memory_revision(tools, memory_revision, deadline)
             with run.database():
                 live = [hit for hit in pool if current(tools, hit)]
             run.remaining()
@@ -253,6 +286,12 @@ def inquiry_steps(tools, question, budget, rounds=4, since=None, until=None, *,
                 response.update(status="sufficient", gap="")
                 break
             response["gap"] = str(verdict.get("gap") or response["gap"])[:256]
+    except SourceFailure as exc:
+        response.update(status="insufficient", evidence=[], gap="Complete authorized memory evidence required.",
+                        memory_error=exc.code,
+                        unavailable_sources=sorted(set(response["unavailable_sources"]) | {"memory"}))
+        if time.monotonic() >= deadline:
+            response["deadline_exceeded"] = True
     except InquiryBusy:
         response.update(status="insufficient", gap="Task storage busy.", storage_busy=True)
         if time.monotonic() >= deadline:

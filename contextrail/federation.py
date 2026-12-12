@@ -155,6 +155,22 @@ def bound_sources(tools):
     return QueryBinding.parse(value,tools.scope.task)
 
 
+def confirm_memory_revision(tools, expected, deadline):
+    """Recheck the scoped catalog after a model interaction under the same cancellation policy."""
+    control = QueryControl(min(deadline, time.monotonic()+4))
+    binding = bound_sources(tools)
+    try:
+        worker = _start('memory', lambda: ExistingMemory(binding,control).revision(control.deadline))
+        if not worker.done():
+            yield [worker], max(0, control.deadline-time.monotonic())
+        if not worker.done() or control.expired():
+            raise SourceFailure('memory_recheck_timed_out')
+        if state_for(tools).handle('memory',repr(worker.result())) != expected:
+            raise SourceFailure('memory_revision_changed')
+    finally:
+        control.stop()
+
+
 def validate(queries,view,limits,offsets,budget,source_bytes,refresh,since,until):
     if not isinstance(queries,list) or not 1<=len(queries)<=8:raise InvalidRequest('Supply 1-8 queries')
     for query in queries:
@@ -283,7 +299,7 @@ def query(tools, **options):
 
 
 def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget=16384,source_bytes=8192,refresh=False,since=None,until=None,
-                sources=None,deadline_ms=4000,text_bytes=4096,explain=False,known_file=None,file_revision=None):
+                sources=None,deadline_ms=4000,text_bytes=4096,explain=False,known_file=None,file_revision=None,_full_memory=False):
     if type(deadline_ms) is not int or not 1 <= deadline_ms <= 24000:
         raise InvalidRequest('Deadline must be 1-24000 milliseconds.')
     deadline = time.monotonic() + deadline_ms / 1000
@@ -323,7 +339,7 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
     limits={source:limits[source] for source in active}
     offsets={source:offsets[source] for source in active}
     unique=list(dict.fromkeys(queries));request_id='query-'+uuid4().hex
-    config_key=repr(binding);options=(view,tuple(limits.items()),tuple(offsets.items()),source_bytes,since,until,config_key,tools.scope.key)
+    config_key=repr(binding);options=(view,tuple(limits.items()),tuple(offsets.items()),source_bytes,since,until,config_key,tools.scope.key,_full_memory)
     groups={source:{} for source in active}
     control=QueryControl(deadline)
     results_lock=threading.Lock()
@@ -335,6 +351,7 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
 
     def group(source, task_tools=None):
         db=None;memory=None;revision=None;materials=None
+        full=source=='memory' and _full_memory
         adaptive_left=2
         try:
             if control.expired():
@@ -354,7 +371,7 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                     break
                 adaptive_allowed=source!='memory' or adaptive_left>0
                 key=(source,revision,text,options,adaptive_allowed)
-                cached=None if refresh or (materials is not None and not materials.complete) else state.get(key)
+                cached=None if refresh or full or (materials is not None and not materials.complete) else state.get(key)
                 if cached is not None:
                     cached['revision_checked_at']=time.time();publish(source,text,cached);continue
                 try:
@@ -371,7 +388,9 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                         stable=materials.complete
                     else:
                         hits,total,coverage,response_revision=memory.search(
-                            text,limits[source],offsets[source],deadline,adaptive_allowed=adaptive_allowed)
+                            text,limits[source],offsets[source],deadline,adaptive_allowed=adaptive_allowed,complete=full)
+                        if full and hits and response_revision!=revision:
+                            raise SourceFailure('memory_revision_changed')
                         routing=coverage.get('routing',{})
                         if routing.get('model_attempted',False) is not False:
                             adaptive_left-=1
@@ -392,9 +411,9 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                         'revision':{'kind':'bound_source_revision_handle','value':handle,'portable':False,'confirmed':stable},
                         'scope':{'task':tools.scope.task if source=='task' else None,'workspace':binding.workspace if binding else None},
                         'ranking':'source_rank_only_no_cross_source_score_comparison','scanned_candidates':consumed,
-                        'revision_checked_at':time.time()},source_bytes,offsets[source])
+                        'revision_checked_at':time.time()},budget if full else source_bytes,offsets[source])
                     publish(source,text,value)
-                    if stable and not control.expired():state.put(key,value)
+                    if stable and not full and not control.expired():state.put(key,value)
                 except SourceFailure as exc:publish(source,text,_failure(exc.code))
                 except (sqlite3.Error,RailError,ValueError,TypeError,KeyError):publish(source,text,_failure('source_query_failed_or_deadline'))
         except SourceFailure as exc:
@@ -466,6 +485,7 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
         'continuation':'change_query_or_source_offsets; refresh_or_exact_ref_remains_available'}
     first_positions={}
     hit_delivery_keys={}
+    memory_bodies={}
     if known_file is not None:
         output['route']='federated'
     if not explain:
@@ -485,7 +505,17 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
             shown=sources[hit['origin']].get('cache_hit',False) and delivery in state.delivered
             hit['already_shown']=shown
             if shown or duplicate:hit.update(preview='',preview_truncated=True)
-            text_left -= _fit_preview(hit, text_left)
+            if _full_memory and hit['origin']=='memory':
+                # One batch may match the same current document on several
+                # search terms. Inquiry merges the later references by ID.
+                if hit['id'] in memory_bodies:
+                    if hit['preview'] != memory_bodies[hit['id']]:
+                        raise SourceFailure('memory_revision_changed')
+                    hit['preview']=''
+                else:
+                    memory_bodies[hit['id']]=hit['preview']
+            else:
+                text_left -= _fit_preview(hit, text_left)
             if not explain:
                 for key in ('source_score','source_rank','fusion_score'):
                     hit.pop(key,None)

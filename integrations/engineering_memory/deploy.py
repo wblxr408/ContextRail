@@ -3,18 +3,51 @@
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import shutil
 
 
+def _require_unmanaged(home):
+    for name in ('schedule-recovery.json', 'runtime-deployment.json'):
+        try:
+            entry = json.loads((home / name).read_text(encoding='utf-8-sig'))
+        except FileNotFoundError:
+            continue
+        except (ValueError, OSError) as exc:
+            raise PermissionError('Cannot verify runtime ownership. Use the Context Bridge install.py recovery workflow.') from exc
+        if name == 'schedule-recovery.json':
+            raise PermissionError('Resume managed recovery with context-bridge/install.py and its pending receipt before upgrading.')
+        # A restore to an original unmanaged installation can clear the pointer to JSON null.
+        if entry is not None:
+            raise PermissionError('Managed Context Bridge service. Upgrade with context-bridge/install.py --runtime-only.')
+
+
 def deploy(home):
-    root = Path(__file__).resolve().parents[2]
     home = home.resolve(strict=True)
-    app = home / 'app'
+    _require_unmanaged(home)
     # The existing service must have been stopped using its native control.ps1.
     # Do not stop/kill/restart processes implicitly in a source-copy operation.
     if not (home / 'stop').exists():
         raise ValueError('Stop the existing service with control.ps1 stop before deployment')
+    if os.name != 'nt':
+        return _apply_overlay(home)
+    # A first managed switch can be in flight before publishing its pointer.
+    # Serialize the entire legacy update with that same listener ownership lock.
+    import msvcrt
+    with (home / 'listener.lock').open('a+b') as owner:
+        owner.seek(0)
+        try:
+            msvcrt.locking(owner.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            raise PermissionError('Listener or managed upgrade active. Use context-bridge/install.py --runtime-only.') from exc
+        _require_unmanaged(home)
+        return _apply_overlay(home)
+
+
+def _apply_overlay(home):
+    root = Path(__file__).resolve().parents[2]
+    app = home / 'app'
     backup = home / 'backups' / ('capture-v1-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'))
     backup.mkdir(parents=True)
     changes = {name: (Path(__file__).parent / name).read_text(encoding='utf-8')

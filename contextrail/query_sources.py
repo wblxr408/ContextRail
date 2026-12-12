@@ -243,10 +243,14 @@ class ExistingMemory:
         if not isinstance(value,dict) or not isinstance(value.get('revision'),str):raise SourceFailure('memory_revision_unavailable')
         return value['revision']
 
-    def search(self,query,limit,offset,deadline,*,adaptive_allowed=True):
+    def search(self,query,limit,offset,deadline,*,adaptive_allowed=True,complete=False):
         mode=self.binding.memory_mode
         options={'scope':self.binding.workspace,'limit':limit,'page':offset//limit+1,
                  'mode':mode,'include_revision':True}
+        if complete:
+            # The bound service applies current admission and redaction. A raw
+            # Markdown read cannot be substituted for that scoped source.
+            options['compact']=False
         routing=None
         if mode=='adaptive' and (not adaptive_allowed or min(self.binding.timeout_seconds,deadline-time.monotonic())<2):
             options['allow_semantic']=False
@@ -262,12 +266,17 @@ class ExistingMemory:
         hits=[]
         for note in value['results'][:limit]:
             permalink=note['permalink'];identifier(permalink)
+            text=note.get('excerpt')
+            intact=(isinstance(text,str) and bool(text.strip()) and note.get('excerpt_complete') is True
+                    and note.get('excerpt_start',0)==0 and not note.get('partial') and not note.get('truncated'))
+            if complete and not intact:raise SourceFailure('memory_evidence_incomplete')
+            preview=text if complete else str(text or '')[:520]
             evidence_time=note.get('time_provenance')
             if not isinstance(evidence_time,dict):evidence_time={'occurred_at':None,'state':'unknown_precision','source_date':note.get('date'),'basis':'legacy_recall_date'}
             if isinstance(note.get('recorded_at'),str):
                 evidence_time={**evidence_time,'recorded_at':note['recorded_at']}
             hits.append({'origin':'memory','id':permalink,'title':str(note.get('title',''))[:160],
-                'preview':str(note.get('excerpt',''))[:520],'preview_truncated':len(str(note.get('excerpt','')))>520,
+                'preview':preview,'preview_truncated':not intact or len(text)>len(preview),
                 'task':None,'source_session':note.get('source_session'),
                 'version':{'kind':'note_revision','value':None,'state':'unavailable','reason':'recall_does_not_offer_exact_historical_revision'},
                 'time':evidence_time,'status':note.get('status','unknown'),
@@ -275,6 +284,8 @@ class ExistingMemory:
                 'current_task_membership':False,'evidence_role':'retrieved_history','source_score':note.get('score')})
             if isinstance(note.get('relations'),list) and note['relations']:
                 hits[-1]['relations']=note['relations'][:5]
+            if not complete and isinstance(note.get('readback'),dict):
+                hits[-1]['readback']=note['readback']
         coverage={'scope':'main_workspace_and_applicable_global_history','mode':value.get('mode'),'complete':True}
         routing=routing or value.get('routing')
         if isinstance(routing,dict):
