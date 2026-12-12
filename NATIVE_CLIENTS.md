@@ -1,5 +1,7 @@
 # Codex / Claude 本机任务接线
 
+2026-12-12 更新。可在 `client-prepare` 或 `mcp` 中选 `--tool-profile balanced`，保留 daily 的全部工具并增加交付物、文件历史和工作现场。完整统计等工具仍需 full。默认模式也在成功写出后确认，提示变更时按当前会话和压缩代际补送新增证据。旧回执若缺少归属信息，首次可能重新投递。客户端重连后加载新目录。详见[审计修复](docs/audit-repair-2026-12-12.md)。
+
 2026-11-01：A–D 四阶段完整使用与实际边界见 [CLAUDE_MEM_SELF_USE.md](CLAUDE_MEM_SELF_USE.md)。本文件的第一阶段/历史验收说明按其当时范围保留。
 
 2026-11-01：配置应用现已增加所有权回执、布局升级、多文件回滚和 `client-remove`。按需 Node 依赖、旧无回执配置的处理以及故障解释见 [第一阶段指南](CLAUDE_MEM_STAGE1_USE.md)；下文历史原生验收状态不代表本轮重新验收。

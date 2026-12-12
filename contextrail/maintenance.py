@@ -24,6 +24,7 @@ FILES = {"rail": "rail.sqlite3", "queue": "queue.sqlite3", "project": "project.t
          "code": "source.zip", "knowledge": "knowledge"}
 FTS_TABLES = {"evidence_fts", "evidence_fts_data", "evidence_fts_idx", "evidence_fts_content",
               "evidence_fts_docsize", "evidence_fts_config"}
+INQUIRY_TABLES = {name.replace("evidence_fts", "inquiry_keys") for name in FTS_TABLES} | {"inquiry_progress"}
 DERIVED_TABLES = FTS_TABLES | {"evidence_index_state", "timeline_state", "timeline_entries", "timeline_paths"}
 REQUIRED_TABLES = {
     1: {"tasks", "sessions", "blobs", "artifacts", "heads", "snapshots", "handoffs", "actions", "events"},
@@ -266,10 +267,19 @@ def _copy_without_indexes(source, target, scope):
                 raise IntegrityError("Unrecognized evidence index definition. Review the database without changing it.")
             objects = db.execute("SELECT type,name,tbl_name,sql FROM original.sqlite_master "
                                  "WHERE name NOT GLOB 'sqlite_*' AND sql IS NOT NULL ORDER BY rowid").fetchall()
+            tables = {name for kind, name, _, _ in objects if kind == "table"}
+            graph = "egraph_pages" in tables
+            inquiry = "inquiry_keys" in tables
+            derived = DERIVED_TABLES | (INQUIRY_TABLES if inquiry else set())
             indexes = []
             db.execute("BEGIN")
             for kind, name, table, sql in objects:
-                if table in DERIVED_TABLES:
+                if graph and kind == "trigger" and (name, table) in {
+                    ("egraph_head_change", "heads"), ("egraph_invalid_change", "artifacts")
+                }:
+                    # Never execute trigger SQL from the damaged copy.
+                    continue
+                if table in derived and kind in {"index", "table"}:
                     continue
                 if kind == "index":
                     indexes.append(sql)
@@ -285,12 +295,22 @@ def _copy_without_indexes(source, target, scope):
                     db.execute(statement)
             for sql in indexes:
                 db.execute(sql)
+            if graph:
+                from .evidence_graph import install_triggers
+                install_triggers(db)
+            if inquiry:
+                from types import SimpleNamespace
+                from .inquiry_index import prepare
+                # No remote inference in recovery. Restart at byte zero on the next authorized build.
+                prepare(SimpleNamespace(db=db))
             db.execute("DELETE FROM main.sqlite_sequence")
             db.execute("INSERT INTO main.sqlite_sequence SELECT * FROM original.sqlite_sequence")
             db.execute(f"PRAGMA main.application_id={APPLICATION_ID}")
             db.execute(f"PRAGMA main.user_version={version}")
             _check_database(db)
             state = _rail_state(db, scope)
+            if inquiry:
+                state["inquiry_index"] = "pending_rebuild"
             db.commit()
             return state
         except sqlite3.DatabaseError:

@@ -27,7 +27,8 @@ function link(label, url) {
 async function settings() {
   config = await api('/api/rail/config');
   $('scope').textContent = config.workspace + ' · ' + config.task;
-  $('settings-source').textContent = '保存到 ' + config.source + '；记忆来源 ' + config.memory.root;
+  $('settings-source').textContent = '保存到 ' + config.source + (config.memory.available
+    ? '；记忆来源 ' + config.memory.root : '；当前仅使用任务库，尚未绑定记忆来源。');
   $('clients').replaceChildren(...config.clients.map(client => row(client.client, client.enabled ? '当前项目已启用' : '当前项目已暂停', button((client.enabled ? '暂停 ' : '启用 ') + client.client, async () => {
     await api('/api/rail/config', { client: client.client, enabled: !client.enabled, expectedRevision: config.revision });
     await settings(); message('notice', client.client + ' 已保存，下次原生 Hook 生效。');

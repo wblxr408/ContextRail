@@ -149,7 +149,7 @@ class OpenAICompatibleModel:
         ttft_ms = None
         usage = ModelUsage()
         try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
+            with getattr(self, "urlopen", urlopen)(request, timeout=self.timeout_seconds) as response:
                 request_id = response.headers.get("x-request-id")
                 if response.headers.get_content_type() == "text/event-stream":
                     body, ttft_ms, complete = self._read_stream(response, started)

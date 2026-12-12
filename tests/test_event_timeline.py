@@ -95,6 +95,11 @@ print(json.dumps({'code':run.returncode,'out':run.stdout.decode(),'err':run.stde
         from contextrail.timeline import reindex
         self.output('old',100,'Tests failed: assertion missing',1)
         with self.store.transaction():
+            # A v8 database predates both the timeline and v10/v11 usage columns.
+            from contextrail.store import SCHEMA_V4, SCHEMA_V5
+            self.store.db.execute('DROP TABLE request_usage')
+            self.store._apply_schema(SCHEMA_V4)
+            self.store._apply_schema(SCHEMA_V5)
             self.store.db.execute('DROP TABLE timeline_paths');self.store.db.execute('DROP TABLE timeline_entries');self.store.db.execute('DROP TABLE timeline_state');self.store.db.execute('PRAGMA user_version=8')
         version=self.store.task(self.scope)['version'];self.store.close()
         self.store=Store(self.root/'rail.sqlite');self.addCleanup(self.store.close);self.tools=ContextTools(self.store,self.scope,'owner')

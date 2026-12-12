@@ -1,5 +1,6 @@
 """On-demand loopback host for the attributed claude-mem UI and original M/R."""
 import argparse
+from contextlib import closing
 from datetime import datetime,timezone
 from hashlib import sha256
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
@@ -15,7 +16,7 @@ from urllib.parse import parse_qs,urlsplit,quote
 
 from .errors import RailError,InvalidRequest,Conflict,AccessDenied,Unavailable
 from .models import Scope,canonical
-from .native_clients import read_registry,toggle_client
+from .native_clients import read_registry, registry_revision, toggle_client
 from .query_sources import QueryBinding
 from .store import Store
 
@@ -31,44 +32,59 @@ class Backend:
         self.binding=bindings[0];self.root=Path(self.binding['workspace']).resolve();self.scope=Scope(**self.binding['scope'])
         if any(b['workspace']!=self.binding['workspace'] or b['scope']!=self.binding['scope'] for b in bindings):
             raise InvalidRequest('Select one exact workspace/task registry for this UI.')
-        self.query=QueryBinding.load(self.binding['query_binding'],self.scope.task,self.root)
+        source = self.binding.get('query_binding')
+        self.query = QueryBinding.load(source, self.scope.task, self.root) if source is not None else None
+        self.native_sessions = self.query.native_sessions if self.query else ()
+        self.memory_bound = bool(self.query and self.query.memory_home)
+        self.admission_error = None
         self.vault=Path(memory_root or Path.home()/'basic-memory').resolve()
+        # Running clients keep the source they opened. Only reuse one that
+        # loaded the same release and the same immutable startup options.
+        self.runtime = {'package':str(Path(__file__).resolve().parent),
+                        'selection':version([str(self.path), str(self.vault), str(self.query),
+                                             {k:v for k,v in self.binding.items() if k != 'enabled'}])}
         self.guard=threading.RLock();self.note_index={};self.notes_at=0
-    def store(self):
+    def store(self, *, write=False):
         path=Path(self.binding['store'])
         if not path.is_file():raise Unavailable('Original task database unavailable; UI will not create a replacement.')
-        return Store(path)
+        return Store(path) if write else Store.open_readonly(path)
     def tools(self,store):
         from .host import ContextTools
-        return ContextTools(store,self.scope,self.binding['session'],query_binding=self.query)
+        tools = ContextTools(store, self.scope, self.binding['session'], query_binding=self.query)
+        tools.config_view = {'workspace':str(self.root), 'context_bytes':self.binding['context_bytes']}
+        return tools
+    def _products(self, store):
+        return self.tools(store).call('context.deliverables',{'budget':65536,'limit':40})
     def products(self):
-        with self.store() as store:return self.tools(store).call('context.deliverables',{'budget':65536,'limit':40})
+        with self.store() as store:return self._products(store)
     def config(self):
-        raw=self.path.read_bytes();r=read_registry(self.path)
-        return {'workspace':str(self.root),'task':self.scope.task,'revision':version(json.loads(raw)),
+        r=read_registry(self.path)
+        if not r['bindings'] or any(b['workspace'] != self.binding['workspace'] or b['scope'] != self.binding['scope']
+                                    for b in r['bindings']):
+            raise Conflict('Task binding changed. Reopen this UI for the new task.')
+        return {'workspace':str(self.root),'task':self.scope.task,'revision':registry_revision(r),'runtime':self.runtime,
             'clients':[{k:b.get(k) for k in ('client','enabled','context_assistance','native_session_binding','context_bytes','hook_bytes')} for b in r['bindings']],
-            'memory':{'source':'existing main vault and service','root':str(self.vault),'service_changed':False},
+            'memory':{'available':self.memory_bound,
+                      'source':'existing main vault and service' if self.memory_bound else 'not_configured',
+                      'root':str(self.vault) if self.memory_bound else None,'service_changed':False},
             'takes_effect':'next native Hook; MCP catalog reload belongs to the client','capabilities':{'project_toggle':True,'accounts_or_models':False,'memory_delete':False},
             'source':str(self.path),'writes_to_global_configuration':False}
     def save_config(self,body):
-        if not isinstance(body,dict) or set(body)!={'client','enabled','expectedRevision'} or type(body['enabled']) is not bool:
+        if (not isinstance(body,dict) or set(body)!={'client','enabled','expectedRevision'}
+                or type(body['enabled']) is not bool or not isinstance(body['expectedRevision'],str)):
             raise InvalidRequest('Only client, enabled and exact expectedRevision are accepted.')
-        from .client_config import locked
-        with self.guard,locked(self.root):
-            if body['expectedRevision']!=self.config()['revision']:raise Conflict('Project settings changed; reload before saving.')
-            toggle_client(self.path,body['client'],body['enabled'])
+        with self.guard:
+            toggle_client(self.path,body['client'],body['enabled'],expected_revision=body['expectedRevision'])
         return self.config()
-    def _review(self,fingerprint):
-        with self.store() as s:
-            try:row=s.db.execute('SELECT checked,at FROM ui_reviews WHERE scope=? AND fingerprint=?',(self.scope.key,fingerprint)).fetchone()
-            except sqlite3.OperationalError:return {'checked':False,'checkedAtEpoch':None,'available':True}
+    def _review(self,s,fingerprint):
+        try:row=s.db.execute('SELECT checked,at FROM ui_reviews WHERE scope=? AND fingerprint=?',(self.scope.key,fingerprint)).fetchone()
+        except sqlite3.OperationalError:return {'checked':False,'checkedAtEpoch':None,'available':True}
         return {'checked':bool(row['checked']) if row else False,'checkedAtEpoch':row['at']*1000 if row else None,'available':True}
     def snapshot(self):
-        with self.guard:
-            with self.store() as s:
-                task=s.task(self.scope)
-                rows=s.db.execute('SELECT sequence,kind,at,metadata FROM events WHERE scope=? ORDER BY sequence DESC LIMIT 12',(self.scope.key,)).fetchall()
-            products=self.products()['items']
+        with self.guard, self.store() as s, s.read_transaction():
+            task=s.task(self.scope)
+            rows=s.db.execute('SELECT sequence,kind,at FROM events WHERE scope=? ORDER BY sequence DESC LIMIT 12',(self.scope.key,)).fetchall()
+            products=self._products(s)['items']
             stamps=[]
             for p in products:
                 path=p.get('open_path')
@@ -80,16 +96,16 @@ class Backend:
             rid=canonical(['task',self.scope.key,self.scope.task]);epoch=rows[0]['at']*1000 if rows else None
             task_url='/api/work-view/evidence/work-state/1'
             agents=[{'id':canonical(['agent',c,se]),'label':('Codex' if c=='codex' else 'Claude Code')+' · recorded session',
-                'platformSource':c,'sessionTitle':'Saved source; process liveness not inferred','project':self.root.name,'contentSessionId':se} for c,se in self.query.native_sessions]
+                'platformSource':c,'sessionTitle':'Saved source; process liveness not inferred','project':self.root.name,'contentSessionId':se} for c,se in self.native_sessions]
             request={'id':rid,'contentFingerprint':fingerprint,'title':task['objective'],'titleSource':'explicit-work-state-request',
                 'original':{'text':task['objective'],'url':task_url,'atEpoch':None},'scopeUpdates':[],
                 'humanCopy':{'state':'current','title':task['objective'],'summary':'原任务库的已保存状态；界面连接不代表 Agent 正在运行。','next':'核对任务来源、最新纠正与交付物。'},
                 'lifecycle':None,'items':[{'id':self.scope.key,'kind':'work-state','title':task['objective'],'status':'open',
                     'nextStep':None,'lastUpdateEpoch':epoch or 0,'sourceRefs':[{'kind':'work-state','id':1}],'url':task_url}],
                 'workstreams':[],'activity':[{'id':str(r['sequence']),'kind':'work-state','title':r['kind'],'detail':None,'atEpoch':r['at']*1000,'url':task_url} for r in rows],
-                'agentIds':[a['id'] for a in agents],'conversationKeys':[canonical(['conversation',c,se]) for c,se in self.query.native_sessions],
+                'agentIds':[a['id'] for a in agents],'conversationKeys':[canonical(['conversation',c,se]) for c,se in self.native_sessions],
                 'requestedBy':'You','startedAtEpoch':None,'completedAtEpoch':None,'updatedAtEpoch':epoch,
-                'review':self._review(fingerprint),'workProduct':[{'kind':p['kind'],'title':p['title'],
+                'review':self._review(s,fingerprint),'workProduct':[{'kind':p['kind'],'title':p['title'],
                     'url':p.get('open_url') or '/api/rail/product?ref='+quote(canonical(p['ref']),safe=''),'fileUrl':'/api/rail/product?ref='+quote(canonical(p['ref']),safe='') if p.get('open_path') else None,
                     'available':bool(p.get('open_path') or p.get('open_url')),'sourcePath':p.get('registered_path')} for i,p in enumerate(products)],'focusAreaId':'other'}
             return {'version':1,'generatedAt':now(),'agents':agents,'humanRequests':[request],'unlinkedWork':[],
@@ -103,7 +119,7 @@ class Backend:
             snapshot=self.snapshot();r=snapshot['humanRequests'][0]
             if body['requestId']!=r['id'] or body['expectedFingerprint']!=r['contentFingerprint']:
                 raise Conflict('The task or product changed; reload the exact version before marking it checked.')
-            with self.store() as s:
+            with self.store(write=True) as s:
                 with s.transaction():
                     if s.task(self.scope)['version']!=snapshot['taskVersion']:raise Conflict('Task changed during review; reload before saving.')
                     s.db.execute('CREATE TABLE IF NOT EXISTS ui_reviews(scope TEXT,fingerprint TEXT,checked INTEGER,at REAL,PRIMARY KEY(scope,fingerprint))')
@@ -112,6 +128,7 @@ class Backend:
             return self.snapshot()
     def notes(self):
         with self.guard:
+            if not self.memory_bound:raise Unavailable('当前任务未绑定记忆来源。')
             if time.monotonic()-self.notes_at<30 and self.note_index:return self.note_index
             if not self.vault.is_dir():raise Unavailable('Original Basic Memory main vault is unavailable.')
             rows={}
@@ -128,7 +145,33 @@ class Backend:
         if path is None or not path.resolve().is_relative_to(self.vault):raise AccessDenied('Note is outside the original bound main vault.')
         with path.open('rb') as f:raw=f.read(131073)
         return path,raw[:131072].decode('utf-8','replace'),len(raw)>131072
+    def source_summary(self):
+        """Stream source status without fetching note or event bodies."""
+        if not self.memory_bound:
+            return {'projects':[self.root.name], 'source_errors':[], 'memory':'not_configured'}
+        errors = [self.admission_error] if self.admission_error else []
+        try:
+            with os.scandir(self.vault):
+                pass
+        except OSError:
+            errors.append({'source':'main','reason':'Original main vault unavailable'})
+        latest = None
+        if self.native_sessions:
+            from .query_sources import event_selection
+            where, args = event_selection(self.query)
+            try:
+                path = (self.query.memory_home/'state.sqlite').as_uri() + '?mode=ro'
+                with closing(sqlite3.connect(path,uri=True,timeout=1)) as db:
+                    row = db.execute("SELECT sequence FROM normalized_events n WHERE " + where
+                                     + " ORDER BY sequence DESC LIMIT 1", args).fetchone()
+                    latest = row[0] if row else None
+            except (OSError,sqlite3.Error):
+                errors.append({'source':'native events','reason':'Original listener source unavailable'})
+        return {'projects':[self.root.name,'Basic Memory main'], 'source_errors':errors, 'last_sequence':latest}
+
     def observations(self,offset=0,limit=30,project=None,session=None,platform=None):
+        if not self.memory_bound:
+            return {'items':[], 'hasMore':False, 'source_errors':[], 'coverage':'not_configured','model_calls':0}
         rows=[];errors=[];knowledge={}
         try:
             from .query_sources import ExistingMemory
@@ -136,9 +179,11 @@ class Backend:
             if stamp-getattr(self,'knowledge_at',0)>30:
                 audit=ExistingMemory(self.query).invoke('governance',[],{},stamp+min(5,self.query.timeout_seconds))
                 self.knowledge_index={r['path']:r for r in audit['records']};self.knowledge_at=stamp
+                self.admission_error = None
             knowledge=getattr(self,'knowledge_index',{})
         except Exception:
-            errors.append({'source':'main admission','reason':'当前准入状态暂不可读；下面仅展示原文资料。'})
+            self.admission_error = {'source':'main admission','reason':'当前准入状态暂不可读；下面仅展示原文资料。'}
+            errors.append(self.admission_error)
         if project in (None,'','Basic Memory main') and session in (None,'','main') and platform in (None,'','basic-memory'):
             try:
                 paths=sorted(self.notes().items(),key=lambda p:p[1].stat().st_mtime,reverse=True)
@@ -166,7 +211,7 @@ class Backend:
                 db=sqlite3.connect((self.query.memory_home/'state.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
                 db.row_factory=sqlite3.Row
                 try:
-                    for client,se in self.query.native_sessions:
+                    for client,se in self.native_sessions:
                         if session and se!=session or platform and client!=platform:continue
                         events=db.execute("SELECT sequence,event_id,metadata FROM normalized_events WHERE workspace=? AND client=? AND native_session=? AND event_type IN ('assistant.final','tool.call','tool.result') ORDER BY sequence DESC LIMIT 35",(workspace_key(self.root),client,se)).fetchall()
                         for seq,eid,meta in events:
@@ -197,14 +242,16 @@ class Backend:
         except (ValueError,TypeError,AttributeError):return 0
     def sessions(self,offset,limit,project=None):
         result=[];errors=[]
+        if not self.memory_bound:
+            return {'sessions':[], 'hasMore':False, 'source_errors':[], 'coverage':'not_configured'}
         if project in (None,'','Basic Memory main'):
             try:result.append({'platform_source':'basic-memory','content_session_id':'main','project':'Basic Memory main','custom_title':'原 Basic Memory main','started_at_epoch':0,'item_count':len(self.notes())})
             except (OSError,RailError):errors.append({'source':'main','reason':'Original main vault unavailable'})
         if project in (None,'',self.root.name):
             from .source_events import workspace_key
             try:
-                with sqlite3.connect((self.query.memory_home/'state.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1) as db:
-                    for c,se in self.query.native_sessions:
+                with closing(sqlite3.connect((self.query.memory_home/'state.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)) as db:
+                    for c,se in self.native_sessions:
                         count=db.execute('SELECT count(*) FROM normalized_events WHERE workspace=? AND client=? AND native_session=?',(workspace_key(self.root),c,se)).fetchone()[0]
                         result.append({'platform_source':c,'content_session_id':se,'project':self.root.name,'custom_title':'已绑定原生会话 '+se[:8],'started_at_epoch':0,'item_count':count})
             except (OSError,sqlite3.Error,AttributeError):errors.append({'source':'native events','reason':'Original listener source unavailable'})
@@ -220,8 +267,13 @@ class Server(ThreadingHTTPServer):
     daemon_threads=True
     allow_reuse_address=True
     def __init__(self,backend,port):
+        from .research_bridge import ResearchBridge
         self.backend=backend;self.last_request=time.monotonic();self.active_streams=0
+        self.research=getattr(backend,'research',None) or ResearchBridge(backend.root)
         super().__init__(('127.0.0.1',port),Handler)
+    def server_close(self):
+        try:self.research.close()
+        finally:super().server_close()
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
@@ -249,6 +301,15 @@ class Handler(BaseHTTPRequestHandler):
             return value
         if write:
             size=int(self.headers.get('Content-Length','0'))
+            if path=='/api/research/tasks':
+                if not 0<size<=65536:raise InvalidRequest('输入过长，请缩短对话原文。')
+                return self.send(202,self.server.research.create_task(json.loads(self.rfile.read(size))))
+            if path.startswith('/api/research/tasks/') and path.endswith('/resume'):
+                task_id=path[len('/api/research/tasks/'):-len('/resume')].strip('/')
+                if not task_id or '/' in task_id:raise InvalidRequest('Invalid research task id.')
+                if size>32768:raise InvalidRequest('UI request must fit 32 KiB.')
+                if size>0:self.rfile.read(size)
+                return self.send(202,self.server.research.resume_task(task_id))
             if not 0<size<=32768:raise InvalidRequest('UI request must fit 32 KiB.')
             body=json.loads(self.rfile.read(size))
             if path=='/api/rail/config':return self.send(200,b.save_config(body))
@@ -257,6 +318,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200,{'stopping':True});threading.Thread(target=self.server.shutdown,daemon=True).start();return
             if path=='/api/work-view/usage':return self.send(200,{'accepted':False,'telemetry':False})
             raise AccessDenied('This control is not enabled for the original local sources.')
+        if path=='/api/research/settings':return self.send(200,self.server.research.settings())
+        if path=='/api/research/tasks':return self.send(200,self.server.research.list_tasks())
+        if path.startswith('/api/research/tasks/'):
+            task_id=path[len('/api/research/tasks/'):].strip('/')
+            if not task_id or '/' in task_id:raise InvalidRequest('Invalid research task id.')
+            return self.send(200,self.server.research.get_task(task_id))
         if path in ('/api/work-view/events','/stream'):return self.stream(path)
         if path=='/api/work-view':return self.send(200,b.snapshot())
         if path=='/api/rail/config':return self.send(200,b.config())
@@ -287,7 +354,9 @@ class Handler(BaseHTTPRequestHandler):
             p,text,truncated=b.note(int(q['id'][0]));return self.send(200,text.encode(),'text/plain')
         if path=='/api/observations':return self.send(200,b.observations(number('offset',0),min(number('limit',30),60),q.get('project',[None])[0],q.get('contentSessionId',[None])[0],q.get('platformSource',[None])[0]))
         if path in ('/api/summaries','/api/prompts'):return self.send(200,{'items':[],'hasMore':False,'reason':'No synthetic summaries or prompt copies were created.'})
-        if path=='/api/projects':return self.send(200,{'projects':[b.root.name,'Basic Memory main'],'sources':['basic-memory','codex','claude'],'projectsBySource':{}})
+        if path=='/api/projects':
+            projects=[b.root.name,'Basic Memory main'] if b.memory_bound else [b.root.name]
+            return self.send(200,{'projects':projects,'sources':['basic-memory','codex','claude'] if b.memory_bound else [],'projectsBySource':{}})
         if path=='/api/sessions':return self.send(200,b.sessions(number('offset',0),min(number('limit',30),60),q.get('project',[None])[0]))
         if path=='/api/processing-status':return self.send(200,{'isProcessing':False,'queueDepth':0,'scope':'task projections; live model processing not inferred'})
         if path in ('/api/work-view/focus-shares','/api/work-view/focus/shares'):return self.send(200,{'shares':[]})
@@ -296,7 +365,7 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/context/preview':
             with b.store() as store:
                 from .bridge import BridgeEvidence
-                bridge=BridgeEvidence(store,b.scope,b.binding['session']);snapshot=b.query.snapshot or b.binding['base_snapshot']
+                bridge=BridgeEvidence(store,b.scope,b.binding['session']);snapshot=(b.query and b.query.snapshot) or b.binding['base_snapshot']
                 packet=bridge.packet(snapshot,budget=20000,intent_details=False)
             return self.send(200,{'context':canonical(packet),'preview':canonical(packet),'view':'new preview not historical model input'})
         return self.static(path)
@@ -305,6 +374,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path in ('/viewer','/viewer/'):relative='viewer.html'
         elif path in ('/rail','/rail/'):relative='rail.html'
         elif path in ('/bridge','/bridge/'):relative='bridge.html'
+        elif path in ('/research','/research/'):relative='research.html'
         else:relative=path.lstrip('/')
         target=(STATIC/relative).resolve()
         if not target.is_relative_to(STATIC.resolve()):raise AccessDenied('Static path escapes the installed UI.')
@@ -319,8 +389,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     if path.endswith('/events'):data=self.server.backend.snapshot()
                     else:
-                        observed=self.server.backend.observations(limit=10)
-                        data={'type':'initial_load','source_errors':observed['source_errors'],'projects':[self.server.backend.root.name,'Basic Memory main'],'isProcessing':False,'queueDepth':0}
+                        data={'type':'initial_load',**self.server.backend.source_summary(),'isProcessing':False,'queueDepth':0}
                     event='work-view' if path.endswith('/events') else None
                 except (RailError,OSError,sqlite3.Error):
                     data={'source':{'kind':'original-rail-task-store','connected':False,'error':'Original source read failed','lastCheckedAt':None}}
@@ -347,19 +416,29 @@ def make_server(registry,*,port=0,memory_root=None):return Server(Backend(regist
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--registry',type=Path,required=True);p.add_argument('--port',type=int,default=37778)
     p.add_argument('--memory-root',type=Path);p.add_argument('--idle-timeout',type=int,default=600);p.add_argument('--open',action='store_true')
-    p.add_argument('--page',choices=('/','/rail','/bridge','/viewer'),default='/');args=p.parse_args()
+    p.add_argument('--page',choices=('/','/rail','/bridge','/research','/viewer'),default='/');args=p.parse_args()
     if not 0<=args.port<=65535 or args.idle_timeout<30:p.error('Choose a port and an idle timeout of at least 30 seconds.')
     backend=Backend(args.registry,args.memory_root);runtime=backend.root/'.context-rail/ui-runtime.json'
     try:
-        prior=json.loads(runtime.read_bytes())
-        from urllib.request import urlopen
-        with urlopen('http://127.0.0.1:'+str(prior['port'])+'/api/rail/config',timeout=2) as response:data=json.load(response)
-        if data['workspace']==str(backend.root) and data['task']==backend.scope.task:
-            url='http://127.0.0.1:'+str(prior['port'])+args.page
-            if args.open:__import__('webbrowser').open(url)
-            print(url,flush=True);return
-    except (OSError,ValueError,KeyError):pass
+        prior_port=json.loads(runtime.read_bytes())['port']
+        if type(prior_port) is not int or not 0 < prior_port < 65536:
+            raise ValueError('Invalid local UI port')
+        from http.client import HTTPConnection
+        with closing(HTTPConnection('127.0.0.1',prior_port,timeout=2)) as connection:
+            connection.request('GET','/api/rail/config')
+            with connection.getresponse() as response:
+                data=json.loads(response.read(65536))
+        if data['workspace']==str(backend.root):
+            if (data['task']==backend.scope.task and data.get('source') == str(backend.path)
+                    and data.get('runtime') == backend.runtime):
+                url='http://127.0.0.1:'+str(prior_port)+args.page
+                if args.open:__import__('webbrowser').open(url)
+                print(url,flush=True);return
+            if prior_port == args.port:
+                args.port = 0
+    except (OSError,ValueError,KeyError,TypeError):pass
     server=Server(backend,args.port);url='http://127.0.0.1:'+str(server.server_port)+'/'
+    runtime.parent.mkdir(exist_ok=True)
     runtime.write_text(canonical({'pid':os.getpid(),'port':server.server_port,'workspace':str(backend.root),'url':url}),encoding='utf-8')
     def idle():
         while not getattr(server,'stopping',False):

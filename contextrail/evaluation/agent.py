@@ -25,7 +25,7 @@ from .models import ModelClient, ModelReply, ModelRequestError, ModelUsage
 from .oracle import facts_present, run_acceptance
 from .pricing import PriceBook
 from .tasks import StressTask
-from .telemetry import common_prefix_length, ratio, summarize_telemetry
+from .telemetry import common_prefix_length, distribution, ratio, summarize_telemetry
 from .workspace import WorkspaceTools
 
 
@@ -183,7 +183,7 @@ class MinimalApiAgent:
                         packet = controller.compile("modify").packet
                         messages = [messages[0], {"role": "user", "content": canonical({
                             "task_id": task_id, "strategy": strategy, "objective": objective,
-                            "context": packet.body})}, *controller.mask_history(history)]
+                            "context": packet.body})}, *controller.mask_history(history, deduplicate_reads=True)]
                     record, reply = self._request(store, scope, packet, messages, definitions,
                                                   run_id=run_id, task_id=task_id, attempt=1, strategy=strategy, phase="task",
                                                   previous_inputs=previous_inputs)
@@ -310,7 +310,7 @@ class MinimalApiAgent:
                         trace.append(self._event("context.uncontainable", turn=turn, packet_sha256=packet.sha256))
                 messages = [system, {"role": "user", "content": canonical({
                     "task_id": task.id, "strategy": strategy, "objective": task.objective,
-                    "context": packet.body})}, *(controller.mask_history(history) if controller else history)]
+                    "context": packet.body})}, *(controller.mask_history(history, deduplicate_reads=True) if controller else history)]
                 forced = turn == self.max_turns
                 if forced:
                     trace.append(self._event("agent.timeout", max_turns=self.max_turns))
@@ -425,11 +425,13 @@ class MinimalApiAgent:
         except ModelRequestError as exc:
             reply, error = exc.observation, exc.code
         observation_id = uuid4().hex
+        effective_phase = "recovery" if cold_followup else phase
         record = self._record_request(store, scope, packet, reply, messages, definitions, run_id=run_id,
                                       attempt=attempt, strategy=strategy, error_code=error, timestamp=timestamp,
-                                      observation_id=observation_id, phase="recovery" if cold_followup else phase)
+                                      observation_id=observation_id, phase=effective_phase)
         counted = self._prefix_metrics(messages, definitions, previous_inputs)
-        return {**asdict(record), **counted, "task_id": task_id, "phase": phase, "observation_id": observation_id,
+        return {**asdict(record), **counted, "task_id": task_id, "phase": effective_phase,
+                "business_phase": phase, "observation_id": observation_id,
                 "completion_ms": record.latency_ms,
                 "packet_bytes": len(packet.body.encode("utf-8")),
                 "packet_bytes_per_input_token": ratio(len(packet.body.encode("utf-8")), record.input_units)}, reply
@@ -703,7 +705,19 @@ def summarize_comparison(results: Iterable[RunResult], *, evidence_kind: str,
     if type(bootstrap_samples) is not int or bootstrap_samples < 100:
         raise ValueError("bootstrap_samples must be at least 100.")
     rows = list(results)
-    grouped = {(item.attempt, item.task_id, item.strategy): item for item in rows}
+    grouped = {}
+    invalid_tiers = set()
+    for item in rows:
+        if item.strategy not in ("A", "C"):
+            continue
+        key = (item.attempt, item.task_id, item.strategy)
+        if key in grouped:
+            invalid_tiers.update((item.tier, grouped[key].tier))
+        grouped[key] = item
+    for (attempt, task, strategy), item in grouped.items():
+        partner = grouped.get((attempt, task, "C" if strategy == "A" else "A"))
+        if partner is None or partner.tier != item.tier:
+            invalid_tiers.add(item.tier)
     pairs = [(grouped[key], grouped[(key[0], key[1], "C")])
              for key in grouped if key[2] == "A" and (key[0], key[1], "C") in grouped]
     baseline = [left for left, _ in pairs]
@@ -712,21 +726,23 @@ def summarize_comparison(results: Iterable[RunResult], *, evidence_kind: str,
                    for left, right in pairs if left.success and not right.success]
     quality_difference = (sum(item.success for item in treatment) - sum(item.success for item in baseline)) / len(pairs) if pairs else None
     quality_ci = _paired_quality_ci(pairs, samples=bootstrap_samples)
-    inputs_known = bool(pairs) and all(item.input_tokens is not None for item in baseline + treatment)
+    comparable = bool(pairs) and not invalid_tiers and _covered(baseline + treatment)
+    inputs_known = comparable and all(item.input_tokens is not None for item in baseline + treatment)
     input_a = sum(item.input_tokens for item in baseline) if inputs_known else None
     input_c = sum(item.input_tokens for item in treatment) if inputs_known else None
     token_delta = input_a - input_c if input_a is not None and input_c is not None else None
-    costs_known = bool(pairs) and all(item.estimated_cost_usd is not None for item in baseline + treatment)
+    costs_known = comparable and all(item.estimated_cost_usd is not None for item in baseline + treatment)
     cost_a = sum(item.estimated_cost_usd or 0 for item in baseline) if costs_known else None
     cost_c = sum(item.estimated_cost_usd or 0 for item in treatment) if costs_known else None
     baseline_cost_per_success = None if cost_a is None or not sum(item.success for item in baseline) else cost_a / sum(item.success for item in baseline)
     treatment_cost_per_success = None if cost_c is None or not sum(item.success for item in treatment) else cost_c / sum(item.success for item in treatment)
-    quality_noninferior = bool(pairs) and not regressions
+    successes = any(item.success for item in baseline) and any(item.success for item in treatment)
+    quality_noninferior = successes and not invalid_tiers and not regressions
     statistical_noninferior = quality_ci is not None and quality_ci[0] >= noninferiority_margin
     input_reduced = token_delta is not None and token_delta > 0
     decision = _claim_decision(evidence_kind, len(pairs), min_paired_runs, quality_noninferior,
-                               statistical_noninferior, input_reduced)
-    per_tier = _per_tier_breakdown(pairs, evidence_kind=evidence_kind, min_paired_runs=min_paired_runs,
+                               statistical_noninferior, input_reduced, successes, not invalid_tiers)
+    per_tier = _per_tier_breakdown(pairs, invalid_tiers, evidence_kind=evidence_kind, min_paired_runs=min_paired_runs,
                                    noninferiority_margin=noninferiority_margin, bootstrap_samples=bootstrap_samples)
     return {
         "baseline": "A",
@@ -752,15 +768,35 @@ def summarize_comparison(results: Iterable[RunResult], *, evidence_kind: str,
         "treatment_estimated_cost_usd": cost_c,
         "baseline_cost_per_success_usd": baseline_cost_per_success,
         "treatment_cost_per_success_usd": treatment_cost_per_success,
-        "estimated_cost_saved_usd": None if cost_a is None or cost_c is None else cost_a - cost_c,
+        "estimated_cost_saved_usd": cost_a - cost_c if successes and costs_known else None,
+        "claim_scope": "input_tokens" if decision == "ready_for_scoped_claim" else None,
+        "cost_comparable": bool(successes and not invalid_tiers and costs_known),
+        "complete_pairs": not invalid_tiers and bool(pairs),
+        "baseline_tokens_per_success": _per_success(baseline) if not invalid_tiers else None,
+        "treatment_tokens_per_success": _per_success(treatment) if not invalid_tiers else None,
+        "baseline_latency_ms": distribution(item.latency_ms for item in baseline),
+        "treatment_latency_ms": distribution(item.latency_ms for item in treatment),
         "decision": decision,
         "per_tier": per_tier,
         "telemetry": summarize_telemetry(rows),
     }
 
 
+def _covered(rows):
+    return all(r.task_cost is None or r.task_cost.get("attempt_coverage_complete") for r in rows)
+
+
+def _per_success(rows):
+    successes = sum(r.success for r in rows)
+    if not successes or not _covered(rows) or any(
+            not r.usage_complete or r.input_tokens is None or r.output_tokens is None for r in rows):
+        return None
+    return sum(r.input_tokens + r.output_tokens for r in rows) / successes
+
+
 def _claim_decision(evidence_kind: str, paired_runs: int, min_paired_runs: int, quality_noninferior: bool,
-                    statistical_noninferior: bool, input_reduced: bool) -> str:
+                    statistical_noninferior: bool, input_reduced: bool, successes: bool,
+                    complete_pairs: bool) -> str:
     """The single ladder that turns paired evidence into a claim verdict.
 
     Shared by the overall comparison and every per-tier breakdown so the two can
@@ -769,8 +805,12 @@ def _claim_decision(evidence_kind: str, paired_runs: int, min_paired_runs: int, 
     """
     if evidence_kind == "fixture":
         return "mechanism_only"
+    if not complete_pairs:
+        return "incomplete_pairs"
     if paired_runs < min_paired_runs:
         return "insufficient_paired_runs"
+    if not successes:
+        return "insufficient_successes"
     if not quality_noninferior:
         return "observed_quality_regression"
     if not statistical_noninferior:
@@ -780,7 +820,7 @@ def _claim_decision(evidence_kind: str, paired_runs: int, min_paired_runs: int, 
     return "ready_for_scoped_claim"
 
 
-def _per_tier_breakdown(pairs: list[tuple[RunResult, RunResult]], *, evidence_kind: str, min_paired_runs: int,
+def _per_tier_breakdown(pairs: list[tuple[RunResult, RunResult]], invalid_tiers: set[str], *, evidence_kind: str, min_paired_runs: int,
                         noninferiority_margin: float, bootstrap_samples: int) -> dict:
     """Decide each task tier on its own evidence.
 
@@ -790,7 +830,7 @@ def _per_tier_breakdown(pairs: list[tuple[RunResult, RunResult]], *, evidence_ki
     read as a savings claim, and keeps a pressure-tier saving honest about the
     quality it was measured against.  Each tier reuses the identical ladder.
     """
-    tiers = sorted({right.tier for _, right in pairs})
+    tiers = sorted({right.tier for _, right in pairs} | invalid_tiers)
     summary: dict[str, dict] = {}
     for tier in tiers:
         tier_pairs = [(left, right) for left, right in pairs if right.tier == tier]
@@ -799,11 +839,13 @@ def _per_tier_breakdown(pairs: list[tuple[RunResult, RunResult]], *, evidence_ki
         regressions = [{"attempt": left.attempt, "task_id": left.task_id}
                        for left, right in tier_pairs if left.success and not right.success]
         quality_ci = _paired_quality_ci(tier_pairs, samples=bootstrap_samples)
-        inputs_known = bool(tier_pairs) and all(item.input_tokens is not None for item in base + treat)
+        comparable = bool(tier_pairs) and tier not in invalid_tiers and _covered(base + treat)
+        inputs_known = comparable and all(item.input_tokens is not None for item in base + treat)
         input_a = sum(item.input_tokens for item in base) if inputs_known else None
         input_c = sum(item.input_tokens for item in treat) if inputs_known else None
         token_delta = input_a - input_c if input_a is not None and input_c is not None else None
-        quality_noninferior = bool(tier_pairs) and not regressions
+        successes = any(item.success for item in base) and any(item.success for item in treat)
+        quality_noninferior = successes and tier not in invalid_tiers and not regressions
         statistical_noninferior = quality_ci is not None and quality_ci[0] >= noninferiority_margin
         input_reduced = token_delta is not None and token_delta > 0
         summary[tier] = {
@@ -819,7 +861,7 @@ def _per_tier_breakdown(pairs: list[tuple[RunResult, RunResult]], *, evidence_ki
             "input_tokens_saved": token_delta,
             "input_token_reduction_ratio": None if not input_a or token_delta is None else token_delta / input_a,
             "decision": _claim_decision(evidence_kind, len(tier_pairs), min_paired_runs, quality_noninferior,
-                                        statistical_noninferior, input_reduced),
+                                        statistical_noninferior, input_reduced, successes, tier not in invalid_tiers),
         }
     return summary
 

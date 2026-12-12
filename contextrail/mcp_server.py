@@ -45,9 +45,10 @@ async def run_stdio(tools: ContextTools, *, tool_profile="full"):
         if org_knowledge.binding(tools.scope):definitions.append(org_knowledge.TOOL)
         result=[]
         for item in definitions:
-            external=item['name']=='context.organization_rule'
-            annotations=types.ToolAnnotations(**({'read_only_hint':True,'destructive_hint':False,'idempotent_hint':True,'open_world_hint':external}
-                if sdk_v2 else {'readOnlyHint':True,'destructiveHint':False,'idempotentHint':True,'openWorldHint':external}))
+            inquiry = item['name'] == 'context.query'
+            external = inquiry or item['name'] == 'context.organization_rule'
+            annotations=types.ToolAnnotations(**({'read_only_hint':not inquiry,'destructive_hint':False,'idempotent_hint':not inquiry,'open_world_hint':external}
+                if sdk_v2 else {'readOnlyHint':not inquiry,'destructiveHint':False,'idempotentHint':not inquiry,'openWorldHint':external}))
             result.append(types.Tool(name=item['name'],description=item['description'],annotations=annotations,
                 **({'input_schema':item['input_schema']} if sdk_v2 else {'inputSchema':item['input_schema']})))
         return result
@@ -61,12 +62,11 @@ async def run_stdio(tools: ContextTools, *, tool_profile="full"):
             accounting_options = {}
             query_result = None
             query_error = None
-            batch_query = name == 'context.query' and isinstance(arguments, dict) and 'question' not in arguments
-            if batch_query:
+            if name == 'context.query':
                 from .federation import run_query_async
                 accounting_options['started_at'] = time.perf_counter()
                 try:
-                    query_result = await run_query_async(tools.query_steps(arguments))
+                    query_result = await run_query_async(tools.query_steps(arguments, async_model=True))
                 except asyncio.CancelledError as exc:
                     cancellation = exc
                     query_error = QueryCancelled('The caller cancelled this query.')
@@ -76,7 +76,7 @@ async def run_stdio(tools: ContextTools, *, tool_profile="full"):
                 if name=='context.organization_rule':
                     from .org_knowledge import call
                     return call(tools,arguments)
-                if batch_query:
+                if name == 'context.query':
                     if query_error is not None:
                         raise query_error
                     return query_result

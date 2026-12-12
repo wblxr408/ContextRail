@@ -76,7 +76,7 @@ class ContextTools:
                            source_task=arguments.get('source_task'))
         if name=='context.metrics':
             from .accounting import metrics
-            self._keys(arguments,required=set(),optional={'offset','limit','budget','view'})
+            self._keys(arguments,required=set(),optional={'offset','limit','budget','view','request_offset','tool_offset'})
             return metrics(self,**{**arguments,'budget':arguments.get('budget',min(16384,self.max_read_bytes))})
         if name=='context.efficiency':
             from .accounting import efficiency
@@ -93,14 +93,20 @@ class ContextTools:
         if name in {'context.brief','context.explain'}:
             from .context import Compiler
             import json
-            self._keys(arguments,required={'snapshot'},optional={'budget','requested','offset','limit','trace_offset','trace_limit','query'})
+            self._keys(arguments,required={'snapshot'},optional={'budget','requested','offset','limit','trace_offset','trace_limit','query','include_trace'})
             budget=arguments.get('budget',min(16384,self.max_read_bytes));integer(budget,1)
             if budget>self.max_read_bytes:raise InvalidRequest('Brief budget exceeds the bound reader limit')
             requested=arguments.get('requested',[])
             if not isinstance(requested,list) or len(requested)>100:raise InvalidRequest('Supply at most 100 exact requested refs')
             try:refs=tuple(Ref(**r) for r in requested)
             except (TypeError,ValueError):raise InvalidRequest('Invalid requested evidence reference') from None
-            packet=Compiler(self.store).brief(self.scope,arguments['snapshot'],self.session_id,**{**{k:v for k,v in arguments.items() if k not in {'snapshot','requested','budget'}},'budget':budget,'requested':refs})
+            options = {k:v for k,v in arguments.items() if k not in {'snapshot','requested','budget'}}
+            if name == 'context.explain':
+                options['include_trace'] = True
+            else:
+                options.setdefault('include_trace', 'trace_offset' in options or 'trace_limit' in options)
+            packet = Compiler(self.store).brief(self.scope, arguments['snapshot'], self.session_id,
+                                                budget=budget, requested=refs, **options)
             result=json.loads(packet.body)
             if self.query_binding is not None and name=='context.brief':
                 from .federation import bound_sources
@@ -108,13 +114,6 @@ class ContextTools:
                 result=attach_profile(result,bound_sources(self),result['task'],budget)
             return result
         if name=='context.query':
-            if 'question' in arguments:
-                from .inquiry import inquire
-                self._keys(arguments,required={'question'},optional={'rounds','budget','since','until'})
-                budget=arguments.get('budget',min(16384,self.max_read_bytes))
-                integer(budget,1)
-                if budget>self.max_read_bytes:raise InvalidRequest('Inquiry exceeds the bound reader limit')
-                return inquire(self,**{**arguments,'budget':budget})
             from .federation import run_query
             return run_query(self.query_steps(arguments))
         if name == "context.material_get":
@@ -267,18 +266,23 @@ class ContextTools:
             raise AccessDenied("Evidence reference belongs to another task scope.")
         return Ref(**{k:v for k,v in arguments.items() if k != "scope_key"})
 
-    def query_steps(self, arguments):
+    def query_steps(self, arguments, *, async_model=False):
         from .federation import query_steps
         self.store.session(self.scope, self.session_id)
         if not isinstance(arguments, dict):
             raise InvalidRequest("Tool arguments must be an object.")
-        self._keys(arguments, required={'queries'}, optional={
-            'view','limits','offsets','budget','source_bytes','refresh','since','until',
-            'sources','deadline_ms','text_bytes','explain','known_file','file_revision'})
         budget = arguments.get('budget', min(16384,self.max_read_bytes))
         integer(budget, 1)
         if budget > self.max_read_bytes:
             raise InvalidRequest('Query budget exceeds the bound reader limit.')
+        if 'question' in arguments:
+            from .inquiry import inquiry_steps
+            self._keys(arguments, required={'question'},
+                       optional={'rounds','budget','since','until','deadline_ms','sources'})
+            return inquiry_steps(self, async_model=async_model, **{**arguments, 'budget': budget})
+        self._keys(arguments, required={'queries'}, optional={
+            'view','limits','offsets','budget','source_bytes','refresh','since','until',
+            'sources','deadline_ms','text_bytes','explain','known_file','file_revision'})
         return query_steps(self, **{**arguments,'budget':budget})
 
     @staticmethod
@@ -288,7 +292,7 @@ class ContextTools:
 
     @staticmethod
     def definitions(profile: str = "full") -> list[dict]:
-        if profile not in ("daily", "full"):
+        if profile not in ("daily", "balanced", "full"):
             raise InvalidRequest("Unknown tool profile.")
         from .evidence_graph import tool_definitions
         definitions = tool_definitions() + [
@@ -315,7 +319,7 @@ class ContextTools:
                  "refresh": {"type": "boolean"}, "budget": {"type": "integer", "minimum": 1}},
                  "required": ["source", "url"], "additionalProperties": False}},
             {'name':'context.metrics','description':'Read persisted request/tool observations, recovery bytes and bound native usage. Unknown final payloads, unobserved calls and savings remain unknown. No model calls.',
-             'input_schema':{'type':'object','properties':{'view':{'enum':['observations','task_cost']},'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},
+             'input_schema':{'type':'object','properties':{'view':{'enum':['observations','task_cost']},'request_offset':{'type':'integer','minimum':0},'tool_offset':{'type':'integer','minimum':0},'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},
             {'name':'context.efficiency','description':'Read-only explicit estimate of compaction/cache amortization. Missing costs stay unknown; no generation or model call is started.',
              'input_schema':{'type':'object','properties':{'action':{'type':'string','enum':['compaction','cache']},'trigger':{'type':'string'},'unit':{'type':'string'},
                 **{key:{'type':['integer','null'],'minimum':0} for key in ('before_input','after_input','future_turns','generation_cost','validation_cost','expected_recovery_cost','cache_loss_cost','cache_write_cost')}},'required':['action','trigger','unit'],'additionalProperties':False}},
@@ -323,6 +327,7 @@ class ContextTools:
                'input_schema':{'type':'object','properties':{'snapshot':{'type':'string'},'budget':{'type':'integer','minimum':1,'maximum':65536},
                    'query':{'type':'string','minLength':1,'maxLength':2048},
                    'offset':{'type':'integer','minimum':0},'limit':{'type':'integer','minimum':1,'maximum':100},
+                   'include_trace':{'type':'boolean','description':'Request trace details with a brief. Explain always includes them.'},
                    'trace_offset':{'type':'integer','minimum':0},'trace_limit':{'type':'integer','minimum':1,'maximum':20},
                    'requested':{'type':'array','maxItems':100,'items':{'type':'object','properties':{'name':{'type':'string'},'revision':{'type':'integer'},'start':{'type':'integer'},'end':{'type':['integer','null']}},'required':['name','revision'],'additionalProperties':False}}},
                    'required':['snapshot'],'additionalProperties':False}} for name in ('context.brief','context.explain')],
@@ -340,7 +345,7 @@ class ContextTools:
              'input_schema':{'type':'object','properties':{'ref':{'type':'object'},'start':{'type':'integer','minimum':0},
                  'end':{'type':'integer','minimum':0},'budget':{'type':'integer','minimum':1,'maximum':65536}},
                  'required':['ref'],'additionalProperties':False}},
-            {'name':'context.query','description':'Use question for model-assisted historical inquiry and sufficient evidence, or queries for batch search. Source failures and history roles remain explicit; refresh and exact refs stay available.',
+            {'name':'context.query','description':'Use queries for batch search. With question, the host sends selected sources to its configured model and updates the task index and usage ledger. Limit sources explicitly. Inquiry allows 48 calls and up to 24 seconds total.',
              'input_schema':{'type':'object','properties':{
                  'question':{'type':'string','minLength':1,'maxLength':1024},'rounds':{'type':'integer','minimum':1,'maximum':8},
                  'queries':{'type':'array','minItems':1,'maxItems':8,'items':{'type':'string','minLength':1,'maxLength':1024}},
@@ -353,7 +358,11 @@ class ContextTools:
                  'file_revision':{'type':'string','minLength':1,'maxLength':128},
                  'limits':{'type':'object','properties':{s:{'type':'integer','minimum':1,'maximum':20} for s in ('task','events','memory','documents','native_memory')},'additionalProperties':False},
                  'offsets':{'type':'object','properties':{s:{'type':'integer','minimum':0,'maximum':10000} for s in ('task','events','memory','documents','native_memory')},'additionalProperties':False},
-                 'since':{'type':'string'},'until':{'type':'string'}},'oneOf':[{'required':['queries']},{'required':['question']}],'additionalProperties':False}},
+                 'since':{'type':'string'},'until':{'type':'string'}},
+                 'oneOf':[
+                     {'required':['queries'],'not':{'required':['rounds']}},
+                     {'required':['question'],'propertyNames':{'enum':['question','rounds','budget','since','until','deadline_ms','sources']}}
+                 ],'not':{'required':['question','queries']},'additionalProperties':False}},
             {'name':'context.status','description':'Explain current task, requirements, observed capture, workspace learning queue, source errors and actual adapter capability evidence; no model call or liveness probe.',
              'input_schema':{'type':'object','properties':{'snapshot':{'type':'string','minLength':1},'budget':{'type':'integer','minimum':2048,'maximum':65536}},'additionalProperties':False}},
             {'name':'context.timeline','description':'Browse task-owned event evidence by actual occurrence, with exact refs, unknown times and source gaps. Error categories are derived heuristics.',
@@ -453,4 +462,6 @@ class ContextTools:
             return definitions
         daily = {"context.query", "context.get", "context.list", "context.material_get",
                  "context.native_history_get", "context.brief", "context.batch", "context.status"}
+        if profile == 'balanced':
+            daily.update({'context.deliverables', 'context.file_history', 'context.workscene'})
         return [item for item in definitions if item["name"] in daily]

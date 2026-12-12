@@ -287,12 +287,18 @@ class Store:
         # the outer SELECT and a per-row get. A concurrent writer still blocks
         # until this read commits, keeping the snapshot consistent.
         self.db.execute("BEGIN DEFERRED")
+        # One bounded cache per consistent view. Never carry payloads between requests.
+        self._read_cache = {}
+        self._read_cache_bytes = 0
         try:
             yield
             self.db.commit()
         except BaseException:
             self.db.rollback()
             raise
+        finally:
+            self._read_cache = None
+            self._read_cache_bytes = 0
 
     def _task(self, scope: Scope) -> sqlite3.Row:
         row = self.db.execute("SELECT * FROM tasks WHERE scope=?", (scope.key,)).fetchone()
@@ -477,15 +483,27 @@ class Store:
 
     def get(self, scope: Scope, ref: Ref) -> Artifact:
         self._task(scope)
-        row = self.db.execute("SELECT a.*,b.content FROM artifacts a LEFT JOIN blobs b ON a.scope=b.scope AND a.sha256=b.sha256 "
-                              "WHERE a.scope=? AND a.name=? AND a.revision=?", (scope.key, ref.name, ref.revision)).fetchone()
+        cache = getattr(self, '_read_cache', None) if self.db.in_transaction else None
+        key = (scope.key, ref.name, ref.revision, self.db.total_changes)
+        row = cache.get(key) if cache is not None else None
         if row is None:
-            raise NotFound("Artifact not found in this scope.")
-        if row["invalidated"] or (row["expires"] is not None and row["expires"] <= self.clock()):
-            raise Unavailable("Artifact expired or was invalidated.")
-        content = row["content"]
-        if content is None or digest(content) != row["sha256"] or len(content) != row["size"]:
-            raise IntegrityError("Artifact integrity check failed.")
+            row = self.db.execute(
+                "SELECT a.*,b.content FROM artifacts a LEFT JOIN blobs b ON a.scope=b.scope AND a.sha256=b.sha256 "
+                "WHERE a.scope=? AND a.name=? AND a.revision=?", key[:3]).fetchone()
+            if row is None:
+                raise NotFound("Artifact not found in this scope.")
+            if row["invalidated"] or (row["expires"] is not None and row["expires"] <= self.clock()):
+                raise Unavailable("Artifact expired or was invalidated.")
+            content = row["content"]
+            if content is None or digest(content) != row["sha256"] or len(content) != row["size"]:
+                raise IntegrityError("Artifact integrity check failed.")
+            if cache is not None and len(cache) < 256 and self._read_cache_bytes + len(content) <= 8 * 1024 * 1024:
+                cache[key] = row
+                self._read_cache_bytes += len(content)
+        else:
+            if row["expires"] is not None and row["expires"] <= self.clock():
+                raise Unavailable("Artifact expired or was invalidated.")
+            content = row["content"]
         end = row["size"] if ref.end is None else ref.end
         if end > row["size"] or ref.start > end:
             raise InvalidRequest("Evidence byte range is outside the artifact.")
@@ -585,6 +603,8 @@ class Store:
                                     "AND (a.expires IS NULL OR a.expires>?))", (scope.key, self.clock())).rowcount
             from .indexing import purge
             purge(self, scope.key)
+            from .projection_sources import purge as purge_projections
+            purge_projections(self, scope)
             self._event(scope, "artifacts.purged", count=count)
         return count
 

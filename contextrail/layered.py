@@ -44,7 +44,8 @@ def trace(store,scope,snapshot,offset,limit):
 
 
 def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0,limit=20,trace_offset=0,trace_limit=5,
-                  prefer_frequent_reads=False,query=None):
+                  prefer_frequent_reads=False,query=None,include_trace=True):
+    if type(include_trace) is not bool:raise InvalidRequest('include_trace must be boolean')
     integer(budget,1);integer(offset);integer(limit,1);integer(trace_offset);integer(trace_limit,1)
     if limit>100 or trace_limit>20 or offset>1000000 or trace_offset>1000000:raise InvalidRequest('Brief page limits exceeded')
     if not isinstance(requested,(tuple,list)) or any(not isinstance(r,Ref) for r in requested) or len(set(requested))!=len(requested):raise InvalidRequest('Requested pages must be unique exact refs')
@@ -52,6 +53,10 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         raise InvalidRequest("Read heat prefetch requires a boolean.")
     store=compiler.store;target=store.session(scope,session);state=store.load_snapshot(scope,snapshot)
     entries=state.pop('evidence');groups=state.pop('selection_groups',[])
+    # Only original snapshot entries establish authority. Query and recovery can
+    # add multiple display ranges over the same manifest.
+    manifests = [e for e in entries if e['ref']['name'].startswith('bridge/')
+                 and '/exports/' in e['ref']['name'] and e['ref']['name'].endswith('/manifest')]
     entries,requested,suppressed=prepare_recovery(entries,groups,requested)
     from .query_selection import prepare_query
     entries,groups,suppressed,selection=prepare_query(store,scope,entries,groups,requested,suppressed,query)
@@ -119,7 +124,6 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         if 'L2' not in variants[r]:raise InvalidRequest('Required/requested evidence '+r.name+' cannot be injected whole; '+reasons.get(r,'unsupported'))
         tiers[r]='L2'
     bridge=None;manifest=None;bridge_rows=[]
-    manifests=[r for r in refs if r.name.startswith('bridge/') and '/exports/' in r.name and r.name.endswith('/manifest')]
     if manifests:
         if len(manifests)!=1:raise InvalidRequest('Brief requires exactly one Bridge authority')
         from .bridge import BridgeEvidence
@@ -128,7 +132,7 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
                 'required_ids':manifest['required_ids'],'source_current':True}
         for row in bundle.ledger['requirements']:
             if row['status']=='active':bridge_rows.append(row)
-    explanation=trace(store,scope,snapshot,trace_offset,trace_limit)
+    explanation=trace(store,scope,snapshot,trace_offset,trace_limit) if include_trace else None
 
     def rendered():
         selected={r for r in exposed if tiers[r]=='L2'}
@@ -167,18 +171,19 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         from .learning_origin import origin as make_origin
         return {'schema':'contextrail.brief.v1','snapshot':snapshot,'scope':asdict(scope),'target':asdict(target),'task':state,
                 'origin':make_origin('rail-brief:'+snapshot,['rail-snapshot:'+snapshot],'context_brief',False),
-                'required':required_rows,'optional':optional_rows,'navigation':navigation,'loss':losses,'bridge':origin,'explanation':explanation,
+                'required':required_rows,'optional':optional_rows,'navigation':navigation,'loss':losses,'bridge':origin,
+                **({'explanation':explanation} if include_trace else {}),
                 'budget':budget,'unit':compiler.unit,'preview_boundary':'L0/L1_are_extracts_not_full_evidence; only_L2_loaded_whole'}
     def size():return compiler._size(canonical(rendered()))
     # Compact trace first; fixed task/required data is never silently removed.
     while size()>budget:
         reduced=False
-        for name in ('steps','actions'):
+        for name in (('steps','actions') if include_trace else ()):
             value=explanation[name]
             if value['entries']:
                 value['entries'].pop();value['next_offset']=value['offset']+len(value['entries']);reduced=True;break
         if reduced:continue
-        last=explanation.get('last_prepared')
+        last=explanation and explanation.get('last_prepared')
         if last and last.get('selected_refs'):
             last['selected_refs'].pop();last['next_offset']=trace_offset+len(last['selected_refs']);continue
         candidates=[r for r in page if r not in forced and r in exposed]

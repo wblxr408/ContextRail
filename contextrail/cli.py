@@ -109,7 +109,7 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("demo", help="Run an isolated A -> B -> A local simulation")
     tools = commands.add_parser("tools", help="Print host-neutral read tool definitions")
-    tools.add_argument("--tool-profile", choices=("daily", "full"), default="full")
+    tools.add_argument("--tool-profile", choices=("daily", "balanced", "full"), default="full")
     restore = commands.add_parser("backup-restore", help="Restore a local backup to a new review directory")
     restore.add_argument("--backup", type=Path, required=True)
     restore.add_argument("--output", type=Path, required=True)
@@ -127,7 +127,7 @@ def parser() -> argparse.ArgumentParser:
         if command in ("project-info", "client-prepare", "mcp"):
             sub.add_argument("--context-bytes", type=int)
         if command in ("client-prepare", "mcp"):
-            sub.add_argument("--tool-profile", choices=("daily", "full"),
+            sub.add_argument("--tool-profile", choices=("daily", "balanced", "full"),
                              default="daily" if command == "client-prepare" else "full")
         if command in ("project-info", "client-prepare"):
             sub.add_argument("--hook-bytes", type=int)
@@ -234,6 +234,8 @@ def parser() -> argparse.ArgumentParser:
                 sub.add_argument("--rule", required=True, help="A short proposed rule for human review")
                 sub.add_argument("--reconsider", action="store_true")
         elif command=='metrics':
+            sub.add_argument('--request-offset',type=int)
+            sub.add_argument('--tool-offset',type=int)
             sub.add_argument('--view', choices=('observations','task_cost'), default='observations')
             sub.add_argument('--offset',type=int,default=0)
             sub.add_argument('--limit',type=int,default=20)
@@ -391,6 +393,7 @@ def parser() -> argparse.ArgumentParser:
                 sub.add_argument('--requested',default='[]',help='JSON exact requested refs')
                 sub.add_argument('--state-output',type=Path,help='Explicit new STATE file; refuses overwrite')
             if command == "brief":
+                sub.add_argument('--include-trace', action='store_true', help='Include action and delivery history in the brief')
                 sub.add_argument("--offline", action="store_true", help="Include the existing queue using only local reads")
                 sub.add_argument("--queue-offset", type=int, default=0)
                 sub.add_argument("--queue-limit", type=int, default=10)
@@ -527,7 +530,7 @@ def project_command(args):
         if args.command in {'metrics','efficiency','record-request'}:
             tools=ContextTools(store,config.scope,args.session,max_read_bytes=config.read_bytes,query_binding=query_binding)
             if args.command=='metrics':
-                output=tools.call('context.metrics',{'view':args.view,'offset':args.offset,'limit':args.limit,'budget':min(config.read_bytes,config.response_bytes)})
+                output=tools.call('context.metrics',{'view':args.view,'offset':args.offset,'limit':args.limit,'request_offset':args.request_offset,'tool_offset':args.tool_offset,'budget':min(config.read_bytes,config.response_bytes)})
             else:
                 try:
                     data=json.loads(args.input.read_bytes() if args.input else sys.stdin.buffer.read(65537))
@@ -931,6 +934,8 @@ def project_command(args):
                 options.update(queue_offset=args.queue_offset, queue_limit=args.queue_limit)
                 output = tools.call("context.offline_brief", options)
             else:
+                if args.command == 'brief':
+                    options['include_trace'] = args.include_trace or args.trace_offset != 0 or args.trace_limit != 5
                 output = tools.call("context." + args.command, options)
             if args.state_output:
                 from .layered import export_state

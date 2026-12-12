@@ -58,11 +58,21 @@ def target(root, relative):
 def locked(root):
     directory = target(root, '.context-rail')
     directory.mkdir(exist_ok=True)
-    path = directory / 'client-config.lock'
+    with _exclusive(directory / 'client-config.lock'):
+        yield
+
+
+def registry_lock(registry):
+    path = Path(registry).resolve()
+    return _exclusive(path.with_name(path.name + '.lock'))
+
+
+@contextmanager
+def _exclusive(path):
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
-        raise Conflict('Another client update owns client-config.lock. If its process exited, review and remove that lock explicitly.') from None
+        raise Conflict(f'Another client update owns {path.name}. Reload after it finishes.') from None
     try:
         os.write(fd, str(os.getpid()).encode('ascii'))
         yield

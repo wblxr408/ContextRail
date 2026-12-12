@@ -1,4 +1,4 @@
-﻿param([int]$Port = 37778, [int]$IdleTimeout = 600, [ValidateSet('/rail','/bridge','/viewer','/')][string]$Page = '/')
+﻿param([int]$Port = 37778, [int]$IdleTimeout = 600, [ValidateSet('/rail','/bridge','/research','/viewer','/')][string]$Page = '/')
 $ErrorActionPreference = 'Stop'
 $railRoot = $PSScriptRoot
 $activation = Get-Content -LiteralPath (Join-Path $railRoot '.context-rail/active-native-client.json') -Raw -Encoding UTF8 | ConvertFrom-Json

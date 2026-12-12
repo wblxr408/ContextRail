@@ -1,5 +1,7 @@
 # ContextRail
 
+[2026-12-12 审计修复与验证](docs/audit-repair-2026-12-12.md)列出简报、问询、回执、恢复、计量及 UI 的行为变化和测量条件。
+
 [CoEvo-Mem 任务记忆](COEVO_MEMORY.md)提供按任务反馈学习的检索路由、记忆图与 CLI/MCP 接口。
 
 [多来源笔记与两跳证据检索](EVIDENCE_GRAPH.md)和[按版本从组织工作台读取规则](ORG_BRIDGE.md)现可从命令行、Python 和 MCP 使用。

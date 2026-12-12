@@ -76,13 +76,17 @@ def _schema(store):
            target_version INTEGER,PRIMARY KEY(scope,page,version,target))""",
         """CREATE INDEX IF NOT EXISTS egraph_reverse_page ON egraph_links(scope,target,target_version,relation)"""):
         store.db.execute(sql)
+    install_triggers(store.db)
+
+
+def install_triggers(db):
     # Install write-time maintenance only after the first owner-authored graph.
     # The trigger shares the artifact transaction (also covers put_many and redaction).
     seed = "SELECT page,version FROM egraph_parts WHERE scope=OLD.scope AND name=OLD.name AND revision=OLD.revision"
     for name,event,when,reason in (
         ('head','UPDATE OF revision ON heads','NEW.revision != OLD.revision','source_revised'),
         ('invalid','UPDATE OF invalidated ON artifacts','NEW.invalidated=1 AND OLD.invalidated=0','source_invalidated')):
-        store.db.execute(f"""CREATE TRIGGER IF NOT EXISTS egraph_{name}_change AFTER {event} WHEN {when}
+        db.execute(f"""CREATE TRIGGER IF NOT EXISTS egraph_{name}_change AFTER {event} WHEN {when}
             BEGIN UPDATE egraph_pages SET state='needs_review',terms='[]',cause='{reason}'
             WHERE scope=OLD.scope AND state='active' AND (page,version) IN ({_parents(seed,'OLD.scope')}); END""")
 

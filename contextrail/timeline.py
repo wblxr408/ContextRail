@@ -21,7 +21,7 @@ def initialize(store):
 def _stream_prefix(store,scope,descriptor):
     ref=Ref(**descriptor['ref'])
     row=store.db.execute('SELECT substr(b.content,1,65536) FROM artifacts a JOIN blobs b ON b.scope=a.scope AND b.sha256=a.sha256 WHERE a.scope=? AND a.name=? AND a.revision=? AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?)',(scope.key,ref.name,ref.revision,store.clock())).fetchone()
-    if row is None:raise ValueError('Tool stream is unavailable')
+    if row is None:return ''  # Retain any surviving sibling during recovery.
     return bytes(row[0] or b'').decode('utf-8','replace')
 
 
@@ -65,13 +65,10 @@ def timeline(store,scope,session,**options):
         except ValueError as exc:
             if 'budget' in str(exc):raise BudgetExceeded(str(exc)) from None
             raise InvalidRequest(str(exc)) from None
-        for entry in result['entries']:
-            ref=entry['ref']
-            available=store.db.execute('SELECT 1 FROM artifacts WHERE scope=? AND name=? AND revision=? AND invalidated=0 AND (expires IS NULL OR expires>?)',(scope.key,ref['name'],ref['revision'],store.clock())).fetchone()
-            if not available:
-                entry.update(preview='',availability={'status':'unavailable','error':'source_unavailable'})
-                result['coverage']['complete']=False
-            else:entry['availability']={'status':'available'}
+        from .projection_sources import refresh
+        refresh(store, scope, [(entry, [entry['ref']], "timeline") for entry in result["entries"]])
+        if any(entry["availability"]["status"] != "available" for entry in result["entries"]):
+            result["coverage"]["complete"] = False
         result.update(task=scope.task,task_version=store.task(scope)['version'])
         # Reserve for final availability/task fields before returning the real envelope.
         budget=options.get('budget',8192)

@@ -9,6 +9,7 @@ remembers any previous request.
 from __future__ import annotations
 
 import base64
+from collections import Counter
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 import json
@@ -192,15 +193,19 @@ class ContextController:
         ref = Ref(**result["ref"])
         return self.request(ref)
 
-    def mask_history(self, messages: list[dict], *, recent_tool_exchanges: int = 1) -> list[dict]:
+    def mask_history(self, messages: list[dict], *, recent_tool_exchanges: int = 1,
+                     deduplicate_reads: bool = False) -> list[dict]:
         """Project older original-backed observations without losing call pairs.
 
         Only exact ``context.get`` bodies belonging to this snapshot can be
-        replaced. User corrections, errors, other tools and recent exchanges
-        remain intact. The host's original history is never modified. This is
-        an SDK request projection, not a native-client history rewrite.
+        replaced. Recent exchanges stay intact by default. When the host opts
+        in, each recent exchange independently retains its first exact body
+        and replaces only verified repeats with references. Corrections,
+        errors, other tools and the host's original history remain intact.
         """
         integer(recent_tool_exchanges, 1)
+        if type(deduplicate_reads) is not bool:
+            raise InvalidRequest("Read deduplication requires a boolean.")
         projected = deepcopy(messages)
         exchanges = [i for i, row in enumerate(messages)
                      if row.get('role') == 'assistant' and row.get('tool_calls')]
@@ -217,10 +222,23 @@ class ContextController:
                     calls[call_id] = (i, call.get('function', {}))
         fields = {'ref', 'scope_key', 'content', 'encoding', 'media_type', 'artifact_bytes', 'artifact_sha256', 'trust'}
         scope_key = self.scope.key
+        replies = Counter(row.get('tool_call_id') for row in messages
+                          if row.get('role') == 'tool' and isinstance(row.get('tool_call_id'), str)) if deduplicate_reads else {}
+        boundary, seen = -1, {}
         for i, row in enumerate(messages):
-            origin = calls.get(row.get('tool_call_id'))
-            if (row.get('role') != 'tool' or not origin or origin[0] not in old or
-                    origin[0] >= i or origin[1].get('name') != 'context.get' or not isinstance(row.get('content'), str)):
+            if row.get('role') != 'tool':
+                boundary = i
+                seen.clear()
+                continue
+            call_id = row.get('tool_call_id')
+            if not isinstance(call_id, str) or not call_id:
+                continue
+            origin = calls.get(call_id)
+            if (not origin or origin[0] >= i or origin[1].get('name') != 'context.get'
+                    or not isinstance(row.get('content'), str)):
+                continue
+            recent = origin[0] not in old
+            if recent and (not deduplicate_reads or origin[0] != boundary or replies[call_id] != 1):
                 continue
             try:
                 result = json.loads(row['content'])
@@ -236,6 +254,16 @@ class ContextController:
                     if Ref(**{k: v for k, v in args.items() if k != 'scope_key'}) != ref:
                         continue
                 self._validate_snapshot_ref(ref)
+                if recent:
+                    # Unique reads cost no extra source I/O. A matching pair must
+                    # still agree with the original at the time of projection.
+                    body = (result["content"], result["encoding"], result["artifact_bytes"], result["media_type"])
+                    if ref not in seen:
+                        seen[ref] = (call_id, body)
+                        continue
+                    first_id, first_body = seen[ref]
+                    if first_body != body:
+                        continue
                 original = self.compiler.store.get(self.scope, ref).content
                 if result['encoding'] == 'utf-8':
                     observed = result['content'].encode('utf-8')
@@ -248,10 +276,14 @@ class ContextController:
             except (RailError, ValueError, KeyError, TypeError, AttributeError):
                 # No source proof means no information is safe to remove.
                 continue
-            # Keep all observed metadata, including the whole artifact identity for a slice.
-            del result['content']
-            result['ref'] = {**asdict(ref), 'scope_key': result.pop('scope_key')}
-            masked = canonical({**result, 'reader': 'context.get', 'observation': 'masked'})
+            scoped = {**asdict(ref), 'scope_key': result.pop('scope_key')}
+            if recent:
+                masked = canonical({'ref': scoped, 'reader': 'context.get', 'trust': result['trust'],
+                                    'observation': 'duplicate', 'duplicate_of': first_id})
+            else:
+                # Older observations retain all the original metadata for cold recovery.
+                del result['content']
+                masked = canonical({**result, 'ref': scoped, 'reader': 'context.get', 'observation': 'masked'})
             if len(masked.encode('utf-8')) < len(row['content'].encode('utf-8')):
                 projected[i]['content'] = masked
         return projected

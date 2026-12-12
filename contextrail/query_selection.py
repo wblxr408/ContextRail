@@ -5,7 +5,7 @@ from dataclasses import asdict
 from .errors import InvalidRequest
 from .models import Ref
 from .read_heat import group_components
-from .recovery_ranges import contains, merge_windows
+from .recovery_ranges import contains, merge_windows, overlaps
 from .retrieval import ChunkedEvidenceSelector
 
 
@@ -34,6 +34,25 @@ def prepare_query(store, scope, entries, groups, requested, suppressed, query):
         return min(parents, key=lambda parent: (parent not in mandatory, parent not in grouped,
                     -by_ref[parent]['priority'], parent.start))
 
+    def remaining(ref):
+        # Keep an exact requested range independently addressable. Any remaining
+        # pieces stay in the same optional dependency group as the original hit.
+        spans = [ref]
+        for pinned in mandatory:
+            if not overlaps(ref, pinned):
+                continue
+            pending = []
+            for part in spans:
+                if not overlaps(part, pinned):
+                    pending.append(part)
+                    continue
+                if part.start < pinned.start:
+                    pending.append(Ref(part.name, part.revision, part.start, pinned.start))
+                if pinned.end is not None and (part.end is None or pinned.end < part.end):
+                    pending.append(Ref(part.name, part.revision, pinned.end, part.end))
+            spans = pending
+        return spans
+
     for row in ranked:
         parent = source(row.chunk.ref)
         score = max(1, round(row.score * 1000))
@@ -50,9 +69,11 @@ def prepare_query(store, scope, entries, groups, requested, suppressed, query):
                 # Already guaranteed by the hard view. Binding it into an
                 # optional group would accidentally make the whole group hard.
                 continue
-            members.append(member)
-            scores[member] = max(scores.get(member, 0), score)
-        bundles.append((tuple(dict.fromkeys(members)), score))
+            for span in ([member] if member in grouped else remaining(member)):
+                members.append(span)
+                scores[span] = max(scores.get(span, 0), score)
+        if members:
+            bundles.append((tuple(dict.fromkeys(members)), score))
 
     # Coalesce duplicate/overlapping spans only inside an authorized selection.
     # Existing atomic groups and explicit recovery remain whole.

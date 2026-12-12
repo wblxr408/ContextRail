@@ -174,7 +174,16 @@ def assist(path, client, payload, *, optional=False):
 
 def acknowledge_return(path, client, payload, result):
     """Called only after native stdout was written and flushed; not model consumption."""
+    delivery = getattr(result, 'delivery', None)
+    if delivery is None:
+        return
+    binding, prepared_sequence = delivery
     try:
+        from .native_clients import read_registry, _generation
+        # Ordinary submissions are workspace-bound even without assistance.
+        # Attribute only output prepared by this process to that exact binding.
+        if binding not in read_registry(path)['bindings'] or not Path(binding['store']).is_file():
+            return
         context=json.loads(result.get('hookSpecificOutput',{}).get('additionalContext','{}'))
         if not isinstance(context,dict) or context.get('schema')!='contextrail.native-context/v1':
             return
@@ -182,20 +191,40 @@ def acknowledge_return(path, client, payload, result):
         if not isinstance(origin,dict) or origin.get('native_session')!=payload.get('session_id') or origin.get('client')!=client:
             return
         receipt=context.get('recovery')
-        binding,query=selected(path,client,payload)
-        if binding is None:return
         if context.get('task',{}).get('task_id')!=binding['scope']['task']:return
         scope=Scope(**binding['scope']);owner=Lease(**binding['owner'])
         with Store(binding['store']) as store:
             with store.transaction():
                 store._lease(scope,owner)
-                store._event(scope,'native_context.returned',client=client,native_session=payload['session_id'],
-                    snapshot=context['task']['snapshot'],transport='stdout_flushed',model_consumption='unknown')
-                if not receipt:return
-                key=(scope.key,client,payload['session_id'],binding['base_snapshot'],receipt['source_event'])
-                changed=store.db.execute("UPDATE native_context_deliveries SET state='returned',claim_until=NULL,updated=? WHERE scope=? AND client=? AND native_session=? AND base_snapshot=? AND source_event=? AND state='prepared' AND attempt=?",(time.time(),*key,receipt['attempt'])).rowcount
-                if changed:store._event(scope,'native_compact.returned',client=client,native_session=payload['session_id'],
-                    source_event=receipt['source_event'],attempt=receipt['attempt'],transport='stdout_flushed',model_consumption='unknown')
+                session = payload['session_id']
+                row = store.db.execute(
+                    """SELECT metadata FROM events WHERE scope=? AND sequence=? AND kind='native_context.prepared'""",
+                    (scope.key, prepared_sequence)).fetchone()
+                if row is None:
+                    return
+                prepared = json.loads(row['metadata'])
+                if (prepared['client'] != client or prepared['native_session'] != session
+                        or prepared['base_snapshot'] != binding['base_snapshot']
+                        or prepared['owner_epoch'] != owner.epoch or prepared['snapshot'] != context['task']['snapshot']):
+                    return
+                if receipt:
+                    key=(scope.key,client,session,binding['base_snapshot'],receipt['source_event'])
+                    changed=store.db.execute("UPDATE native_context_deliveries SET state='returned',claim_until=NULL,updated=? WHERE scope=? AND client=? AND native_session=? AND base_snapshot=? AND source_event=? AND state='prepared' AND attempt=?",(time.time(),*key,receipt['attempt'])).rowcount
+                    if not changed:
+                        return
+                    store._event(scope,'native_compact.returned',client=client,native_session=session,
+                        source_event=receipt['source_event'],attempt=receipt['attempt'],transport='stdout_flushed',model_consumption='unknown')
+                elif (prepared['generation'] != _generation(store, scope, client, session)
+                      or store.db.execute("""SELECT 1 FROM events WHERE scope=? AND kind='native_context.returned'
+                            AND sequence>? AND json_extract(metadata,'$.client')=?
+                            AND json_extract(metadata,'$.native_session')=?
+                            AND json_extract(metadata,'$.prepared_sequence')>=? LIMIT 1""",
+                            (scope.key, prepared_sequence, client, session, prepared_sequence)).fetchone()):
+                    return
+                store._event(scope,'native_context.returned',client=client,native_session=session,
+                    snapshot=prepared['snapshot'],base_snapshot=prepared['base_snapshot'],owner_epoch=owner.epoch,
+                    generation=prepared['generation'],prepared_sequence=prepared_sequence,selected_refs=prepared['selected_refs'],
+                    transport='stdout_flushed',model_consumption='unknown')
     except (OSError,ValueError,sqlite3.Error,RailError):
         # A sent context cannot be unsent. Prepared stays uncertain; never report it returned.
         return

@@ -103,6 +103,9 @@ def exec_outcomes(output):
         if not isinstance(value,dict) or not isinstance(value.get('chunk_id'),str) or not isinstance(value.get('output'),str):continue
         wall=value.get('wall_time_seconds')
         if type(wall) not in (int,float) or not math.isfinite(wall) or wall<0:continue
+        if value.get('partial') or value.get('timed_out'):
+            incomplete=True
+            continue
         code=value.get('exit_code')
         if type(code) is int:
             codes.append(code)
@@ -110,6 +113,35 @@ def exec_outcomes(output):
         elif value.get('session_id') is not None:incomplete=True
         if len(codes)>=32:incomplete=True;break
     return codes,'\n'.join(failed),incomplete
+
+
+def native_outcome(data, client):
+    """Resolve Codex envelopes once, with failures taking priority over pending siblings."""
+    status = data.get("error_state", "unknown")
+    if client != "codex":
+        return status, [], "", False
+    output = data.get("output")
+    if isinstance(output, str):
+        try:
+            output = json.loads(output)
+        except (ValueError, RecursionError):
+            return status, [], "", False
+    if isinstance(output, dict) and ("stdout" in output or "output" in output):
+        # A directly captured result also has a single envelope. Do not parse its stdout.
+        code = output.get("exit_code")
+        incomplete = bool(output.get("partial") or output.get("timed_out"))
+        codes = [code] if type(code) is int and not incomplete else []
+        failed = canonical(output) if any(codes) else ""
+    else:
+        codes, failed, incomplete = exec_outcomes(output)
+    if status != "source_error":
+        if any(codes):
+            status = "failed"
+        elif incomplete:
+            status = "unknown"
+        elif codes:
+            status = "source_ok"
+    return status, codes, failed, incomplete
 
 
 def index_native(db,event,*,ref=None,partition=None,name=None,revision=1):
@@ -121,10 +153,10 @@ def index_native(db,event,*,ref=None,partition=None,name=None,revision=1):
     partition=partition or native_partition(event['workspace'],event['client'],event['native_session'])
     name=name or event['id'];status=data.get('error_state','not_applicable')
     text=canonical(data);sample=text.encode('utf-8')[:65536].decode('utf-8','ignore')
-    codes,failed,incomplete=exec_outcomes(data.get('output')) if event.get('client')=='codex' and event.get('event_type')=='tool.result' else ([], '', False)
     native_status=status
-    if status=='unknown' and codes:
-        status='failed' if any(codes) else 'unknown' if incomplete else 'source_ok'
+    codes,failed,incomplete=[], "", False
+    if event.get('event_type')=='tool.result':
+        status,codes,failed,incomplete=native_outcome(data,event['client'])
     tool=data.get('original_tool') or data.get('tool') or ''
     classifier_text=(failed or sample).encode('utf-8')[:65536].decode('utf-8','ignore')
     category,rule=classification(classifier_text,tool,status)

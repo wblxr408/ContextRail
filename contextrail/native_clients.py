@@ -125,7 +125,7 @@ def prepare_clients(store, config, lease, base_snapshot, output, *, clients=CLIE
                     tool_profile="daily"):
     from dataclasses import asdict
     settings = config.context_settings()
-    if tool_profile not in ("daily", "full"):
+    if tool_profile not in ("daily", "balanced", "full"):
         raise InvalidRequest("Unknown tool profile.")
     for key, override in (("context_bytes", context_bytes), ("hook_bytes", hook_bytes)):
         if override is not None:
@@ -230,14 +230,26 @@ def prepare_clients(store, config, lease, base_snapshot, output, *, clients=CLIE
             "configuration": settings, "state": "prepared_not_deployed"}
 
 
-def toggle_client(path, client, enabled):
-    registry = read_registry(path)
-    matches = [binding for binding in registry["bindings"] if binding["client"] == client]
-    if not matches:
-        raise InvalidRequest("No binding exists for this client.")
-    for binding in matches:
-        binding["enabled"] = enabled
-    _write_json(path, registry)
+def registry_revision(registry):
+    from .models import digest
+    return digest(canonical(registry).encode("utf-8"))
+
+
+def toggle_client(path, client, enabled, *, expected_revision=None):
+    from .client_config import registry_lock
+    if type(enabled) is not bool:
+        raise InvalidRequest("Client enabled must be boolean.")
+    path = Path(path).resolve()
+    with registry_lock(path):
+        registry = read_registry(path)
+        if expected_revision is not None and registry_revision(registry) != expected_revision:
+            raise Conflict("Project settings changed. Reload before saving.")
+        matches = [binding for binding in registry["bindings"] if binding["client"] == client]
+        if not matches:
+            raise InvalidRequest("No binding exists for this client.")
+        for binding in matches:
+            binding["enabled"] = enabled
+        _write_json(path, registry)
     return {"client": client, "enabled": enabled, "memory_hook": "unchanged"}
 
 
@@ -416,6 +428,52 @@ def host_hook(path, client, payload, *, native_memory=False):
     return _task_context(matches[0], payload, client, original, memory_status)
 
 
+class _TaskOutput(dict):
+    """Private delivery identity never crosses the native JSON boundary."""
+
+
+def _generation(store, scope, client, session):
+    row = store.db.execute(
+        """SELECT json_extract(metadata,'$.source_event') FROM events
+           WHERE scope=? AND kind='native_compact.returned'
+             AND json_extract(metadata,'$.client')=? AND json_extract(metadata,'$.native_session')=?
+           ORDER BY sequence DESC LIMIT 1""", (scope.key, client, session)).fetchone()
+    return row[0] if row else None
+
+
+def _delivered_refs(store, binding, scope, session, sid, generation):
+    # Keep this bounded. An older evicted reference may be sent again, but an
+    # unconfirmed or superseded generation must never hide required context.
+    rows = store.db.execute(
+        """SELECT metadata FROM events WHERE scope=? AND kind='native_context.returned'
+           AND json_extract(metadata,'$.client')=? AND json_extract(metadata,'$.native_session')=?
+           AND json_extract(metadata,'$.base_snapshot')=? AND json_extract(metadata,'$.snapshot')=?
+           AND json_extract(metadata,'$.owner_epoch')=? AND json_extract(metadata,'$.generation') IS ?
+           ORDER BY sequence DESC LIMIT 64""",
+        (scope.key, binding['client'], session, binding['base_snapshot'], sid,
+         binding['owner']['epoch'], generation))
+    known = None
+    for row in rows:
+        if known is None:
+            known = set()
+        known.update(canonical(ref) for ref in json.loads(row['metadata'])['selected_refs'])
+    return known
+
+
+def _supplement(packet, known):
+    if known is None:
+        return packet
+    context = packet['context']
+    fresh = [row for key in ('stable_evidence', 'evidence') for row in context.get(key, ())
+             if not row['required'] and canonical(row['ref']) not in known]
+    if not fresh:
+        return None
+    return {'task_id': packet['task_id'], 'snapshot': packet['snapshot'], 'origin': packet['origin'],
+            'delivery': 'additional_evidence', 'context': {'evidence': fresh,
+            'task': {'version': context['task']['version']}},
+            'recover': {'tool': 'context.packet', 'arguments': {'snapshot': packet['snapshot']}}}
+
+
 def _task_context(binding, payload, client, original, memory_status, *, recovery=None):
     cwd = Path(payload["cwd"]).resolve()
     turn = payload.get("turn_id")
@@ -426,25 +484,22 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
         with Store(binding["store"]) as store:
             bridge = BridgeEvidence(store, scope, binding["session"])
             sid = bridge.refresh(binding["base_snapshot"], owner)
-            if recovery is None:
-                returned=store.db.execute("SELECT metadata FROM events WHERE scope=? AND kind='native_context.returned' AND json_extract(metadata,'$.client')=? AND json_extract(metadata,'$.native_session')=? ORDER BY sequence DESC LIMIT 1",
-                    (scope.key,client,payload['session_id'])).fetchone()
-                if returned and json.loads(returned['metadata']).get('snapshot')==sid:
-                    return original
-                delivered=store.db.execute("SELECT metadata FROM events WHERE scope=? AND kind='native_compact.returned' AND json_extract(metadata,'$.client')=? AND json_extract(metadata,'$.native_session')=? ORDER BY sequence DESC LIMIT 1",
-                    (scope.key,client,payload['session_id'])).fetchone()
-                if delivered:
-                    attempt=json.loads(delivered['metadata']).get('attempt')
-                    prepared=store.db.execute("SELECT metadata FROM events WHERE scope=? AND kind='native_compact.prepared' AND json_extract(metadata,'$.attempt')=? ORDER BY sequence DESC LIMIT 1",(scope.key,attempt)).fetchone()
-                    if prepared and json.loads(prepared['metadata']).get('snapshot')==sid:
-                        # SessionStart already returned this exact task after
-                        # compaction. Keep the original memory hook's result,
-                        # rather than appending the same task again on submit.
-                        return original
+            generation = recovery['source_event'] if recovery else _generation(store,scope,client,payload['session_id'])
+            known = None if recovery else _delivered_refs(store,binding,scope,payload['session_id'],sid,generation)
             from .retrieval import _terms
             prompt = payload.get('prompt')
             query = prompt[:2048] if isinstance(prompt, str) and _terms(prompt[:2048]) else None
-            task = bridge.packet(sid, budget=binding["context_bytes"],intent_details=False,query=query)
+            if known is not None and query is None:
+                return original
+            try:
+                packet = bridge.packet(sid, budget=binding["context_bytes"],intent_details=False,query=query)
+            except BudgetExceeded:
+                if known is not None:
+                    return original
+                raise
+            task = _supplement(packet, known)
+            if task is None:
+                return original
         specific = original.get("hookSpecificOutput", {})
         if not isinstance(specific, dict) or not isinstance(specific.get("additionalContext", ""), str):
             raise InvalidRequest("Existing memory hook context has an invalid shape.")
@@ -460,6 +515,8 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                    "history_control": "not_controlled", "history_replaced": False}
         if recovery is not None: context['recovery']=recovery
         result = copy.deepcopy(original)
+        if not isinstance(result, MemoryHookResult):
+            result = _TaskOutput(result)
         inline_characters = 10000 if client == "claude" else None
         def render(length):
             context["memory"].update(text=history[:length], truncated=length < len(history))
@@ -518,8 +575,15 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                     except BudgetExceeded:
                         # The last complete task still wins when the excerpt cannot fit.
                         break
+                    smaller = _supplement(smaller, known)
+                    if smaller is None:
+                        break
                     task=smaller;context['task']=compact(smaller)
         if not fits(0):
+            if known is not None:
+                # This generation already received its required packet. Leave
+                # the optional supplement unacknowledged for a later request.
+                return original
             raise BudgetExceeded("Complete current task context does not fit the native hook byte/inline budget.")
         low, high = 0, len(history)
         while low < high:
@@ -528,7 +592,7 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                 low = middle
             else:
                 high = middle - 1
-        if recovery is None and binding.get("query_binding"):
+        if recovery is None and known is None and binding.get("query_binding"):
             from .profile_brief import load_profile
             from .query_sources import QueryBinding
             try:
@@ -550,12 +614,14 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
             with store.transaction():
                 store._lease(scope, owner)
                 store._event(scope, "native_context.prepared", client=client, native_session=payload["session_id"],
+                              generation=generation,owner_epoch=owner.epoch,
                               turn_id=turn, base_snapshot=binding["base_snapshot"], snapshot=sid,
                               task_version=task['context']['task']['version'],
                               memory_status=memory_status, memory_chars=len(context["memory"]["text"]),
                               memory_truncated=context["memory"]["truncated"], returned_bytes=prepared_bytes,
                               selected_refs=[row['ref'] for row in task['context'].get('stable_evidence',[])+task['context'].get('evidence',[])],
                               loss={'task':task.get('loss'),'memory':context['loss']['memory']})
+                result.delivery = (binding, store.db.execute("SELECT last_insert_rowid()").fetchone()[0])
         return result
     except (RailError, OSError) as exc:
         code = exc.code if isinstance(exc, RailError) else "storage_error"

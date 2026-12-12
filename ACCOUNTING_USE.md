@@ -26,6 +26,12 @@ OpenAI usage的cached是input子集、reasoning是output子集，不重复相加
 
 原request_usage以observation_id在scope/session内幂等；不同计量/packet/usage/身份复用ID拒绝。因不留正文，不验证等长payload是否异内容；这是计量回执身份，不能代替业务执行幂等或请求签名。实际不同请求/attempt使用独立观测ID，provider request_id仍遵守原唯一约束。旧聚合账本与请求账本分别呈现，避免不明重叠和跨unit相加。
 
+## 问询和回读
+
+`context.metrics` 同时读取宿主请求与任务问询阶段的回执。一次问询共用 run_id，每次模型调用单独记录。缺失的用量和价格返回 null。数据库忙时留意问询结果中的 `unrecorded_model_calls`。工具观测按逻辑调用统计，`view=task_cost` 计入重试。批量回读仅加总实际交付的子项。
+
+分页请原样传递 `continue.arguments`。CLI 分别使用 `--request-offset` 和 `--tool-offset`。旧 `offset` 仍可设置两个流相同的起点。页预算太小且两个流都无法前进时，增加预算后从原位置继续。
+
 ## CLI与只读统计
 
 宿主将asdict(Packet)保存为JSON；只读MCP不能提交usage或改变宿主路径。

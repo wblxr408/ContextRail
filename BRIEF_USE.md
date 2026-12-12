@@ -8,7 +8,7 @@ D01/D05/H02作为一个阶段。新入口基于显式当前snapshot，不选择�
 {"snapshot":"<显式当前快照>","budget":16000,"offset":0,"limit":10}
 ```
 
-将上述参数交给context.brief或context.explain；两者生成同一种精确视图，explain包含的加载解释不冒充历史模型输入。必需项和requested完整装入，预算不足明确失败；optional先目录、再L0（最长256 UTF8 bytes）、L1（最长500 bytes），最后有余量才整篇L2。短述是确定性摘录，不能代替字面细节回读。
+将上述参数交给 `context.brief` 可以获得精简简报。通过 `include_trace: true`、指定解释分页参数或调用 `context.explain` 可获取加载解释。CLI 使用 `brief --include-trace` 或 `explain`。SDK 直接调用 `Compiler.brief` 默认仍带解释。解释占用同一份预算，可选证据可能因此不同。必需项和requested完整装入，预算不足明确失败；optional先目录、再L0（最长256 UTF8 bytes）、L1（最长500 bytes），最后有余量才整篇L2。短述是确定性摘录，不能代替字面细节回读。
 
 每层保留同一ref与priority/groups/reason。context.get按ref读原文；大于reader上限时按UTF8边界分段。可选二进制或超过1MiB展开上限保留目录和原因，原件仍可分段回读。重叠分组先合并依赖闭包；L2完整加载闭包或留冷，不能只读半组。跨目录页的组在可选状态下不晋升L2；显式requested会带入全部组员。
 
