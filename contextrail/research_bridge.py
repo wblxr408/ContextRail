@@ -1,11 +1,11 @@
 """Optional local bridge to the context-bridge-otari ResearchWorkflow for the unified UI."""
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 import json
 import os
 from pathlib import Path
 import sys
 import threading
-import time
 
 from .errors import Conflict, InvalidRequest, Unavailable
 
@@ -19,6 +19,7 @@ class ResearchBridge:
         self._explicit_config = Path(config_path).resolve() if config_path else None
         self._explicit_state = Path(state_path).resolve() if state_path else None
         self._lock = threading.RLock()
+        self._queued = set()
         self._workflow = None
         self._memory = None
         self._pool = None
@@ -81,7 +82,19 @@ class ResearchBridge:
 
     def _submit(self, task_id):
         workflow = self._require_workflow()
-        self._pool.submit(workflow.run, task_id)
+        with self._lock:
+            if task_id in self._queued:
+                raise Conflict('任务已经入队。')
+            self._queued.add(task_id)
+            try:
+                future = self._pool.submit(workflow.run, task_id)
+            except Exception:
+                self._queued.discard(task_id)
+                raise
+            def done(_):
+                with self._lock:
+                    self._queued.discard(task_id)
+            future.add_done_callback(done)
 
     def settings(self):
         workflow = self._ensure_workflow()
@@ -108,7 +121,23 @@ class ResearchBridge:
         workflow = self._ensure_workflow()
         if workflow is None:
             return []
-        return [{k: t[k] for k in ('id', 'query', 'created_at', 'status')} for t in workflow.list()]
+        return workflow.list()
+
+    def page_tasks(self, limit=30, cursor=None, status=None):
+        workflow = self._require_workflow()
+        try:
+            if not 1 <= limit <= 100:
+                raise ValueError
+            return workflow.page(limit=limit, cursor=cursor, status=status)
+        except (ValueError, TypeError):
+            raise InvalidRequest('无效的任务筛选条件或分页参数。') from None
+
+    def task_progress(self, task_id):
+        workflow = self._require_workflow()
+        try:
+            return workflow.progress(task_id)
+        except KeyError:
+            raise InvalidRequest('研究任务不存在。') from None
 
     def get_task(self, task_id):
         workflow = self._require_workflow()
@@ -129,23 +158,28 @@ class ResearchBridge:
         self._submit(task['id'])
         return {'id': task['id'], 'status': task['status']}
 
-    def resume_task(self, task_id):
+    def resume_task(self, task_id, *, rebind=False):
         workflow = self._require_workflow()
-        try:
-            task = workflow.get(task_id)
-        except KeyError:
-            raise InvalidRequest('研究任务不存在。')
-        if task['status'] not in {'paused', 'pending', 'running'}:
-            raise Conflict('该任务已结束；刷新来源请创建新任务。')
-        if task['status'] == 'running':
-            with workflow.memory.lock:
-                row = workflow.memory.db.execute(
-                    'SELECT lease_until FROM otari_tasks WHERE id=?', (task['id'],)
-                ).fetchone()
-                if row and row[0] > time.time():
-                    raise Conflict('任务正在运行。')
-        self._submit(task['id'])
-        return {'id': task['id'], 'status': 'pending'}
+        with self._lock:
+            if task_id in self._queued:
+                raise Conflict('任务已经入队。')
+            task = self.get_task(task_id)
+            if rebind:
+                if task['status'] != 'paused' or task.get('resume_reason') != 'configuration':
+                    raise Conflict('仅未派发且缺配置的暂停任务可重新绑定。')
+                try:
+                    path = self._explicit_config or self._resolved_dir / 'config.local.json'
+                    bound = copy(workflow)
+                    bound.config = json.loads(path.read_text(encoding='utf-8-sig'))
+                    if not isinstance(bound.config, dict):
+                        raise ValueError
+                    task = bound.rebind(task_id)
+                except (OSError, KeyError, TypeError, ValueError, AttributeError):
+                    raise Conflict('无法重新绑定，请检查启动配置中的模型和 MCP 服务器。') from None
+            if not task.get('can_resume'):
+                raise Conflict('任务当前不可继续，请刷新并查看暂停原因。')
+            self._submit(task_id)
+            return {'id': task_id, 'status': 'pending'}
 
     def close(self):
         with self._lock:

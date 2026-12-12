@@ -304,12 +304,12 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/research/tasks':
                 if not 0<size<=65536:raise InvalidRequest('输入过长，请缩短对话原文。')
                 return self.send(202,self.server.research.create_task(json.loads(self.rfile.read(size))))
-            if path.startswith('/api/research/tasks/') and path.endswith('/resume'):
-                task_id=path[len('/api/research/tasks/'):-len('/resume')].strip('/')
+            if path.startswith('/api/research/tasks/') and path.endswith(('/resume','/rebind')):
+                task_id,action=path[len('/api/research/tasks/'):].rsplit('/',1)
                 if not task_id or '/' in task_id:raise InvalidRequest('Invalid research task id.')
-                if size>32768:raise InvalidRequest('UI request must fit 32 KiB.')
-                if size>0:self.rfile.read(size)
-                return self.send(202,self.server.research.resume_task(task_id))
+                if not 0<=size<=32768:raise InvalidRequest('UI request must fit 32 KiB.')
+                if size and json.loads(self.rfile.read(size))!={}:raise InvalidRequest('请勿通过浏览器传入任务配置。')
+                return self.send(202,self.server.research.resume_task(task_id,rebind=action=='rebind'))
             if not 0<size<=32768:raise InvalidRequest('UI request must fit 32 KiB.')
             body=json.loads(self.rfile.read(size))
             if path=='/api/rail/config':return self.send(200,b.save_config(body))
@@ -319,10 +319,15 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/work-view/usage':return self.send(200,{'accepted':False,'telemetry':False})
             raise AccessDenied('This control is not enabled for the original local sources.')
         if path=='/api/research/settings':return self.send(200,self.server.research.settings())
-        if path=='/api/research/tasks':return self.send(200,self.server.research.list_tasks())
+        if path=='/api/research/tasks':
+            if not q:return self.send(200,self.server.research.list_tasks())
+            return self.send(200,self.server.research.page_tasks(number('limit',30),q.get('cursor',[None])[0],q.get('status',[None])[0]))
         if path.startswith('/api/research/tasks/'):
             task_id=path[len('/api/research/tasks/'):].strip('/')
+            progress=task_id.endswith('/progress')
+            if progress:task_id=task_id[:-len('/progress')]
             if not task_id or '/' in task_id:raise InvalidRequest('Invalid research task id.')
+            if progress:return self.send(200,self.server.research.task_progress(task_id))
             return self.send(200,self.server.research.get_task(task_id))
         if path in ('/api/work-view/events','/stream'):return self.stream(path)
         if path=='/api/work-view':return self.send(200,b.snapshot())
