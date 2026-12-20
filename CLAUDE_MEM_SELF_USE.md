@@ -32,7 +32,7 @@ PowerShell 字面路径适配使用已安装 `pwsh.exe` 的 AST，仅解析而�
 {"schema":1,"workspace":"D:/my-project","task":"my-task","memory_home":"C:/Users/wblxr/.codex/services/engineering-memory","native_sessions":[{"client":"codex","session":"EXACT_NATIVE_SESSION"}],"memory_mode":"text"}
 ```
 
-native_sessions 只填实际使用且明确关联的会话。新会话身份不同须更新可信绑定，不按 cwd 猜另一个会话；Hook 每次读取绑定，MCP 在服务器启动时读取绑定，修改后须重连相应 MCP。仅主会话路径，未绑定子线程明确 unavailable。
+native_sessions 只填实际使用且明确关联的会话。需要恢复已有任务时，按所选绑定模式登记主会话。Hook 每次读取绑定，MCP 在服务器启动时读取绑定，修改后须重连相应 MCP。没有匹配工作区、辅助未启用、未关联任务或子会话时，相关辅助钩子静默跳过。无需为消除提示而扩大绑定范围。
 
 ```powershell
 python -m contextrail client-prepare --workspace D:/my-project --task my-task --session owner --epoch 0 --snapshot EXACT_BASE --output D:/my-project/.context-rail/clients/v2 --query-binding D:/my-project/query-binding.json --context-assistance --native-memory-client codex
@@ -43,13 +43,19 @@ python -m contextrail client-apply --workspace D:/my-project --layout D:/my-proj
 
 已有任务需要用于新原生主会话时，可在可信 registry 的对应 binding 设置 `context_assistance: true`、绝对 `query_binding` 路径和 `native_session_binding: "current_hook"`。当前身份只来自原生 Hook payload，与精确任务和工作区一起使用；不会猜测最新日志或改写静态历史白名单。默认模式仍是 explicit。自动文件提醒排除当前会话自己的读取记录，避免刚读文件又触发新历史；固定历史会话和 R 任务来源仍可补入，显式 MCP 历史读取不受此自动提醒过滤影响。
 
+同一目录有多个独立话题时，用 `native_session_binding: "current_files"`。只有 query_binding 的 native_sessions 明确登记的客户端与会话对会自动收到任务要求和压缩恢复。新会话仍能按路径看到以往记录，个人记忆按提问独立运行。已关联任务的自动附加证据按主题选择，至多取三个根命中，可选正文总计不超过 2,048 字节。更长的原文可用 context.packet 或 context.get 读取。
+
 Claude 需要压缩传输时，保留所有选中正文及精确 Ref，仅省略重复的每条展示元数据，标记 transport_view 并提供完整 context.packet 入口。恢复来源 metadata 与正文共同参与预算选择。必需要求仍由原编译器判断，不裁剪成摘要。PostCompact 不设置无效的 additionalContextLimit，避免原生配置告警。
 
 增强启用后，普通任务包也在 stdout flush 后登记 native_context.returned；同会话同快照后续提交保留原记忆结果，跳过重复任务包。新快照或明确的新压缩来源仍会返回。Codex 代码模式支持已观察到的 `text(await tools.exec_command({...}));` 和直接 await 形式，仅接受对象内 JSON 字面量值；Get-Content 支持字面量路径及 TotalCount/Head/Tail 整数，动态表达式或复杂包装继续跳过，不执行解析内容。
 
-PostCompact 只标记。原监听器的准确 context.compacted 尚未入库时显示 awaiting_original_compaction；后续可返回上下文的事件再尝试。原源失效、租约不符或预算不足明确报缺口，不选其他最新快照。控制状态保存在原 Rail DB；上游 marker 被删除不能证明送达。stdout flush 后记录 returned，模型实际使用仍 unknown。准备后进程损失可在 60 秒 claim 到期后恢复；发送与回执之间的损失保留传输不确定性，不声称物理 exactly-once。
+PostCompact 只标记。原监听器的准确 context.compacted 尚未入库时，同一次等待只显示一次 awaiting_original_compaction。后续事件继续重试，正在交付时保持静默。真实来源失效、租约不符或必需材料超预算仍会报错。可以在 context.status 查看最近一次等待、准备和返回记录。stdout 刷新后才记录 returned，模型是否实际使用仍未知。准备后进程中断可在 60 秒占用到期后恢复。
+
+同一任务已经交付后，组合模式下的记忆追问也遵守钩子字节上限及 Claude 内联限制。超长结果只给出带 truncated 和 total_bytes 的预览，保留重试机会。独立个人记忆钩子保持原配置。
 
 ## 文件历史和连续回读
+
+没有明确文件、命令指定了其他工作区、历史为空或同一版本已提醒时，钩子不发通知，也不改变工具权限。Get-Content 按命令的实际工作目录解析，多个冲突参数会跳过。自动提醒只放一份时间线和最近至多 3 个引用，正文上限 3,072 个 UTF-8 字节。使用提醒里的 recover 参数可打开更多历史，使用 entries 中的 ref 可直接进入详情或邻域。手动查询仍返回原有字段。
 
 ```powershell
 python -m contextrail file-history --workspace D:/my-project --task my-task --session reader --query-binding D:/my-project/query-binding.json --file 'D:/my-project/src/中文 file.py'

@@ -191,7 +191,7 @@ class ChunkedEvidenceSelector:
 
     def select(self, scope: Scope, query: str, *, must_include: tuple[EvidenceChunk, ...] = (),
                max_optional: int = 20, min_score: float = 0.01,
-               candidate_refs: tuple[Ref, ...] | None = None) -> ChunkSelectionPlan:
+               candidate_refs: tuple[Ref, ...] | None = None, whole_words: bool = False) -> ChunkSelectionPlan:
         if not isinstance(scope, Scope) or not isinstance(query, str) or not query.strip():
             raise InvalidRequest("Chunked retrieval requires a scope and nonempty query.")
         if not isinstance(must_include, tuple) or any(not isinstance(chunk, EvidenceChunk) for chunk in must_include):
@@ -239,6 +239,9 @@ class ChunkedEvidenceSelector:
         for chunk, text in chunks:
             path = chunk.path.casefold()
             matched = tuple(term for term in terms if term in text or term in path)
+            if whole_words and any(not han_term(term) for term in matched):
+                words = {term for _, _, term in lexical_tokens(text + ' ' + path)}
+                matched = tuple(term for term in matched if han_term(term) or term in words)
             if not matched:
                 continue
             score = 0.0

@@ -305,7 +305,8 @@ class BridgeEvidence:
             raise StaleSnapshot("Bridge source changed; re-import before compiling current requirements.")
         return manifest, saved, ref
 
-    def packet(self, sid, *, budget=8192, layered=False, intent_details=True, prefer_frequent_reads=False, query=None):
+    def packet(self, sid, *, budget=8192, layered=False, intent_details=True, prefer_frequent_reads=False, query=None,
+               automatic=False):
         # One consistent SQLite view prevents an intervening publication from
         # changing the origin pointer between freshness validation and compile.
         with self.store.read_transaction():
@@ -321,7 +322,7 @@ class BridgeEvidence:
                     else:
                         packet=Compiler(self.store)._compile(self.scope,sid,self.session,budget=working_budget,
                             requested=(),layout=None,index=IndexPolicy(max_entries=5 if intent_details else 1),
-                            prefer_frequent_reads=prefer_frequent_reads,query=query)
+                            prefer_frequent_reads=prefer_frequent_reads,query=query,automatic=automatic)
                 except BudgetExceeded:
                     raise BudgetExceeded("Required Bridge IDs " + ", ".join(manifest["required_ids"]) +
                                          " and task/navigation do not fit; increase the context byte budget.") from None

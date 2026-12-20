@@ -54,7 +54,7 @@ class Compiler:
     def _compile(self, scope: Scope, snapshot: str, session: str, *, budget: int,
                  requested: tuple[Ref, ...], layout: CacheLayout | None,
                  index: IndexPolicy | None, prefer_frequent_reads: bool = False,
-                 cold: tuple[Ref, ...] = (), query: str | None = None) -> Packet:
+                 cold: tuple[Ref, ...] = (), query: str | None = None, automatic: bool = False) -> Packet:
         integer(budget, 1)
         if layout is not None and not isinstance(layout, CacheLayout):
             raise InvalidRequest("Cache layout must be a CacheLayout value.")
@@ -77,8 +77,9 @@ class Compiler:
         entries = state.pop("evidence")
         groups = state.pop("selection_groups", None)
         entries, requested, suppressed = prepare_recovery(entries, groups or (), requested, cold)
-        from .query_selection import prepare_query
-        entries, groups, suppressed, selection = prepare_query(self.store, scope, entries, groups or (), requested, suppressed, query)
+        from .query_selection import AUTOMATIC_BODY_BYTES, prepare_query
+        entries, groups, suppressed, selection = prepare_query(
+            self.store, scope, entries, groups or (), requested, suppressed, query, automatic=automatic)
         if selection is not None:
             state['query_selection'] = selection
         # Stable evidence must be required (validated by Selection) and stays at
@@ -99,7 +100,7 @@ class Compiler:
             return self._compile_grouped(scope, snapshot, target, state, entries, groups,
                                          requested=requested, budget=budget, context_budget=context_budget,
                                          layout=layout, index=index, reserve=reserve, heat=heat,
-                                         suppressed=suppressed)
+                                         suppressed=suppressed, optional_bytes=AUTOMATIC_BODY_BYTES if automatic else None)
         forced = set(requested)
         selected: list[dict] = []
         omitted: list[dict] = []
@@ -135,7 +136,7 @@ class Compiler:
                       reserve, layout.cache_key if layout else None, stable_digest)
 
     def _pack_optional(self, scope, snapshot, target, state, selected, omitted, candidates,
-                       layout, index, budget):
+                       layout, index, budget, *, optional_bytes=None):
         """Price each complete promotion against the same packet the host will receive."""
         cold = {Ref(**entry["ref"]): entry for entry in omitted}
         def render(hot, remaining):
@@ -176,6 +177,10 @@ class Compiler:
                 pages = [self._load(scope, cold[ref]) for ref in members]
             except InvalidRequest:
                 continue  # An undecodable optional member leaves its complete group cold.
+            if optional_bytes is not None:
+                body_bytes = sum(_utf8_size(page['text']) for page in pages)
+                if body_bytes > optional_bytes:
+                    continue
             promoted = set(members)
             if additive:
                 added = sum(_utf8_size(canonical(page)) for page in pages)
@@ -185,6 +190,8 @@ class Compiler:
                 remaining = [entry for ref, entry in cold.items() if ref not in promoted]
                 candidate = self._size(render(selected + pages, remaining))
             if candidate <= budget:
+                if optional_bytes is not None:
+                    optional_bytes -= body_bytes
                 selected.extend(pages)
                 dynamic_count += len(pages)
                 current = candidate
@@ -235,7 +242,7 @@ class Compiler:
     def _compile_grouped(self, scope: Scope, snapshot: str, target, state: dict, entries: list[dict],
                          groups: list[dict], *, requested: tuple[Ref, ...], budget: int, context_budget: int,
                          layout: CacheLayout | None, index: IndexPolicy | None, reserve: int, heat=None,
-                         suppressed=frozenset()) -> Packet:
+                         suppressed=frozenset(), optional_bytes=None) -> Packet:
         """Compile a snapshot with atomic group semantics.
 
         A required group loads every member or fails (never partial); a
@@ -317,7 +324,7 @@ class Compiler:
             optional_groups.sort(key=group_key)
         candidates = (members for _, members in optional_groups if not suppressed.intersection(members))
         body, omitted = self._pack_optional(scope, snapshot, target, state, selected, omitted,
-                                            candidates, layout, index, context_budget)
+                                            candidates, layout, index, context_budget, optional_bytes=optional_bytes)
 
         # 3. Completeness gate: every included group must be whole.  A member
         # missing from the final included set is a compiler bug, never a

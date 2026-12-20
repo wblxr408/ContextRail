@@ -20,6 +20,26 @@
 - **WHEN** 可选历史超过整体输出字节预算
 - **THEN** 完整 JSON 保持有效，任务原文不缩略，历史标记截断并保留读取边界。
 
+#### Scenario: A fresh thread shares a workspace with a registered task
+- **WHEN** 启用 current_files 的工作区收到未关联主会话的提交、压缩或工具事件
+- **THEN** 全局个人记忆仍可按问题返回结果，文件只在有匹配历史时提示，旧任务正文、专用记忆覆盖和压缩记录均不随工作目录继承。
+
+#### Scenario: Windows clients use equivalent drive spellings
+- **WHEN** 同一客户端在普通路径与等价的 Windows 扩展盘符路径间切换
+- **THEN** 已登记会话保留原任务权限，同一文件的已交付历史不重复。相邻工作树和不明确的别名不能取得相同权限。未登记会话不能根据文件历史权限使用旧任务的排序信号。
+
+#### Scenario: Ordinary native events without applicable context
+- **WHEN** 原生钩子遇到未启用的绑定、不匹配的工作区、未关联会话、子会话，或工具没有可用的文件历史
+- **THEN** 对不适用的辅助功能静默跳过，不产生客户端警告、工具许可、拦截或成功回执。独立个人记忆仍可用。已关联会话的待恢复任务优先于可选文件提示，必需来源错误仍须明确报告。
+
+#### Scenario: Only composed memory remains after an acknowledged delivery
+- **WHEN** 同一会话已经收到当前任务，后续只有组合模式下的个人记忆可用
+- **THEN** 预算内的原结果保持不变。超出绑定字节或 Claude 内联上限时只发送标明截断的预览，不重复任务正文、不登记新的任务交付或完整记忆回执。
+
+#### Scenario: A registered thread requests optional evidence
+- **WHEN** 已登记的客户端和会话提出具体问题，或在没有检索主题时恢复任务
+- **THEN** 自动选取至多三个根命中，原文和依赖完整交付或整组延后，2,048 字节的可选正文预算不影响必需证据。没有主题时仅恢复必需材料。显式检索仍能读取完整证据。
+
 #### Scenario: Claude inline context limit
 - **WHEN** Claude 组合上下文将超过原生 10000 UTF-16 单元上限
 - **THEN** 缩略可选历史使完整上下文保持 inline；完整硬要求本身超限则明确阻止，不能让客户端只交付前 2000 字文件预览。
