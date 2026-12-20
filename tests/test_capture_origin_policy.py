@@ -1,13 +1,14 @@
 """Current F02/F03 deterministic evaluation contract at real queue boundaries."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 
-APP=Path.home()/'.codex/services/engineering-memory/app'
+APP=Path(os.environ.get('CONTEXTRAIL_BRIDGE_APP', Path.home()/'.codex/services/engineering-memory/app'))
 OVERLAY=Path(__file__).resolve().parents[1]/'integrations/engineering_memory'
 
 

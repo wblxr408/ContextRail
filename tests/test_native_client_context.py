@@ -73,8 +73,8 @@ class NativeContextTests(unittest.TestCase):
         self.registry = json.loads(self.registry_path.read_bytes())
         return self.layout
 
-    def hook(self, client="codex", *, cwd=None, turn="turn-1"):
-        payload = {"hook_event_name": "UserPromptSubmit", "session_id": client + "-native-session", "cwd": str(cwd or self.workspace),
+    def hook(self, client="codex", *, cwd=None, turn="turn-1", session=None):
+        payload = {"hook_event_name": "UserPromptSubmit", "session_id": session or client + "-native-session", "cwd": str(cwd or self.workspace),
                    "prompt": "读取任务包并找回日志末尾。", "transcript_path": "never-open-this-transcript"}
         if turn is not None:
             payload["turn_id"] = turn
@@ -90,6 +90,10 @@ class NativeContextTests(unittest.TestCase):
         (self.workspace / ".contextrail.toml").write_text(
             '[project]\ntask="native-demo"\n[context]\ncontext_bytes=7500\n', encoding="utf-8")
         layout = self.prepare("--context-bytes", "7400")
+        def failed(response):
+            # MCP v2 exposes the same wire flag with a snake_case attribute.
+            return response.is_error if hasattr(response, "is_error") else response.isError
+
         async def exercise(client):
             profile = layout["clients"][client]
             if client == "codex":
@@ -101,17 +105,17 @@ class NativeContextTests(unittest.TestCase):
                 async with ClientSession(read, write) as connection:
                     await connection.initialize()
                     packet = await connection.call_tool("context.packet", {"snapshot": self.exported["snapshot"], "budget": 6000})
-                    self.assertFalse(packet.isError)
+                    self.assertFalse(failed(packet))
                     data = json.loads(packet.content[0].text)
                     self.assertEqual(data["context"]["task"]["objective"], self.statement)
                     implicit = await connection.call_tool("context.packet", {"snapshot": self.exported["snapshot"]})
-                    self.assertFalse(implicit.isError)
+                    self.assertFalse(failed(implicit))
                     self.assertEqual(json.loads(implicit.content[0].text)["budget"], 7400)
                     tail = await connection.call_tool("context.get", {**self.cold_ref, "start": len(self.cold) - len(b"NATIVE-COLD-9264\r\n")})
-                    self.assertFalse(tail.isError)
+                    self.assertFalse(failed(tail))
                     self.assertEqual(json.loads(tail.content[0].text)["content"], "NATIVE-COLD-9264\r\n")
                     denied = await connection.call_tool("context.packet", {"snapshot": self.exported["snapshot"], "task": "other"})
-                    self.assertTrue(denied.isError)
+                    self.assertTrue(failed(denied))
         for client in ("codex", "claude"):
             asyncio.run(exercise(client))
         with Store(self.initial["store"]) as store:
@@ -151,6 +155,29 @@ class NativeContextTests(unittest.TestCase):
         self.assertEqual(body["origin"]["native_session"], "claude-native-session")
         self.assertTrue(body["memory"]["truncated"])
 
+    def test_memory_only_followup_keeps_limits_without_repeating_the_task(self):
+        from contextrail.models import canonical
+        self.prepare('--hook-bytes', '10000', '--context-bytes', '6000')
+        for client in ('codex', 'claude'):
+            with self.subTest(client=client):
+                initial = json.loads(self.hook(client)['hookSpecificOutput']['additionalContext'])
+                self.assertEqual(initial['task']['task_id'], self.scope.task)
+                followup = self.hook(client, turn='next')
+                self.assertLessEqual(len(canonical(followup).encode('utf-8')), 10000)
+                text = followup['hookSpecificOutput']['additionalContext']
+                self.assertLessEqual(len(text.encode('utf-16-le')) // 2, 10000)
+                packet = json.loads(text)
+                self.assertNotIn('task', packet)
+                self.assertIs(packet['memory']['truncated'], True)
+                preview = packet['memory']['text']
+                self.assertTrue(preview)
+                self.assertEqual(preview, self.memory_text[:len(preview)])
+                self.assertEqual(packet['memory']['total_bytes'], len(self.memory_text.encode('utf-8')))
+                with Store.open_readonly(self.initial['store']) as store:
+                    returned = [r for r in store.events(self.scope)
+                                if r['kind'] == 'native_context.returned' and r['metadata']['client'] == client]
+                    self.assertEqual(len(returned), 1)
+
     def test_claude_fits_cited_original_before_repeating_task_display_metadata(self):
         self.prepare()
         source = "复核时保留原始依据。 " * 22 + "(main/reviewed-source)"
@@ -158,7 +185,9 @@ class NativeContextTests(unittest.TestCase):
             output = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}
             self.memory_script.write_text("print(" + repr(json.dumps(output)) + ")", encoding="utf-8")
         memory("")
-        required = self.hook("claude")
+        # Measuring a flushed first packet consumes that session's delivery.
+        # Keep the calibration identity the same length as the actual session.
+        required = self.hook("claude", session="claude-sample-session")
         from contextrail.models import canonical
         wire_budget = len(canonical(required).encode("utf-8")) + 140
         for binding in self.registry["bindings"]:
@@ -171,6 +200,7 @@ class NativeContextTests(unittest.TestCase):
         self.assertFalse(packet["memory"]["truncated"])
         self.assertEqual(packet["task"]["context"]["task"]["objective"], self.statement)
         self.assertLessEqual(len(canonical(result).encode("utf-8")), wire_budget)
+        self.assertEqual(self.hook("claude", turn="next")["hookSpecificOutput"]["additionalContext"], source)
 
     def test_task_specific_memory_override_is_removed_when_rail_is_disabled(self):
         self.prepare()
@@ -214,11 +244,13 @@ class NativeContextTests(unittest.TestCase):
         ]:
             self.registry["memory"] = {"command": command, "timeout_seconds": timeout}
             self.registry_path.write_text(json.dumps(self.registry), encoding="utf-8")
-            result = self.hook()
+            session = "codex-" + expected
+            result = self.hook(session=session)
             body = json.loads(result["hookSpecificOutput"]["additionalContext"])
             self.assertEqual(body["task"]["context"]["task"]["objective"], self.statement)
             self.assertEqual(body["memory"]["status"], expected)
             self.assertTrue(result["systemMessage"])
+            self.assertEqual(set(self.hook(session=session, turn="next")), {"systemMessage"})
 
     def test_pending_handoff_blocks_refresh_and_preserves_ownership(self):
         self.prepare()
@@ -247,12 +279,17 @@ class NativeContextTests(unittest.TestCase):
         self.assertEqual(self.calls.read_text(encoding="utf-8"), "")
 
     def test_existing_main_hook_can_use_explicit_text_mode_without_a_private_memory_service(self):
-        payload = {"hook_event_name": "UserPromptSubmit", "session_id": "rail-live-main-" + uuid.uuid4().hex,
-                   "cwd": str(Path(__file__).resolve().parents[1]), "prompt": "ContextRail 自用 demo 要求"}
-        result = self.cli("existing-memory-hook", "--home", Path.home() / ".codex/services/engineering-memory", "--mode", "text",
+        from tests.test_bridge_hook_composition import BridgeHookComposition
+        bridge = BridgeHookComposition()
+        self.addCleanup(bridge.doCleanups)
+        bridge.setUp()
+        payload = {**bridge.payload, "session_id": "rail-main-" + uuid.uuid4().hex}
+        result = self.cli("existing-memory-hook", "--home", bridge.home, "--mode", "text",
                           input=json.dumps(payload, ensure_ascii=False).encode())
         self.assertEqual(result["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
-        self.assertTrue(result["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("exactly one business effect", result["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.cli("existing-memory-hook", "--home", bridge.home, "--mode", "text",
+                                 input=json.dumps(payload).encode()), {})
 
     def test_project_install_preserves_existing_servers_hooks_and_repeat_has_no_duplicates(self):
         self.prepare()
@@ -267,7 +304,10 @@ class NativeContextTests(unittest.TestCase):
         (self.workspace / ".mcp.json").write_text(json.dumps({"mcpServers": {"user_owned": {"command": "old"}}}), encoding="utf-8")
         (claude / "settings.local.json").write_text(json.dumps({**existing, "env": {"USER_VALUE": "preserve-this"}}), encoding="utf-8")
         first = self.cli("client-apply", "--layout", Path(self.layout["entry"]).parent)
-        self.assertEqual(len(first["applied"]), 4)
+        self.assertCountEqual([Path(p) for p in first["applied"]], [
+            codex / "config.toml", codex / "hooks.json", self.workspace / ".mcp.json",
+            claude / "settings.local.json", self.workspace / ".context-rail/client-install.json"])
+        self.assertEqual(set(json.loads(Path(first["receipt"]).read_bytes())["clients"]), {"codex", "claude"})
         second = self.cli("client-apply", "--layout", Path(self.layout["entry"]).parent)
         self.assertEqual(second["applied"], [])
         self.assertTrue((codex / "config.toml").read_text(encoding="utf-8").startswith(original_toml))

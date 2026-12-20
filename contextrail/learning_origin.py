@@ -4,6 +4,8 @@ import json
 import re
 
 POLICY='contextrail.learning-origin.v3'
+_MANAGED_TYPES = ('project_lifecycle_event', 'project_retrospective', 'reusable_method',
+                  'reusable_method_candidate', 'quarantine_manifest', 'retention_tombstone', 'dedup_resolution')
 _WRAPPER=re.compile(r'^\s*<(system-reminder|contextrail-history|codex_internal_context)(?:\s[^>]*)?>')
 
 
@@ -36,6 +38,10 @@ def _artifact(value):
     if not isinstance(value,dict):return None,[],''
     schema=value.get('schema');refs=[];kind=None;reply=''
     if not isinstance(schema,str):schema=None
+    if (schema in {'context.lifecycle.v1', 'contextrail.project-lifecycle.v1', 'contextrail.dedup-resolution.v1'}
+            or value.get('type') in _MANAGED_TYPES):
+        # Management records cannot nominate part of themselves as a user reply.
+        return 'managed_memory_projection', [value['event_id']] if isinstance(value.get('event_id'),str) else [], ''
     if schema=='contextrail.native-context/v1' and isinstance(value.get('task'),dict) and isinstance(value.get('memory'),dict) and isinstance(value.get('origin'),dict):
         kind='native_context';snapshot=value['task'].get('snapshot')
         if isinstance(snapshot,str):refs.append('rail-snapshot:'+snapshot)
@@ -108,7 +114,11 @@ def project_text(text,*,native_meta=False,source_path=None,depth=0):
         return {'text':'','kinds':['context_state_projection'],'derived_from':['rail-snapshot:'+meta['source_snapshot']]}
     if meta.get('type') in {'codex_session','coding_session'} and (meta.get('agent')=='codex' or str(meta.get('title','')).startswith('Codex checkpoint')):
         return {'text':'','kinds':['checkpoint'],'derived_from':[meta.get('permalink') or meta.get('title','')]}
-    if (meta.get('managed_by')=='engineering-memory' and meta.get('type') in {'knowledge_page','observation'}) or meta.get('automatic_capture') is True or meta.get('type')=='memory_fact' and meta.get('memory_event'):
+    if (meta.get('type') in _MANAGED_TYPES
+            or meta.get('managed_by')=='engineering-memory' and (
+                meta.get('type') in {'knowledge_page','observation'} or meta.get('historical') is True)
+            or meta.get('automatic_capture') is True
+            or meta.get('type')=='memory_fact' and meta.get('memory_event')):
         refs=[meta[k] for k in ('source_event','memory_event','permalink') if isinstance(meta.get(k),str)]
         return {'text':'','kinds':['managed_memory_projection'],'derived_from':refs}
     if source_path:

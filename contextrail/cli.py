@@ -107,6 +107,15 @@ def demo() -> dict:
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="ContextRail local evidence runtime")
     commands = root.add_subparsers(dest="command", required=True)
+    from .project_lifecycle import EVENT_TYPES
+    lifecycle = commands.add_parser("project-lifecycle", help="Read Bridge visibility or generate an unsent lifecycle event")
+    lifecycle.add_argument("--memory-home", type=Path, required=True)
+    lifecycle.add_argument("--workspace", required=True)
+    lifecycle.add_argument("--action", choices=("status", "envelope"), default="status")
+    lifecycle.add_argument("--event-type", choices=EVENT_TYPES)
+    lifecycle.add_argument("--project-id")
+    lifecycle.add_argument("--reason")
+    lifecycle.add_argument("--expected-revision", type=int)
     commands.add_parser("demo", help="Run an isolated A -> B -> A local simulation")
     tools = commands.add_parser("tools", help="Print host-neutral read tool definitions")
     tools.add_argument("--tool-profile", choices=("daily", "balanced", "full"), default="full")
@@ -1037,7 +1046,21 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8")
     args = parser().parse_args(argv)
     try:
-        if args.command in ("host-hook", "existing-memory-hook"):
+        if args.command == "project-lifecycle":
+            from .project_lifecycle import read_project_lifecycle, lifecycle_event_envelope
+            status = read_project_lifecycle(args.memory_home, args.workspace)
+            if args.action == "status":
+                print(canonical(status))
+            else:
+                revision = args.expected_revision
+                if revision is None:
+                    if status['source'] != 'bridge_registry' or args.project_id not in (None, status['project_id']):
+                        raise InvalidRequest("Supply the expected revision for this project.")
+                    revision = status['lifecycle_revision']
+                print(canonical(lifecycle_event_envelope(args.event_type, workspace=args.workspace,
+                    project_id=args.project_id or status['project_id'], reason=args.reason,
+                    expected_project_revision=revision)))
+        elif args.command in ("host-hook", "existing-memory-hook"):
             from .native_clients import host_hook, existing_memory_hook, memory_hook_transport, acknowledge_memory_return
             try:
                 raw = sys.stdin.buffer.read(1048577)

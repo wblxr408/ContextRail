@@ -7,8 +7,10 @@ import time
 from uuid import uuid4
 
 from .claude_mem import invoke
-from .errors import InvalidRequest, RailError, Unavailable
+from .errors import Conflict, InvalidRequest, RailError, Unavailable
 from .models import Scope, Lease, canonical, identifier
+from .native_paths import native_path
+from .project_lifecycle import read_project_lifecycle
 from .query_sources import QueryBinding
 from .source_events import workspace_key
 from .store import Store
@@ -28,11 +30,17 @@ def selected(path, client, payload):
     identifier(payload.get('session_id'))
     if not isinstance(payload.get('cwd'),str) or not Path(payload['cwd']).is_absolute():
         raise InvalidRequest('Native assistance requires an absolute cwd.')
+    if payload.get('agent_id') not in (None,payload['session_id']):
+        return None,None
+    cwd=native_path(payload['cwd']).resolve()
     matches=[b for b in read_registry(path)['bindings'] if b['client']==client and b['enabled'] and
-        Path(payload['cwd']).resolve().is_relative_to(Path(b['workspace']).resolve())]
+        cwd.is_relative_to(native_path(b['workspace']).resolve())]
     if len(matches)>1:raise InvalidRequest('Native assistance requires exactly one workspace binding.')
     if not matches or not matches[0].get('context_assistance'):return None,None
-    binding=matches[0]
+    return _session_binding(matches[0],client,payload)
+
+
+def _session_binding(binding,client,payload):
     query=QueryBinding.load(binding.get('query_binding'),binding['scope']['task'],binding['workspace'])
     if binding.get('native_session_binding')=='current_hook' and payload.get('agent_id') in (None,payload['session_id']):
         from dataclasses import replace
@@ -40,7 +48,8 @@ def selected(path, client, payload):
         # The trusted native Hook supplies identity; never choose a latest log.
         # Static historical sources remain unchanged on disk and bounded here.
         query=replace(query,native_sessions=(current,*[p for p in query.native_sessions if p!=current][:3]))
-    if (client,payload['session_id']) not in query.native_sessions:return None,None
+    if (client,payload['session_id']) not in query.native_sessions and binding.get('native_session_binding')!='current_files':
+        return None,None
     return binding,query
 
 
@@ -62,55 +71,104 @@ def marker(binding,client,session,operation):
 
 
 def compaction(query,client,session):
+    if query.memory_home is None:
+        raise Unavailable('Compaction recovery needs its original listener.')
     try:
         with closing(sqlite3.connect((query.memory_home/'state.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)) as db:
             row=db.execute("SELECT event_id,sequence FROM normalized_events WHERE workspace=? AND client=? AND native_session=? AND event_type='context.compacted' ORDER BY sequence DESC LIMIT 1",
                 (workspace_key(query.workspace),client,session)).fetchone()
             return row
-    except (OSError,sqlite3.Error):return None
+    except sqlite3.OperationalError as exc:
+        # A listener writing a batch can briefly hold the database. A broken
+        # source must not be mistaken for the same temporary absence forever.
+        if getattr(exc,'sqlite_errorcode',0) in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):
+            return None
+        raise
 
 
-def _assist(path, client, payload, *, optional=False):
-    binding,query=selected(path,client,payload)
-    if binding is None:
-        return None if optional else {'systemMessage':'ContextRail assistance unavailable: exact enabled task/native-session binding required.'}
-    if payload.get('agent_id') not in (None,payload['session_id']):
-        return None if optional else {'systemMessage':'ContextRail assistance unavailable for unbound child threads.'}
+def _waiting(store,scope,owner,client,session,base):
+    """One notice per unresolved wait, independent of delivery receipts."""
+    with store.transaction():
+        store._lease(scope,owner)
+        last=store.db.execute(
+            """SELECT kind FROM events WHERE scope=?
+               AND kind IN ('native_compact.waiting','native_compact.returned')
+               AND json_extract(metadata,'$.client')=?
+               AND json_extract(metadata,'$.native_session')=?
+               AND (kind='native_compact.returned' OR
+                    (json_extract(metadata,'$.base_snapshot')=? AND json_extract(metadata,'$.owner_epoch')=?))
+               ORDER BY sequence DESC LIMIT 1""",
+            (scope.key,client,session,base,owner.epoch)).fetchone()
+        if last and last['kind']=='native_compact.waiting':
+            return {}
+        store._event(scope,'native_compact.waiting',client=client,native_session=session,
+                     base_snapshot=base,owner_epoch=owner.epoch)
+    return {'systemMessage':'ContextRail awaiting_original_compaction: waiting for the original event. Recovery will retry automatically.'}
+
+
+def _unconfirmed(binding, scope, client, session):
+    """A lost process can leave a pending receipt without its marker."""
+    try:
+        reader = Store.open_readonly(binding['store'])
+    except Conflict:
+        # Older supported stores still need the normal versioned migration.
+        reader = Store(binding['store'])
+    with reader:
+        if not reader.db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='native_context_deliveries'").fetchone():
+            return None
+        return reader.db.execute(
+            """SELECT claim_until FROM native_context_deliveries
+               WHERE scope=? AND client=? AND native_session=? AND base_snapshot=?
+               AND state IN ('prepared','pending') ORDER BY source_sequence DESC LIMIT 1""",
+            (scope.key, client, session, binding['base_snapshot'])).fetchone()
+
+
+def _assist(binding, query, client, payload, *, optional=False):
+    if binding is None or payload.get('agent_id') not in (None,payload['session_id']):
+        return None if optional else {}
     event=payload['hook_event_name'];session=payload['session_id']
-    scope=Scope(**binding['scope']);owner=Lease(**binding['owner'])
+
+    def ordinary():
+        if event=='PreToolUse':
+            if query.memory_home and not read_project_lifecycle(query.memory_home, query.workspace)['allows_current_use']:
+                return None if optional else {}
+            from .file_history import hook_file_history
+            return hook_file_history(binding,query,client,payload)
+        # None lets UserPromptSubmit continue its independent composition.
+        return None if optional else {}
+
+    if (client,session) not in query.native_sessions:
+        # Never claim a pending recovery from an earlier workspace-wide binding.
+        return ordinary()
     if not Path(binding['store']).is_file():raise Unavailable('The original Rail store is unavailable; no replacement was created.')
+    scope=Scope(**binding['scope']);owner=Lease(**binding['owner'])
+    trigger = event=='PostCompact' or (event=='SessionStart' and payload.get('source')=='compact')
+    if not trigger and not marker(binding,client,session,'has')['pending']:
+        uncertain = _unconfirmed(binding,scope,client,session)
+        if not uncertain:
+            return ordinary()
+        if (uncertain['claim_until'] or 0)>time.time():
+            # An active claim owns this delivery. Even on submit, do not fall
+            # through and send a second task packet before acknowledgement.
+            return {}
+        marker(binding,client,session,'mark')
     with Store(binding['store']) as store:
         store.db.executescript(SCHEMA)
-        if event=='PostCompact' or (event=='SessionStart' and payload.get('source')=='compact'):
+        if trigger:
             marked=marker(binding,client,session,'mark')
             if not marked['pending']:raise Unavailable('Compaction marker could not be persisted; no delivery was recorded.')
             with store.transaction():
                 store._lease(scope,owner)
                 store._event(scope,'native_compact.pending',client=client,native_session=session,base_snapshot=binding['base_snapshot'])
             if event=='PostCompact':return {'suppressOutput':True}
-        if not marker(binding,client,session,'has')['pending']:
-            # A process may have taken the marker and died before stdout acknowledgement.
-            uncertain=store.db.execute("SELECT claim_until FROM native_context_deliveries WHERE scope=? AND client=? AND native_session=? AND base_snapshot=? AND state IN ('prepared','pending') ORDER BY source_sequence DESC LIMIT 1",
-                (scope.key,client,session,binding['base_snapshot'])).fetchone()
-            if not uncertain:
-                if event=='PreToolUse':
-                    from .file_history import hook_file_history
-                    return hook_file_history(binding,query,client,payload)
-                return None if optional else {}
-            if (uncertain['claim_until'] or 0)>time.time():
-                return {'systemMessage':'ContextRail delivery remains prepared with transport outcome unknown; claim is still held.'}
-            marker(binding,client,session,'mark')
         source=compaction(query,client,session)
         if source is None:
-            return {'systemMessage':'ContextRail awaiting_original_compaction: original listener source identity is not yet observed; marker retained.'}
+            return _waiting(store,scope,owner,client,session,binding['base_snapshot'])
         source_event,source_sequence=source
         key=(scope.key,client,session,binding['base_snapshot'],source_event)
         completed=store.db.execute('SELECT state FROM native_context_deliveries WHERE scope=? AND client=? AND native_session=? AND base_snapshot=? AND source_event=?',key).fetchone()
         if completed and completed['state']=='returned':
-            if event=='PreToolUse':
-                from .file_history import hook_file_history
-                return hook_file_history(binding,query,client,payload)
-            return None if optional else {}
+            return ordinary()
         attempt=uuid4().hex;now=time.time()
         with store.transaction():
             store._lease(scope,owner)
@@ -119,7 +177,7 @@ def _assist(path, client, payload, *, optional=False):
             row=store.db.execute('SELECT state,claim_until FROM native_context_deliveries WHERE scope=? AND client=? AND native_session=? AND base_snapshot=? AND source_event=?',key).fetchone()
             if row and row['state']=='returned':return {} if not optional else None
             if row and row['state']=='prepared' and (row['claim_until'] or 0)>now:
-                return {'systemMessage':'ContextRail compaction delivery is being prepared; no duplicate context returned.'}
+                return {}
             store.db.execute('''INSERT INTO native_context_deliveries VALUES(?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(scope,client,native_session,base_snapshot,source_event) DO UPDATE SET
                 state='prepared',attempt=excluded.attempt,claim_until=excluded.claim_until,updated=excluded.updated,error=NULL''',
@@ -162,14 +220,35 @@ class RequiredContextFailure(RailError):
 
 def assist(path, client, payload, *, optional=False):
     try:
-        return _assist(path,client,payload,optional=optional)
+        return _assist(*selected(path,client,payload),client,payload,optional=optional)
     except (RailError,OSError,sqlite3.Error) as exc:
-        code=exc.code if isinstance(exc,RailError) else 'storage_error'
-        result={'systemMessage':'ContextRail assistance '+code+': exact bound source/control could not be used.'}
-        if payload.get('hook_event_name') not in {'PostCompact','PreToolUse'}:
-            result['continue']=False
-            result['stopReason']='ContextRail '+code+': required recovery could not be evaluated.'
-        return result
+        return _failure(payload,exc)
+
+
+def submission(binding,client,payload):
+    """Use a single session decision for recovery, memory override and first delivery."""
+    if not binding or payload.get('agent_id') not in (None,payload['session_id']):
+        return None,None,None
+    try:
+        if not binding.get('context_assistance'):
+            path = binding.get('query_binding')
+            query = QueryBinding.load(path, binding['scope']['task'], binding['workspace']) if path else None
+            return binding,query,None
+        binding,query=_session_binding(binding,client,payload)
+        if binding is None or (client,payload['session_id']) not in query.native_sessions:
+            return None,None,None
+        return binding,query,_assist(binding,query,client,payload,optional=True)
+    except (RailError,OSError,sqlite3.Error) as exc:
+        return None,None,_failure(payload,exc)
+
+
+def _failure(payload,exc):
+    code=exc.code if isinstance(exc,RailError) else 'storage_error'
+    result={'systemMessage':'ContextRail assistance '+code+': exact bound source/control could not be used.'}
+    if payload.get('hook_event_name') not in {'PostCompact','PreToolUse'}:
+        result['continue']=False
+        result['stopReason']='ContextRail '+code+': required recovery could not be evaluated.'
+    return result
 
 
 def acknowledge_return(path, client, payload, result):

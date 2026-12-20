@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from .errors import AccessDenied,BudgetExceeded,InvalidRequest,RailError,StaleSnapshot,Unavailable
 from .models import canonical,digest,identifier,unicode_text
+from .project_lifecycle import INACTIVE, lifecycle_cache_token
 from .query_sources import QueryBinding,QueryControl,SourceFailure,ExistingMemory,connect_events,event_revision,events_search
 from ._vendor.context_mode_unified import merge_sources
 
@@ -339,7 +340,12 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
     limits={source:limits[source] for source in active}
     offsets={source:offsets[source] for source in active}
     unique=list(dict.fromkeys(queries));request_id='query-'+uuid4().hex
-    config_key=repr(binding);options=(view,tuple(limits.items()),tuple(offsets.items()),source_bytes,since,until,config_key,tools.scope.key,_full_memory)
+    historical = view == 'timeline' or since is not None or until is not None
+    lifecycle = lifecycle_cache_token(binding.memory_home, binding.workspace) if binding and binding.memory_home else None
+    def suppressed(source):
+        return (lifecycle and lifecycle[1] in INACTIVE and not historical
+                and source in ('task', 'memory'))
+    config_key=repr(binding);options=(view,tuple(limits.items()),tuple(offsets.items()),source_bytes,since,until,config_key,tools.scope.key,_full_memory,lifecycle)
     groups={source:{} for source in active}
     control=QueryControl(deadline)
     results_lock=threading.Lock()
@@ -440,6 +446,8 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
     workers={}
     try:
         for source in active:
+            if suppressed(source):
+                continue
             if source=='task':
                 database=next(row['file'] for row in tools.store.db.execute('PRAGMA database_list') if row['name']=='main')
                 if not database or tools.store.db.in_transaction:
@@ -464,6 +472,19 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                 groups[source].setdefault(text,_failure(code))
     if 'task' in groups:
         _live_task_hits(tools,groups['task'])
+    if lifecycle is not None:
+        # A committed change while a slower source was running invalidates
+        # even pages obtained from a previously valid reader cache.
+        latest = lifecycle_cache_token(binding.memory_home, binding.workspace)
+        changed = latest != lifecycle
+        lifecycle = latest
+        for source in active:
+            if suppressed(source):
+                groups[source] = {text: {'status':'suppressed', 'hits':[], 'total':None,
+                    'cache_hit':False, 'coverage':{'complete':False, 'project_lifecycle_state':lifecycle[1]}}
+                    for text in unique}
+            elif changed:
+                groups[source] = {text: _failure('bridge_revision_changed') for text in unique}
     observed_errors=set()
     for source in active:
         for value in groups[source].values():
@@ -483,6 +504,8 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
         'batch_advice':{'requested':len(queries),'unique':len(unique),'coalesced':len(queries)-len(unique),
             'suggestion':'combine_related_queries_up_to_eight; use_returned_source_offsets_or_exact_refs'},
         'continuation':'change_query_or_source_offsets; refresh_or_exact_ref_remains_available'}
+    if lifecycle and lifecycle[1] in INACTIVE:
+        output['project_lifecycle_state'] = lifecycle[1]
     first_positions={}
     hit_delivery_keys={}
     memory_bodies={}

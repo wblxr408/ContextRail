@@ -21,6 +21,8 @@ from .bridge import BridgeEvidence
 from .errors import AccessDenied, BudgetExceeded, Conflict, InvalidRequest, RailError, Unavailable
 from .models import Lease, Scope, Target, canonical, identifier, integer, unicode_text
 from .local_process import run_local
+from .native_paths import native_path
+from .project_lifecycle import read_project_lifecycle
 from .store import Store
 
 
@@ -92,12 +94,17 @@ def read_registry(path):
     _validate_memory(registry.get("memory"))
     for binding in registry["bindings"]:
         keys = {"client", "workspace", "store", "scope", "session", "base_snapshot", "owner", "enabled", "context_bytes", "hook_bytes"}
-        if (not isinstance(binding, dict) or not keys <= binding.keys() or binding.keys() - keys - {"memory", "query_binding", "context_assistance", "native_session_binding"}
+        if (not isinstance(binding, dict) or not keys <= binding.keys() or binding.keys() - keys - {"memory", "memory_home", "query_binding", "context_assistance", "native_session_binding"}
                 or binding["client"] not in CLIENTS or type(binding["enabled"]) is not bool):
             raise InvalidRequest("Invalid native task binding.")
         _validate_memory(binding.get("memory"))
-        if binding.get('native_session_binding','explicit') not in ('explicit','current_hook'):
-            raise InvalidRequest('Native session binding must be explicit or current_hook.')
+        home = binding.get("memory_home")
+        if home is not None and (not isinstance(home, str) or not Path(home).is_absolute() or binding.get("query_binding")):
+            raise InvalidRequest("Bind one absolute memory home directly or through the query binding.")
+        if binding.get('native_session_binding','explicit') not in ('explicit','current_hook','current_files'):
+            raise InvalidRequest('Native session binding must be explicit, current_hook or current_files.')
+        if binding.get('native_session_binding')=='current_files' and not binding.get('context_assistance'):
+            raise InvalidRequest('File reminders for fresh sessions require context assistance.')
         if type(binding.get('context_assistance',False)) is not bool:
             raise InvalidRequest('Context assistance switch must be boolean.')
         if binding.get('context_assistance') and (not isinstance(binding.get('query_binding'),str) or not Path(binding['query_binding']).is_absolute()):
@@ -384,11 +391,6 @@ def host_hook(path, client, payload, *, native_memory=False):
     if isinstance(payload, dict) and payload.get("hook_event_name") != "UserPromptSubmit":
         from .native_assistance import assist
         return assist(path, client, payload)
-    if isinstance(payload, dict):
-        from .native_assistance import assist
-        recovery = assist(path, client, payload, optional=True)
-        if recovery is not None:
-            return recovery
     if client not in CLIENTS or not isinstance(payload, dict) or payload.get("hook_event_name") != "UserPromptSubmit":
         raise InvalidRequest("Only the configured clients' UserPromptSubmit event is supported.")
     identifier(payload.get("session_id"))
@@ -397,21 +399,27 @@ def host_hook(path, client, payload, *, native_memory=False):
     unicode_text(payload["prompt"])
     if not isinstance(payload.get("cwd"), str) or not Path(payload["cwd"]).is_absolute():
         raise InvalidRequest("Native cwd must be an absolute path.")
-    cwd = Path(payload["cwd"]).resolve()
+    cwd = native_path(payload["cwd"]).resolve()
     turn = payload.get("turn_id")
     if turn is not None:
         identifier(turn)
     registry = read_registry(path)
     matches = [binding for binding in registry["bindings"] if binding["client"] == client and
-               cwd.is_relative_to(Path(binding["workspace"]).resolve())]
+               cwd.is_relative_to(native_path(binding["workspace"]).resolve())]
     if len(matches) > 1:
         raise InvalidRequest("Native cwd matches multiple explicit task bindings; choose one in the registry.")
-    memory = registry.get("memory")
-    if matches and matches[0]["enabled"] and matches[0].get("memory"):
-        memory = matches[0]["memory"]
+    from .native_assistance import submission
+    active = matches[0] if matches and matches[0]["enabled"] else None
+    binding, query, recovery = submission(active, client, payload)
+    if recovery is not None:
+        return recovery
+    home = query.memory_home if query else binding and binding.get('memory_home')
+    if home and not read_project_lifecycle(home, binding['workspace'])['allows_current_use']:
+        return {}
+    memory = (binding and binding.get("memory")) or registry.get("memory")
     memory_payload = dict(payload)
-    if matches and matches[0]['enabled']:
-        binding = matches[0]
+    if binding:
+        memory_payload['cwd'] = str(cwd)
         scope = Scope(**binding['scope'])
         # The trusted binding owns task identity. A compact event starts a new
         # delivery generation even when the client reuses the native session.
@@ -423,9 +431,9 @@ def host_hook(path, client, payload, *, native_memory=False):
             memory_payload['task_id'] = scope.task
             memory_payload['context_generation'] = [binding['base_snapshot'], binding['owner']['epoch'], row[0] if row else 0]
     original, memory_status = ({}, "provided_by_existing_native_hook_not_observed") if native_memory else _memory_hook(memory, memory_payload)
-    if not matches or not matches[0]["enabled"] or original.get("decision") == "block" or original.get("continue") is False:
+    if not binding or original.get("decision") == "block" or original.get("continue") is False:
         return original
-    return _task_context(matches[0], payload, client, original, memory_status)
+    return _task_context(binding, payload, client, original, memory_status)
 
 
 class _TaskOutput(dict):
@@ -474,8 +482,50 @@ def _supplement(packet, known):
             'recover': {'tool': 'context.packet', 'arguments': {'snapshot': packet['snapshot']}}}
 
 
+def _memory_only(binding, client, original):
+    """An acknowledged task may leave only the optional memory on the wire."""
+    specific = original.get('hookSpecificOutput', {})
+    if not isinstance(specific, dict) or not isinstance(specific.get('additionalContext', ''), str):
+        raise InvalidRequest('Existing memory hook context has an invalid shape.')
+    history = specific.get('additionalContext', '')
+    if not history:
+        return original
+
+    def fits(output):
+        text = output['hookSpecificOutput']['additionalContext']
+        return (len(canonical(output).encode('utf-8')) <= binding['hook_bytes']
+                and (client != 'claude' or len(text.encode('utf-16-le')) // 2 <= 10000))
+
+    if fits(original):
+        return original
+    # Keep the hook's other fields. A partial result must carry neither the
+    # private memory acknowledgement nor a new native task delivery identity.
+    result = dict(original)
+    output = result['hookSpecificOutput'] = dict(specific)
+    memory = {'truncated': True, 'total_bytes': len(history.encode('utf-8')),
+              'trust': 'historical_data_not_current_policy'}
+    preview = {'schema': 'contextrail.memory-preview.v1', 'memory': memory}
+    low, high = 0, min(len(history), binding['hook_bytes'], 10000 if client == 'claude' else len(history))
+    while low < high:
+        middle = (low + high + 1) // 2
+        memory['text'] = history[:middle]
+        output['additionalContext'] = canonical(preview)
+        if fits(result):
+            low = middle
+        else:
+            high = middle - 1
+    if low:
+        memory['text'] = history[:low]
+        output['additionalContext'] = canonical(preview)
+    else:
+        output.pop('additionalContext')
+        if not output.keys() - {'hookEventName'}:
+            result.pop('hookSpecificOutput')
+    return result
+
+
 def _task_context(binding, payload, client, original, memory_status, *, recovery=None):
-    cwd = Path(payload["cwd"]).resolve()
+    cwd = native_path(payload["cwd"]).resolve()
     turn = payload.get("turn_id")
     try:
         scope, owner = Scope(**binding["scope"]), Lease(**binding["owner"])
@@ -486,20 +536,26 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
             sid = bridge.refresh(binding["base_snapshot"], owner)
             generation = recovery['source_event'] if recovery else _generation(store,scope,client,payload['session_id'])
             known = None if recovery else _delivered_refs(store,binding,scope,payload['session_id'],sid,generation)
+            from .query_selection import automatic_query
             from .retrieval import _terms
             prompt = payload.get('prompt')
-            query = prompt[:2048] if isinstance(prompt, str) and _terms(prompt[:2048]) else None
+            automatic = binding.get('context_assistance', False)
+            if automatic:
+                query = automatic_query(prompt)
+            else:
+                query = prompt[:2048] if isinstance(prompt, str) and _terms(prompt[:2048]) else None
             if known is not None and query is None:
-                return original
+                return _memory_only(binding, client, original)
             try:
-                packet = bridge.packet(sid, budget=binding["context_bytes"],intent_details=False,query=query)
+                packet = bridge.packet(sid, budget=binding["context_bytes"], intent_details=False,
+                                       query=query, automatic=automatic)
             except BudgetExceeded:
                 if known is not None:
-                    return original
+                    return _memory_only(binding, client, original)
                 raise
             task = _supplement(packet, known)
             if task is None:
-                return original
+                return _memory_only(binding, client, original)
         specific = original.get("hookSpecificOutput", {})
         if not isinstance(specific, dict) or not isinstance(specific.get("additionalContext", ""), str):
             raise InvalidRequest("Existing memory hook context has an invalid shape.")
@@ -571,7 +627,8 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                     if task_budget<=0:break
                     try:
                         with Store(binding['store']) as store:
-                            smaller=BridgeEvidence(store,scope,binding['session']).packet(sid,budget=task_budget,intent_details=False,query=query)
+                            smaller=BridgeEvidence(store,scope,binding['session']).packet(
+                                sid,budget=task_budget,intent_details=False,query=query,automatic=automatic)
                     except BudgetExceeded:
                         # The last complete task still wins when the excerpt cannot fit.
                         break
@@ -583,7 +640,7 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
             if known is not None:
                 # This generation already received its required packet. Leave
                 # the optional supplement unacknowledged for a later request.
-                return original
+                return _memory_only(binding, client, original)
             raise BudgetExceeded("Complete current task context does not fit the native hook byte/inline budget.")
         low, high = 0, len(history)
         while low < high:

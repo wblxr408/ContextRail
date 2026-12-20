@@ -6,7 +6,8 @@ import time
 
 from .errors import BudgetExceeded, InvalidRequest, Unavailable
 from .evaluation.models import OpenAICompatibleModel
-from .federation import SOURCES, confirm_memory_revision, query_steps, run_query, validate
+from .federation import SOURCES, bound_sources, confirm_memory_revision, query_steps, run_query, validate
+from .project_lifecycle import INACTIVE, lifecycle_cache_token
 from .inquiry_index import build_steps, lookup_steps
 from .inquiry_runtime import ConfiguredModel, InquiryBusy, InquiryRun
 from .models import canonical
@@ -163,10 +164,6 @@ def inquiry_steps(tools, question, budget, rounds=4, since=None, until=None, *,
             or len(set(sources)) != len(sources)):
         raise InvalidRequest("Select unique bound sources.")
     deadline = time.monotonic() + deadline_ms / 1000
-    decide = getattr(tools, "inquiry_model", None) or configured_model()
-    run = InquiryRun(tools, decide, deadline=deadline, async_model=async_model)
-    pool, seen = [], set()
-    memory_revision = None
     response = {
         "schema": "contextrail.inquiry.v1",
         "status": "insufficient",
@@ -176,6 +173,18 @@ def inquiry_steps(tools, question, budget, rounds=4, since=None, until=None, *,
         "unavailable_sources": [],
         "model_calls": 0,
     }
+    # Inquiry can index task text before its first federated search. A model's
+    # suggested date bounds cannot turn a current request into a historical one.
+    binding = bound_sources(tools)
+    lifecycle = None
+    if binding and binding.memory_home and (sources is None or {'task', 'memory'}.intersection(sources)):
+        lifecycle = lifecycle_cache_token(binding.memory_home, binding.workspace)
+        if lifecycle[1] in INACTIVE and since is None and until is None:
+            return {**response, "project_lifecycle_state": lifecycle[1]}
+    decide = getattr(tools, "inquiry_model", None) or configured_model()
+    run = InquiryRun(tools, decide, deadline=deadline, async_model=async_model)
+    pool, seen = [], set()
+    memory_revision = None
 
     try:
         include_task = sources is None or 'task' in sources
@@ -315,4 +324,9 @@ def inquiry_steps(tools, question, budget, rounds=4, since=None, until=None, *,
                 response["evidence"] = [hit for hit in response["evidence"] if current(tools, hit)]
         except InquiryBusy:
             response.update(evidence=[], storage_busy=True)
+    if lifecycle is not None:
+        latest = lifecycle_cache_token(binding.memory_home, binding.workspace)
+        if latest != lifecycle:
+            response.update(status="insufficient", evidence=[], gap="Bridge revision changed during review.",
+                            project_lifecycle_state=latest[1])
     return _bounded_response(response, budget)
