@@ -1,14 +1,15 @@
 """Source-bound personal defaults in the existing Markdown memory owner."""
 
-from collections import defaultdict
 from pathlib import Path
 import os
+import re
 import unicodedata
 from uuid import NAMESPACE_URL, uuid5
 
 
 SCHEMA = "contextrail.personal-profile/v1"
 MAX_ENTRIES = 8
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def _scope(value):
@@ -19,17 +20,21 @@ def _topic(value):
     return unicodedata.normalize("NFKC", value).strip().casefold()
 
 
-def _text(value, label, limit):
-    if (not isinstance(value, str) or not value.strip() or len(value.encode("utf-8")) > limit
-            or any(ord(ch) < 32 or ord(ch) == 127 for ch in value)):
+def _bounded_text(value, label, limit, *, utf8):
+    if (not isinstance(value, str) or not value.strip()
+            or len(value.encode("utf-8") if utf8 else value) > limit or _CONTROL.search(value)):
         raise ValueError(f"Provide a bounded {label}.")
     return value.strip()
+
+
+def _text(value, label, limit):
+    return _bounded_text(value, label, limit, utf8=True)
 
 
 def _select(memory, workspace):
     from memory_runtime import date_value, retained_event
 
-    groups = defaultdict(list)
+    groups = {}
     decisions = set()
     for note in memory.notes():
         if note["status"] in {"archived", "superseded", "expired", "disputed", "rejected"}:
@@ -59,25 +64,28 @@ def _select(memory, workspace):
             action = claim.get("profile_action", "set")
             if action not in {"set", "revoke"}:
                 continue
+            observed = (date_value(payload.get("occurred_at") or payload.get("recorded_at")),
+                        payload.get("recorded_at") or "", event_id, index)
+            key = (topic, "project" if local else "global")
+            if key in groups and observed <= groups[key][0]:
+                continue
+            quote = claim["quote"][:384]
             row = {
-                "subject": claim["subject"][:128], "topic": topic[:128],
-                "value": claim["quote"][:384], "quote": claim["quote"][:384],
+                "subject": claim["subject"][:128], "topic": topic,
+                "value": quote, "quote": quote,
                 "truncated": len(claim["quote"]) > 384,
-                "scope": "project" if local else "global", "action": action,
+                "scope": key[1], "action": action,
                 "source_role": "user", "event_id": event_id,
                 "ref": {"reader": "basic-memory.read_note", "project": "main", "identifier": note["permalink"]},
             }
-            observed = (date_value(payload.get("occurred_at") or payload.get("recorded_at")),
-                        payload.get("recorded_at") or "", event_id, index)
-            groups[(topic, row["scope"])].append((observed, row))
+            groups[key] = observed, row
     entries = []
     withheld = {"project_decision": 0, "revoked": 0}
     for topic in sorted({topic for topic, _ in groups}):
         if topic in decisions:
             withheld["project_decision"] += 1
             continue
-        choices = groups.get((topic, "project")) or groups[(topic, "global")]
-        chosen = max(choices, key=lambda item: item[0])[1]
+        _, chosen = groups.get((topic, "project")) or groups[(topic, "global")]
         if chosen["action"] == "revoke":
             withheld["revoked"] += 1
             continue

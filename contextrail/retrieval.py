@@ -18,6 +18,7 @@ from .store import Store
 
 
 _TERM = re.compile(r"[a-z0-9_./:=+\-]{2,}|[\u4e00-\u9fff]+", re.IGNORECASE)
+_HAN = re.compile(r"[\u4e00-\u9fff]+")
 _INDEX_TOKEN = re.compile(
     r"(?<![\w./\\-])[\\/]?(?:[\w.:-]+[\\/])+[\w.-]+|"
     r"[a-z0-9_./:=+\-]{2,}|[\u4e00-\u9fff]+", re.IGNORECASE,
@@ -33,7 +34,7 @@ def lexical_tokens(text):
 
 
 def han_term(term):
-    return "\u4e00" <= term[0] <= "\u9fff" and all("\u4e00" <= char <= "\u9fff" for char in term)
+    return _HAN.fullmatch(term) is not None
 
 
 def _terms(value: str) -> tuple[str, ...]:
@@ -134,41 +135,48 @@ class LexicalEvidenceSelector:
         with self.store.read_transaction():
             total_candidates = self.store.current_ref_count(scope)
             refs = self.store.current_refs(scope, limit=self.max_artifacts)
-            known = set(refs)
-            if not set(must_include).issubset(known):
+            if not set(must_include).issubset(refs):
                 raise AccessDenied("Required evidence is not a readable current artifact in this scope.")
-            documents = []
-            for ref in refs:
+            # Retain term counts, never the whole decoded corpus. Nonmatching
+            # documents still contribute to the BM25 length and IDF denominators.
+            document_frequency = dict.fromkeys(query_terms, 0)
+            matches = []
+            count = total_length = 0
+            revisions = {(ref.name, ref.revision): ref for ref in refs}
+            for row in self.store._revision_rows(scope, revisions):
                 try:
-                    artifact = self.store.get(scope, ref)
-                except Unavailable:
+                    self.store._verify_row(row)
+                    text = row["content"].decode("utf-8").casefold()
+                except (Unavailable, UnicodeDecodeError):
                     continue
-                try:
-                    text = artifact.content.decode("utf-8")
-                except UnicodeDecodeError:
-                    continue
-                documents.append((ref, text.casefold(), ref.name.casefold()))
-        document_frequency = {term: sum(term in text or term in name for _, text, name in documents)
-                              for term in query_terms}
-        average_length = sum(max(1, len(text)) for _, text, _ in documents) / max(1, len(documents))
+                ref = revisions[row["name"], row["revision"]]
+                name = ref.name.casefold()
+                length = max(1, len(text))
+                count += 1
+                total_length += length
+                hits = []
+                for term in query_terms:
+                    frequency = text.count(term)
+                    in_name = term in name
+                    if frequency or in_name:
+                        hits.append((term, frequency, in_name))
+                        document_frequency[term] += 1
+                if hits:
+                    matches.append((ref, length, hits))
+        average_length = total_length / max(1, count)
         ranked = []
-        for ref, text, name in documents:
-            matched = tuple(term for term in query_terms if term in text or term in name)
-            if not matched:
-                continue
-            length = max(1, len(text))
+        for ref, length, hits in matches:
             score = 0.0
-            for term in matched:
-                frequency = text.count(term)
+            for term, frequency, in_name in hits:
                 # BM25-style tf saturation and length normalization prevent a
                 # large log artifact repeating a term from dominating a short,
                 # directly relevant evidence page.  Names retain an exact
                 # channel for paths, symbols, versions, and error codes.
                 tf = frequency * 2.2 / (frequency + 1.2 * (0.25 + 0.75 * length / average_length))
-                idf = math.log(1.0 + (len(documents) - document_frequency[term] + 0.5) /
+                idf = math.log(1.0 + (count - document_frequency[term] + 0.5) /
                                (document_frequency[term] + 0.5))
-                score += idf * (tf + (4.0 if term in name else 0.0))
-            ranked.append(RankedEvidence(ref, score, matched))
+                score += idf * (tf + (4.0 if in_name else 0.0))
+            ranked.append(RankedEvidence(ref, score, tuple(term for term, _, _ in hits)))
         ranked.sort(key=lambda item: (-item.score, item.ref.name, item.ref.revision))
         optional = [item for item in ranked if item.ref not in must_include and item.score >= min_score][:max_optional]
         selections = [Selection(ref, required=True, cache_stable=ref in cache_stable) for ref in must_include]
@@ -214,10 +222,10 @@ class ChunkedEvidenceSelector:
             total = self.store.current_ref_count(scope) if candidate_refs is None else len(candidate_refs)
             refs = (self.store.current_refs(scope, limit=self.max_artifacts) if candidate_refs is None
                     else candidate_refs[:self.max_artifacts])
-            chunks: list[tuple[EvidenceChunk, str]] = []
+            chunks: list[tuple[EvidenceChunk, str, str]] = []
             for ref in refs:
                 try:
-                    artifact = self.store.get(scope, ref)
+                    artifact = self.store._read_page(scope, ref)
                     chunk_specs = self.chunker.chunk(ref, artifact.content, source_sha256=artifact.sha256,
                                                      media_type=artifact.media_type)
                     if chunk_specs:
@@ -230,14 +238,13 @@ class ChunkedEvidenceSelector:
                         # bytes instead of re-reading the complete object for each span.
                         start, end = chunk.ref.start - ref.start, chunk.ref.end - ref.start
                         text = artifact.content[start:end].decode("utf-8").casefold()
-                        chunks.append((chunk, text))
+                        chunks.append((chunk, text, chunk.path.casefold()))
                 except Unavailable:
                     continue
-        frequencies = {term: sum(term in text or term in chunk.path.casefold() for chunk, text in chunks) for term in terms}
-        average = sum(max(1, len(text)) for _, text in chunks) / max(1, len(chunks))
+        frequencies = {term: sum(term in text or term in path for _, text, path in chunks) for term in terms}
+        average = sum(max(1, len(text)) for _, text, _ in chunks) / max(1, len(chunks))
         ranked: list[RankedChunk] = []
-        for chunk, text in chunks:
-            path = chunk.path.casefold()
+        for chunk, text, path in chunks:
             matched = tuple(term for term in terms if term in text or term in path)
             if whole_words and any(not han_term(term) for term in matched):
                 words = {term for _, _, term in lexical_tokens(text + ' ' + path)}

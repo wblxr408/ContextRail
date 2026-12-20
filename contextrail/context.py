@@ -1,7 +1,8 @@
 """Deterministic, recoverable context selection; no summary/model calls."""
 
+from collections import OrderedDict
 from dataclasses import asdict
-from itertools import islice
+from itertools import chain, islice
 from typing import Callable
 
 from .errors import BudgetExceeded, InvalidRequest
@@ -65,7 +66,6 @@ class Compiler:
         reserve = layout.reserve if layout is not None else 0
         if reserve >= budget:
             raise BudgetExceeded("Configured output, tool and history reserves leave no context budget.")
-        context_budget = budget - reserve
         if not isinstance(requested, (tuple, list)) or any(not isinstance(r, Ref) for r in requested):
             raise InvalidRequest("Requested pages must be evidence references.")
         if len(set(requested)) != len(requested):
@@ -73,10 +73,20 @@ class Compiler:
         if not isinstance(cold, (tuple, list)) or any(not isinstance(ref, Ref) for ref in cold):
             raise InvalidRequest("Cold windows must be evidence references.")
         target = self.store.session(scope, session)
-        state = self.store.load_snapshot(scope, snapshot)
+        # UTF-8 JSON cannot encode a page in fewer bytes than its raw text.
+        # Query retrieval can promote a smaller subrange, so keep its candidates.
+        limit = budget - reserve if self.measure is _utf8_size and query is None else None
+        with self.store._snapshot_view(scope, snapshot, requested, limit) as (state, oversized):
+            return self._compile_view(scope, snapshot, target, state, budget, reserve, requested, layout, index,
+                                      prefer_frequent_reads, cold, query, automatic, oversized)
+
+    def _compile_view(self, scope, snapshot, target, state, budget, reserve, requested, layout, index,
+                      prefer_frequent_reads, cold, query, automatic, oversized):
+        context_budget = budget - reserve
         entries = state.pop("evidence")
         groups = state.pop("selection_groups", None)
         entries, requested, suppressed = prepare_recovery(entries, groups or (), requested, cold)
+        suppressed.update(oversized)
         from .query_selection import AUTOMATIC_BODY_BYTES, prepare_query
         entries, groups, suppressed, selection = prepare_query(
             self.store, scope, entries, groups or (), requested, suppressed, query, automatic=automatic)
@@ -104,34 +114,33 @@ class Compiler:
         forced = set(requested)
         selected: list[dict] = []
         omitted: list[dict] = []
-        optional: list[dict] = []
+        optional = []
         for entry in entries:
-            if entry["required"] or Ref(**entry["ref"]) in forced:
+            ref = Ref(**entry["ref"])
+            if entry["required"] or ref in forced:
                 try:
-                    selected.append(self._load(scope, entry))
+                    selected.append(self._load(scope, ref, entry))
                 except InvalidRequest:
                     # A required/requested page must be injectable text. Binary or
                     # unaligned-UTF-8 evidence cannot be, so state that constraint
                     # explicitly instead of surfacing the generic decode error.
-                    ref = Ref(**entry["ref"])
                     raise InvalidRequest(
                         f"Required evidence {ref.name}@{ref.revision} is not UTF-8 text and cannot be "
                         "injected into the context packet; read it as a binary cold page via context.get "
                         "or mark the selection optional.") from None
             else:
-                if Ref(**entry["ref"]) not in suppressed:
-                    optional.append(entry)
+                if ref not in suppressed:
+                    optional.append((ref,))
                 omitted.append(entry)
 
-        candidates = ((Ref(**entry["ref"]),) for entry in optional)
-        body, omitted = self._pack_optional(scope, snapshot, target, state, selected, omitted,
-                                            candidates, layout, index, context_budget)
+        body, omitted, units = self._pack_optional(scope, snapshot, target, state, selected, omitted,
+                                                   optional, layout, index, context_budget)
         stable_digest = None
         if layout is not None:
             stable_digest = digest(canonical({"scope": asdict(scope),
                                               "stable_evidence": [entry for entry in selected
                                                                   if entry.get("cache_stable", False)]}).encode("utf-8"))
-        return Packet(snapshot, target, body, digest(body.encode("utf-8")), self._size(body), budget,
+        return Packet(snapshot, target, body, digest(body.encode("utf-8")), units, budget,
                       self.unit, tuple(Ref(**e["ref"]) for e in selected), tuple(Ref(**e["ref"]) for e in omitted),
                       reserve, layout.cache_key if layout else None, stable_digest)
 
@@ -150,31 +159,20 @@ class Compiler:
         # array gains entries in v2. Model-specific counters may span JSON fields.
         dynamic_count = sum(not v.get("cache_stable") for v in selected) if version_two else len(selected)
         additive = self.measure is _utf8_size
-        cold_sizes = {ref: _utf8_size(canonical(entry)) for ref, entry in cold.items()} if additive else {}
+        if additive and index is not None:
+            # Only promotions from the visible preview expose new cold entries.
+            # OrderedDict lets us drop arbitrary hidden refs without rescanning tombstones.
+            limit = index.max_entries
+            visible = set(islice(cold, limit))
+            hidden = OrderedDict.fromkeys(islice(cold, limit, None))
+            cold_sizes = {ref: _utf8_size(canonical(entry)) for ref, entry in cold.items()}
 
         def commas(n):
             return max(0, n - 1)
 
-        def navigation_delta(promoted):
-            before = len(cold)
-            after = before - len(promoted)
-            if index is None:
-                delta = -sum(cold_sizes[ref] for ref in promoted) + commas(after) - commas(before)
-            else:
-                limit = index.max_entries
-                previous = islice(cold, limit)
-                following = islice((ref for ref in cold if ref not in promoted), limit)
-                delta = sum(cold_sizes[r] for r in following) - sum(cold_sizes[r] for r in previous)
-                delta += commas(min(after, limit)) - commas(min(before, limit))
-                # JSON false occupies one more byte than true.
-                delta += int(after <= limit) - int(before <= limit)
-            if version_two:
-                delta += len(str(after)) - len(str(before))
-            return delta
-
         for members in candidates:
             try:
-                pages = [self._load(scope, cold[ref]) for ref in members]
+                pages = [self._load(scope, ref, cold[ref]) for ref in members]
             except InvalidRequest:
                 continue  # An undecodable optional member leaves its complete group cold.
             if optional_bytes is not None:
@@ -183,9 +181,24 @@ class Compiler:
                     continue
             promoted = set(members)
             if additive:
-                added = sum(_utf8_size(canonical(page)) for page in pages)
-                added += commas(dynamic_count + len(pages)) - commas(dynamic_count)
-                candidate = current + added + navigation_delta(promoted)
+                before, after = len(cold), len(cold) - len(promoted)
+                if index is None:
+                    # The original entry moves intact between arrays. A JSON object
+                    # appended to a nonempty object loses two braces and gains a comma.
+                    delta = sum(_utf8_size(canonical({"media_type": p["media_type"], "trust": p["trust"],
+                                                      "text": p["text"]})) - 1 for p in pages)
+                    delta += commas(after) - commas(before)
+                else:
+                    removed = visible.intersection(promoted)
+                    fill = list(islice((r for r in hidden if r not in promoted), len(removed)))
+                    delta = sum(_utf8_size(canonical(page)) for page in pages)
+                    delta += sum(cold_sizes[r] for r in fill) - sum(cold_sizes[r] for r in removed)
+                    delta += commas(min(after, limit)) - commas(min(before, limit))
+                    delta += int(after <= limit) - int(before <= limit)  # false is one byte longer
+                if version_two:
+                    delta += len(str(after)) - len(str(before))
+                delta += commas(dynamic_count + len(pages)) - commas(dynamic_count)
+                candidate = current + delta
             else:
                 remaining = [entry for ref, entry in cold.items() if ref not in promoted]
                 candidate = self._size(render(selected + pages, remaining))
@@ -195,13 +208,19 @@ class Compiler:
                 selected.extend(pages)
                 dynamic_count += len(pages)
                 current = candidate
+                if additive and index is not None:
+                    visible.difference_update(removed)
+                    visible.update(fill)
+                    for ref in chain(members, fill):
+                        hidden.pop(ref, None)
                 for ref in members:
                     del cold[ref]
         omitted = list(cold.values())
         body = render(selected, omitted)
-        if self._size(body) > budget:
+        units = self._size(body)
+        if units > budget:
             raise BudgetExceeded("Final packet exceeds its evidence and navigation budget.")
-        return body, omitted
+        return body, omitted, units
 
     def _render(self, scope: Scope, snapshot: str, target, state: dict, selected: list[dict],
                 omitted: list[dict], layout: CacheLayout | None, index: IndexPolicy | None) -> str:
@@ -276,7 +295,7 @@ class Compiler:
         def load_member(ref: Ref) -> dict:
             entry = by_ref[ref]
             try:
-                return self._load(scope, entry)
+                return self._load(scope, ref, entry)
             except InvalidRequest:
                 raise InvalidRequest(
                     f"Required evidence {ref.name}@{ref.revision} is not UTF-8 text and cannot be injected "
@@ -304,7 +323,7 @@ class Compiler:
         # Their navigation bytes also count toward the final packet.
         for _, members in parsed:
             for ref in members:
-                if ref not in loaded_refs and by_ref[ref] not in omitted:
+                if ref not in loaded_refs:  # Components are disjoint and exclude ungrouped entries.
                     omitted.append(by_ref[ref])
         if heat is not None:
             omitted.sort(key=heat.entry_key)
@@ -323,8 +342,9 @@ class Compiler:
             )
             optional_groups.sort(key=group_key)
         candidates = (members for _, members in optional_groups if not suppressed.intersection(members))
-        body, omitted = self._pack_optional(scope, snapshot, target, state, selected, omitted,
-                                            candidates, layout, index, context_budget, optional_bytes=optional_bytes)
+        body, omitted, units = self._pack_optional(scope, snapshot, target, state, selected, omitted,
+                                                   candidates, layout, index, context_budget,
+                                                   optional_bytes=optional_bytes)
 
         # 3. Completeness gate: every included group must be whole.  A member
         # missing from the final included set is a compiler bug, never a
@@ -341,12 +361,12 @@ class Compiler:
             stable_digest = digest(canonical({"scope": asdict(scope),
                                               "stable_evidence": [entry for entry in selected
                                                                   if entry.get("cache_stable", False)]}).encode("utf-8"))
-        return Packet(snapshot, target, body, digest(body.encode("utf-8")), self._size(body), budget,
+        return Packet(snapshot, target, body, digest(body.encode("utf-8")), units, budget,
                       self.unit, tuple(Ref(**e["ref"]) for e in selected), tuple(Ref(**e["ref"]) for e in omitted),
                       reserve, layout.cache_key if layout else None, stable_digest)
 
-    def _load(self, scope: Scope, entry: dict) -> dict:
-        artifact = self.store.get(scope, Ref(**entry["ref"]))
+    def _load(self, scope: Scope, ref: Ref, entry: dict) -> dict:
+        artifact = self.store._read_page(scope, ref)
         try:
             text = artifact.content.decode("utf-8")
         except UnicodeDecodeError:

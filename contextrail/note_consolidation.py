@@ -2,12 +2,17 @@
 
 from collections import Counter
 from hashlib import sha256
-from itertools import combinations
-import json
-import os
+from heapq import nsmallest
 from pathlib import Path
 import time
 from uuid import NAMESPACE_URL, uuid5
+
+if __package__:
+    from .models import canonical as _json
+    from .personal_profile import _bounded_text, _scope
+else:  # Standalone engineering-memory deployment.
+    from event_identity import canonical as _json
+    from personal_profile import _bounded_text, _scope
 
 
 NOTE_LIMIT = 12
@@ -28,23 +33,12 @@ CREATE TABLE IF NOT EXISTS note_consolidation_events (
 """
 
 
-def _json(value):
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-
-
-def _scope(value):
-    return os.path.normcase(str(value)).replace("\\", "/").rstrip("/")
-
-
 def _identity(kind, value):
     return uuid5(NAMESPACE_URL, "contextrail/note-consolidation/" + kind + "/" + _json(value)).hex
 
 
 def _text(value, label, limit=512):
-    if (not isinstance(value, str) or not value.strip() or len(value) > limit
-            or any(ord(ch) < 32 or ord(ch) == 127 for ch in value)):
-        raise ValueError(f"Provide a bounded {label}.")
-    return value.strip()
+    return _bounded_text(value, label, limit, utf8=False)
 
 
 def _version(note, relations):
@@ -72,27 +66,22 @@ def _summary(note):
 
 def _similar(left, right):
     shared = len(left & right)
-    return shared / len(left | right) if shared >= 4 else 0
+    return shared / (len(left) + len(right) - shared) if shared >= 4 else 0
 
 
 def _clusters(notes, tokenize):
     terms = [set(tokenize(note["text"])) for note in notes]
-    scores = {}
-    for left, right in combinations(range(len(notes)), 2):
-        if notes[left]["text"].strip() and notes[left]["text"] == notes[right]["text"]:
-            scores[left, right] = 1.0
-        else:
-            scores[left, right] = _similar(terms[left], terms[right])
     clusters = []
-    for index in range(len(notes)):
-        # Complete-link membership prevents a single bridging note from hiding
-        # two notes whose actual content is materially different.
-        matching = next((members for members in clusters
-                         if all(scores[member, index] >= SIMILARITY for member in members)), None)
-        if matching is None:
-            clusters.append([index])
+    for index, note in enumerate(notes):
+        # Compare only until a complete-link match is found. Each pair is visited at most once.
+        text = note["text"]
+        for members in clusters:
+            if all((text == notes[i]["text"] and text.strip()) or
+                   _similar(terms[i], terms[index]) >= SIMILARITY for i in members):
+                members.append(index)
+                break
         else:
-            matching.append(index)
+            clusters.append([index])
     return [[notes[index] for index in group] for group in clusters if len(group) > 1]
 
 
@@ -111,17 +100,18 @@ def _candidate(notes, workspace):
     edges = {}
     for note, body in zip(notes, bodies, strict=True):
         remaining = common.copy()
-        differences = []
+        differences, count = [], 0
         for number, line in body:
             if remaining[line]:
                 remaining[line] -= 1
             else:
-                differences.append({"line": number, "text": line[:512], "truncated": len(line) > 512})
+                count += 1
+                if count <= 24:
+                    differences.append({"line": number, "text": line[:512], "truncated": len(line) > 512})
         for relation in note["relations"]:
             edges[_json(relation)] = relation
-        members.append({**_summary(note), "differences": differences[:24],
-                        "difference_lines": len(differences),
-                        "omitted_difference_lines": max(0, len(differences) - 24)})
+        members.append({**_summary(note), "differences": differences,
+                        "difference_lines": count, "omitted_difference_lines": count - len(differences)})
     relations = list(edges.values())
     return {"id": group_id, "revision": revision, "representative": representative["permalink"],
             "members": members, "relations": relations[:24], "relation_count": len(relations),
@@ -176,12 +166,12 @@ def _review_notes(catalog, related, identifiers, query, tokenize):
         terms = set(tokenize(query))
         if not terms:
             raise ValueError("Query contains no supported terms.")
-        scored = []
-        for note in catalog:
-            score = len(terms & set(tokenize(note["title"] + "\n" + note["content"][:BODY_LIMIT])))
-            if score:
-                scored.append((-score, note["permalink"], note["path"], note))
-        selected = [item[3] for item in sorted(scored, key=lambda item: item[:3])[:NOTE_LIMIT]]
+        def scored():
+            for note in catalog:
+                score = len(terms.intersection(tokenize(note["title"] + "\n" + note["content"][:BODY_LIMIT])))
+                if score:
+                    yield -score, note["permalink"], note["path"], note
+        selected = [item[3] for item in nsmallest(NOTE_LIMIT, scored(), key=lambda item: item[:3])]
     counts = Counter(note["permalink"] for note in catalog)
     result = []
     for note in selected:
@@ -202,15 +192,14 @@ def _review_notes(catalog, related, identifiers, query, tokenize):
 def _bound(report, budget):
     while len(_json(report).encode("utf-8")) > budget:
         groups = report["groups"]
-        available = [member for group in groups for member in group["members"] if member["differences"]]
-        if available:
-            member = max(available, key=lambda n: len(_json(n["differences"])))
+        member = max((m for group in groups for m in group["members"] if m["differences"]),
+                     key=lambda n: len(_json(n["differences"])), default=None)
+        if member is not None:
             member["differences"].pop()
             member["omitted_difference_lines"] += 1
             continue
-        with_edges = [group for group in groups if group["relations"]]
-        if with_edges:
-            group = max(with_edges, key=lambda item: len(item["relations"]))
+        group = max(groups, key=lambda item: len(item["relations"]), default=None)
+        if group and group["relations"]:
             group["relations"].pop()
             group["omitted_relations"] += 1
             continue

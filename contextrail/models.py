@@ -1,6 +1,7 @@
 """Provider-independent value objects. No credentials or hidden model state."""
 
 from dataclasses import asdict, dataclass
+from functools import cached_property
 import hashlib
 import json
 from typing import Any
@@ -8,8 +9,11 @@ from typing import Any
 from .errors import InvalidRequest
 
 
+_CANONICAL_ENCODER = json.JSONEncoder(ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
 def canonical(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return _CANONICAL_ENCODER.encode(value)
 
 
 def digest(content: bytes) -> str:
@@ -47,7 +51,7 @@ class Scope:
         for value in asdict(self).values():
             identifier(value)
 
-    @property
+    @cached_property
     def key(self) -> str:
         return digest(canonical(asdict(self)).encode("utf-8"))
 

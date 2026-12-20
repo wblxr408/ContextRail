@@ -7,6 +7,7 @@ identity provider, encrypted secrets vault, or OS sandbox.
 
 from contextlib import contextmanager
 from dataclasses import asdict
+from itertools import chain, islice
 import json
 import math
 from pathlib import Path
@@ -172,6 +173,8 @@ class Store:
         self.db = sqlite3.connect(str(path), timeout=10, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
+        self.db.execute("PRAGMA temp_store=MEMORY")
+        self.db.execute("PRAGMA cache_size=-8000")
         # One connection per thread. BEGIN IMMEDIATE serializes writers across processes.
         try:
             with self.transaction():
@@ -238,6 +241,8 @@ class Store:
         reader.db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10, isolation_level=None)
         reader.db.row_factory = sqlite3.Row
         try:
+            reader.db.execute("PRAGMA temp_store=MEMORY")
+            reader.db.execute("PRAGMA cache_size=-8000")
             reader.db.execute("PRAGMA query_only=ON")
             version = reader.db.execute("PRAGMA user_version").fetchone()[0]
             application = reader.db.execute("PRAGMA application_id").fetchone()[0]
@@ -481,33 +486,128 @@ class Store:
         self._event(scope, "artifact.created", revision=revision, bytes=len(content))
         return Ref(name, revision)
 
+    def _check_available(self, row):
+        if row is None or row["sha256"] is None:
+            raise NotFound("Artifact not found in this scope.")
+        if row["invalidated"] or (row["expires"] is not None and row["expires"] <= self.clock()):
+            raise Unavailable("Artifact expired or was invalidated.")
+
+    def _verify_row(self, row):
+        self._check_available(row)
+        content = row["content"]
+        if content is None or digest(content) != row["sha256"] or len(content) != row["size"]:
+            raise IntegrityError("Artifact integrity check failed.")
+
+    @staticmethod
+    def _check_range(ref, size):
+        if ref.start > size or (ref.end is not None and ref.end > size):
+            raise InvalidRequest("Evidence byte range is outside the artifact.")
+
+    @staticmethod
+    def _slice(row, ref):
+        return Artifact(ref, row["sha256"], row["size"], row["media_type"], row["content"][ref.start:ref.end])
+
+    def _remember(self, key, row):
+        cache = getattr(self, "_read_cache", None)
+        if (cache is not None and len(cache) < 256 and key not in cache
+                and self._read_cache_bytes + row["size"] <= 8 * 1024 * 1024):
+            cache[key] = row
+            self._read_cache_bytes += row["size"]
+
+    @contextmanager
+    def _snapshot_view(self, scope, sid, requested, optional_limit):
+        """Share only verified snapshot ranges for the duration of one compile."""
+        state = self._snapshot_state(scope, sid, True)
+        pages = {}
+        oversized = set()
+        # Group members can become mandatory through another member. A requested
+        # window may need only a few bytes from a much larger source.
+        pinned = {(ref.name, ref.revision) for ref in requested}
+        for group in state.get("selection_groups", ()):
+            pinned.update((item["name"], item["revision"]) for item in group["members"])
+        for ref, selection, row in self._snapshot_rows(scope, state, True):
+            key = ref.name, ref.revision
+            end = row["size"] if ref.end is None else ref.end
+            if (optional_limit is not None and not selection["required"] and key not in pinned
+                    and end - ref.start > optional_limit):
+                oversized.add(ref)
+                continue
+            pages.setdefault(key, {})[ref] = self._slice(row, ref), row["expires"]
+        previous = getattr(self, "_active_pages", None)
+        self._active_pages = (scope.key, self.db.total_changes, pages)
+        try:
+            yield state, oversized
+        finally:
+            self._active_pages = previous
+
+    def _read_page(self, scope, ref):
+        view = getattr(self, "_active_pages", None)
+        if view and self.db.in_transaction and view[:2] == (scope.key, self.db.total_changes):
+            pages = view[2].get((ref.name, ref.revision), {})
+            cached = pages.get(ref)
+            if cached is None:
+                # Query hits and recovery windows can narrow a snapshot selection.
+                from .recovery_ranges import contains
+                for parent, (source, expires) in pages.items():
+                    if contains(parent, ref):
+                        self._check_range(ref, source.size)
+                        start = ref.start - parent.start
+                        end = None if ref.end is None else ref.end - parent.start
+                        cached = (Artifact(ref, source.sha256, source.size, source.media_type,
+                                           source.content[start:end]), expires)
+                        break
+            if cached is not None:
+                artifact, expires = cached
+                if expires is not None and expires <= self.clock():
+                    raise Unavailable("Artifact expired or was invalidated.")
+                return artifact
+        return self.get(scope, ref)
+
     def get(self, scope: Scope, ref: Ref) -> Artifact:
         self._task(scope)
-        cache = getattr(self, '_read_cache', None) if self.db.in_transaction else None
         key = (scope.key, ref.name, ref.revision, self.db.total_changes)
+        cache = getattr(self, "_read_cache", None) if self.db.in_transaction else None
         row = cache.get(key) if cache is not None else None
         if row is None:
             row = self.db.execute(
                 "SELECT a.*,b.content FROM artifacts a LEFT JOIN blobs b ON a.scope=b.scope AND a.sha256=b.sha256 "
                 "WHERE a.scope=? AND a.name=? AND a.revision=?", key[:3]).fetchone()
-            if row is None:
-                raise NotFound("Artifact not found in this scope.")
-            if row["invalidated"] or (row["expires"] is not None and row["expires"] <= self.clock()):
-                raise Unavailable("Artifact expired or was invalidated.")
-            content = row["content"]
-            if content is None or digest(content) != row["sha256"] or len(content) != row["size"]:
-                raise IntegrityError("Artifact integrity check failed.")
-            if cache is not None and len(cache) < 256 and self._read_cache_bytes + len(content) <= 8 * 1024 * 1024:
-                cache[key] = row
-                self._read_cache_bytes += len(content)
+            self._verify_row(row)
+            self._remember(key, row)
         else:
-            if row["expires"] is not None and row["expires"] <= self.clock():
-                raise Unavailable("Artifact expired or was invalidated.")
-            content = row["content"]
-        end = row["size"] if ref.end is None else ref.end
-        if end > row["size"] or ref.start > end:
-            raise InvalidRequest("Evidence byte range is outside the artifact.")
-        return Artifact(ref, row["sha256"], row["size"], row["media_type"], content[ref.start:end])
+            self._check_available(row)
+        self._check_range(ref, row["size"])
+        return self._slice(row, ref)
+
+    def _revision_rows(self, scope, revisions):
+        """Stream one row per requested revision, including missing heads and missing blobs."""
+        keys = iter(revisions)
+        # Two parameters per pair plus scope. Stay below SQLite's legacy 999 limit.
+        while batch := list(islice(keys, 400)):
+            values = ",".join(["(?,?)"] * len(batch))
+            yield from self.db.execute(
+                f"WITH wanted(name,revision) AS (VALUES {values}) "
+                "SELECT w.name,w.revision,a.sha256,a.size,a.media_type,a.expires,a.invalidated,"
+                "h.revision AS head,b.content FROM wanted w "
+                "LEFT JOIN artifacts a ON a.scope=? AND a.name=w.name AND a.revision=w.revision "
+                "LEFT JOIN heads h ON h.scope=a.scope AND h.name=a.name "
+                "LEFT JOIN blobs b ON b.scope=a.scope AND b.sha256=a.sha256",
+                (*chain.from_iterable(batch), scope.key))
+
+    def get_many(self, scope: Scope, refs) -> tuple[Artifact, ...]:
+        """Return verified slices in request order, hashing each revision once."""
+        self._task(scope)
+        by_revision = {}
+        refs = tuple(refs)
+        for i, ref in enumerate(refs):
+            by_revision.setdefault((ref.name, ref.revision), []).append(i)
+        result = [None] * len(refs)
+        for row in self._revision_rows(scope, by_revision):
+            self._verify_row(row)
+            for i in by_revision[row["name"], row["revision"]]:
+                self._check_range(refs[i], row["size"])
+                result[i] = self._slice(row, refs[i])
+        return tuple(result)
 
     def search(self, scope: Scope, query: str, *, limit: int = 20) -> list[Ref]:
         if not isinstance(query, str) or not query.strip():
@@ -517,19 +617,24 @@ class Store:
         if limit > 100:
             raise InvalidRequest("Search limit exceeds 100.")
         self._task(scope)
-        # Literal substring search: predictable local baseline, not semantic retrieval.
-        rows = self.db.execute("SELECT a.name,a.revision FROM heads h JOIN artifacts a "
-                               "ON h.scope=a.scope AND h.name=a.name AND h.revision=a.revision "
-                               "WHERE a.scope=? AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?) ORDER BY a.name",
-                               (scope.key, self.clock()))
+        needle = query.casefold()
         results = []
-        for row in rows:
-            artifact = self.get(scope, Ref(row["name"], row["revision"]))
-            if query.casefold() in row["name"].casefold() or query.casefold() in artifact.content.decode("utf-8", errors="replace").casefold():
+        for row in self._current_rows(scope):
+            self._verify_row(row)
+            if needle in row["name"].casefold() or needle in row["content"].decode("utf-8", errors="replace").casefold():
                 results.append(Ref(row["name"], row["revision"]))
                 if len(results) == limit:
                     break
         return results
+
+    def _current_rows(self, scope, limit=-1):
+        # Walk the ordered heads index so SQLite need not sort a copy of all payloads.
+        return self.db.execute(
+            "SELECT a.name,a.revision,a.sha256,a.size,a.expires,a.invalidated,a.media_type,b.content "
+            "FROM heads h JOIN artifacts a ON a.scope=h.scope AND a.name=h.name AND a.revision=h.revision "
+            "LEFT JOIN blobs b ON b.scope=a.scope AND b.sha256=a.sha256 "
+            "WHERE h.scope=? AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?) "
+            "ORDER BY h.name LIMIT ?", (scope.key, self.clock(), limit))
 
     def search_indexed(self, scope: Scope, query: str, **options) -> dict:
         from .indexing import search
@@ -706,17 +811,33 @@ class Store:
         return row["version"], result
 
     def load_snapshot(self, scope: Scope, sid: str, *, require_current: bool = True) -> dict:
+        state = self._snapshot_state(scope, sid, require_current)
+        for ref, _, row in self._snapshot_rows(scope, state, require_current):
+            self._remember((scope.key, ref.name, ref.revision, self.db.total_changes), row)
+        return state
+
+    def _snapshot_state(self, scope, sid, require_current):
         task = self._task(scope)
         version, result = self._snapshot_record(scope, sid)
         if require_current and task["version"] != version:
             raise StaleSnapshot("Task changed since the snapshot was captured.")
+        return result
+
+    def _snapshot_rows(self, scope, result, require_current):
+        by_revision = {}
         for selection in result["evidence"]:
             ref = Ref(**selection["ref"])
-            if self.get(scope, ref).sha256 != selection["sha256"]:
-                raise IntegrityError("Snapshot evidence digest mismatch.")
-            if require_current and selection["current"]:
-                self._check_head(scope, ref)
-        return result
+            by_revision.setdefault((ref.name, ref.revision), []).append((ref, selection))
+        for row in self._revision_rows(scope, by_revision):
+            self._verify_row(row)
+            key = row["name"], row["revision"]
+            for ref, selection in by_revision[key]:
+                self._check_range(ref, row["size"])
+                if row["sha256"] != selection["sha256"]:
+                    raise IntegrityError("Snapshot evidence digest mismatch.")
+                if require_current and selection["current"] and row["head"] != ref.revision:
+                    raise StaleSnapshot("Evidence is no longer the current artifact revision.")
+                yield ref, selection, row
 
     def snapshot_refs(self, scope: Scope, sid: str, *, offset: int = 0, limit: int = 20,
                       prefer_frequent_reads: bool = False) -> tuple[list[dict], int]:

@@ -1,4 +1,5 @@
 """Host-only exact recovery. Reading candidates never claims another task."""
+from collections import defaultdict
 from dataclasses import asdict
 import json
 
@@ -7,14 +8,15 @@ from .bridge import BridgeEvidence
 from .errors import AccessDenied, Conflict, InvalidRequest, NotFound, RailError, StaleSnapshot
 from .intent import UNKNOWN
 from .models import IndexPolicy, Ref, canonical, identifier, integer
-from .navigation import TaskNavigation
+from .navigation import TaskNavigation, _TaskSession
 
 
-class Recovery:
-    def __init__(self,store,config,session):
-        self.store,self.config,self.scope,self.session=store,config,config.scope,session
-        store.session(self.scope,session)
+def _required(manifest):
+    return [{'id': rid, 'revision': item['revision']}
+            for rid, item in manifest['requirements'].items() if item['required']]
 
+
+class Recovery(_TaskSession):
     def _record(self,kind,key,value):
         return self.store.db.execute('SELECT metadata FROM events WHERE scope=? AND kind=? AND json_extract(metadata,?)=? ORDER BY sequence DESC LIMIT 1',
             (self.scope.key,kind,key,value)).fetchone()
@@ -27,7 +29,7 @@ class Recovery:
         intent=dict(UNKNOWN);manifest=None
         if source['kind']=='bridge':
             manifest,_,_=BridgeEvidence(self.store,self.scope,self.session)._resolve(sid)
-            intent=manifest.get('resume_intent',dict(UNKNOWN))
+            intent=manifest.get('resume_intent',intent)
         return state,source,intent,manifest
 
     def bind(self,snapshot,version,lease,*,client,native_session,binding_id):
@@ -54,51 +56,48 @@ class Recovery:
         if limit>100:raise InvalidRequest('Candidate page size cannot exceed 100')
         with self.store.read_transaction():
             self.store.session(self.scope,self.session);task=self.store.task(self.scope)
-            where='scope=?';args=[self.scope.key]
-            if version is not None:where+=' AND version=?';args.append(version)
-            mappings=[]
+            filters, args = (" AND version=?", [version]) if version is not None else ("", [])
+            mappings = defaultdict(list)
             if client is not None:
-                records=self.store.db.execute("SELECT sequence,metadata FROM events WHERE scope=? AND kind IN ('resume.binding','native_context.prepared') AND json_extract(metadata,'$.client')=? AND json_extract(metadata,'$.native_session')=? ORDER BY sequence DESC LIMIT 200",
-                                               (self.scope.key,client,native_session)).fetchall()
-                mappings=[json.loads(r['metadata']) for r in records]
-                snapshots=sorted({r['snapshot'] for r in mappings})
-                if snapshots:where+=' AND id IN ('+','.join('?' for _ in snapshots)+')';args.extend(snapshots)
-                else:where+=' AND 0'
-            total=self.store.db.execute('SELECT count(*) FROM snapshots WHERE '+where,args).fetchone()[0]
-            rows=self.store.db.execute('SELECT id,version FROM snapshots WHERE '+where+' ORDER BY rowid DESC LIMIT ? OFFSET ?',[*args,limit,offset]).fetchall()
+                records = self.store.db.execute("""
+                    SELECT metadata FROM events WHERE scope=? AND kind IN ('resume.binding','native_context.prepared')
+                    AND json_extract(metadata,'$.client')=? AND json_extract(metadata,'$.native_session')=?
+                    ORDER BY sequence DESC LIMIT 200""", (self.scope.key, client, native_session))
+                for record in records:
+                    binding = json.loads(record['metadata'])
+                    mappings[binding['snapshot']].append(binding)
+                filters += ' AND id IN (' + ','.join('?' for _ in mappings) + ')' if mappings else ' AND 0'
+                args.extend(mappings)
+            total, rows = self._snapshot_page(offset, limit, filters, args)
             filter_total=total
             if total==0 and (version is not None or client is not None):
                 # Alternatives are visible data, never a substituted selection.
-                total=self.store.db.execute('SELECT count(*) FROM snapshots WHERE scope=?',(self.scope.key,)).fetchone()[0]
-                rows=self.store.db.execute('SELECT id,version FROM snapshots WHERE scope=? ORDER BY rowid DESC LIMIT ? OFFSET ?',
-                    (self.scope.key,limit,offset)).fetchall()
+                total, rows = self._snapshot_page(offset, limit)
             nav=TaskNavigation(self.store,self.config,self.session);entries=[]
             for row in rows:
                 entry={'scope':asdict(self.scope),'snapshot':row['id'],'version':row['version'],
                        'matches_requested_identity':filter_total>0 and (snapshot is None or row['id']==snapshot),
                        'store_current':row['version']==task['version'],'source_current':'not_checked',
-                       'native_bindings':[m for m in mappings if m['snapshot']==row['id']],
+                       'native_bindings':mappings[row['id']],
                        'resume_intent':dict(UNKNOWN)}
                 try:
                     source=nav._source(row['id']);entry['source']=source
                     if source['kind']=='bridge':
                         manifest=json.loads(self.store.get(self.scope,Ref(**source['ref'])).content)
-                        entry['resume_intent']=manifest.get('resume_intent',dict(UNKNOWN))
-                        entry['requirements']=[{'id':rid,'revision':v['revision']} for rid,v in manifest['requirements'].items() if v['required']]
+                        entry['resume_intent']=manifest.get('resume_intent',entry['resume_intent'])
+                        entry['requirements']=_required(manifest)
                 except RailError as exc:entry['error']={'code':exc.code,'message':str(exc)}
                 entries.append(entry)
-            selected=None;status='selection_required'
-            if filter_total==0:status='not_found'
-            elif snapshot is not None:
-                matches=[e for e in entries if e['snapshot']==snapshot]
-                # An exact selection outside the page is located directly, never replaced.
-                if not matches and total>len(entries):
-                    exact=self.store.db.execute('SELECT id FROM snapshots WHERE '+where+' AND id=?',[*args,snapshot]).fetchone()
-                    if exact:status='selection_outside_page'
-                    else:status='not_found'
-                elif matches:status='matched';selected=matches[0]
-                else:status='not_found'
-            elif total==0:status='not_found'
+            selected = None
+            status = 'selection_required' if filter_total else 'not_found'
+            if filter_total and snapshot is not None:
+                selected = next((e for e in entries if e['snapshot'] == snapshot), None)
+                status = 'matched' if selected else 'not_found'
+                if not selected and total > len(entries):
+                    exact = self.store.db.execute('SELECT id FROM snapshots WHERE scope=?' + filters + ' AND id=?',
+                                                  (self.scope.key, *args, snapshot)).fetchone()
+                    if exact:
+                        status = 'selection_outside_page'
             return {'schema':'contextrail.resume-candidates.v1','status':status,'scope':asdict(self.scope),'selected':selected,
                     'fallback_used':False,'candidates':entries,'total':total,'filter_total':filter_total,'offset':offset,
                     'next_offset':offset+len(entries) if offset+len(entries)<total else None,
@@ -147,9 +146,8 @@ class Recovery:
                     elif current.phase=='aborted' or self.store.task(self.scope)['handoff']!=h.id:raise
                     return prior_value['result']
             raise
-        required=[{'id':rid,'revision':item['revision']} for rid,item in manifest['requirements'].items() if item['required']]
         result={'schema':'contextrail.resume-offer.v1','offer_id':operation_id,'snapshot':snapshot,'version':version,
-                'handoff':h.id,'target_session':target.session,'required':required,'packet':asdict(packet),
+                'handoff':h.id,'target_session':target.session,'required':_required(manifest),'packet':asdict(packet),
                 'resume_intent':intent,'delivery':'not_acknowledged','workspace_writer':'requires_independent_bridge_claim'}
         result=json.loads(canonical(result))
         with self.store.transaction():

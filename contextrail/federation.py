@@ -120,18 +120,22 @@ class QueryState:
     def get(self,key):
         with self.lock:
             if key not in self.cache:return None
-            value,size=self.cache[key];self.cache.move_to_end(key)
-            result=copy.deepcopy(value);result['cache_hit']=True
-            return result
+            payload, _ = self.cache[key]
+            self.cache.move_to_end(key)
+        # Immutable bytes can be decoded outside the shared LRU lock.
+        result = json.loads(payload)
+        result['cache_hit'] = True
+        return result
 
     def put(self,key,value):
         if key is None:return
-        size=len(repr(key).encode())+len(canonical(value).encode())
+        payload = canonical(value).encode()
+        size = len(repr(key).encode()) + len(payload)
         if size>262144:return
         with self.lock:
             if key in self.cache:self.bytes-=self.cache.pop(key)[1]
             while self.cache and (self.bytes+size>1048576 or len(self.cache)>=64):self.bytes-=self.cache.popitem(last=False)[1][1]
-            self.cache[key]=(copy.deepcopy(value),size);self.bytes+=size
+            self.cache[key]=(payload,size);self.bytes+=size
 
     def handle(self,source,value):
         with self.lock:

@@ -12,6 +12,14 @@ from uuid import NAMESPACE_URL, uuid5
 
 from .sanitization import require_safe_identity, sanitize_capture
 
+if __package__:
+    from .models import canonical
+else:  # deploy.py emits event_identity.py without the Rail package.
+    _encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
+
+    def canonical(value):
+        return _encoder.encode(value)
+
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS source_events(
@@ -28,10 +36,6 @@ CREATE TABLE IF NOT EXISTS source_event_conflicts(
 CREATE INDEX IF NOT EXISTS source_event_conflicts_event ON source_event_conflicts(event_id);
 CREATE INDEX IF NOT EXISTS jobs_source_event_lookup ON jobs(source);
 '''
-
-
-def canonical(value):
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
 
 
 def workspace_key(workspace):
@@ -85,24 +89,27 @@ def record_conflict(db, event, incoming, source, offset, reason, previous=None):
 
 
 def _legacy_candidates(db, payload, source, legacy_ids):
-    rows = {r['id']: r for r in db.execute('SELECT * FROM jobs WHERE source=?', (source,))}
-    for old_id in legacy_ids:
-        row = db.execute('SELECT * FROM jobs WHERE id=?', (old_id,)).fetchone()
-        if row:
-            rows[row['id']] = row
+    def rows():
+        # Preserve source order, followed by any extra jobs in legacy ID order.
+        extra = {}
+        for old_id in legacy_ids:
+            if row := db.execute('SELECT * FROM jobs WHERE id=?', (old_id,)).fetchone():
+                extra[row['id']] = row
+        for row in db.execute('SELECT * FROM jobs WHERE source=?', (source,)):
+            extra.pop(row['id'], None)
+            yield row
+        yield from extra.values()
+
     selected = []
-    for row in rows.values():
+    for row in rows():
         try:
             old = json.loads(row['payload'])
             if old.get('kind') != payload.get('kind') or old.get('marker', '') != payload.get('marker', ''):
                 continue
-            if not payload.get('marker') and (row['source'] != source or old.get('offset') != payload.get('offset')):
-                continue
             # Imported marker is document-wide, unlike a native completed turn.
-            if payload.get('kind') in {'document', 'git'} and old.get('offset') != payload.get('offset'):
-                continue
-            if payload.get('kind') in {'document', 'git'} and row['source'] != source:
-                continue
+            if not payload.get('marker') or payload.get('kind') in {'document', 'git'}:
+                if row['source'] != source or old.get('offset') != payload.get('offset'):
+                    continue
             selected.append((row, old))
         except (ValueError, TypeError, AttributeError):
             continue
@@ -167,16 +174,18 @@ def identity_status(db, *, event_id=None, offset=0, limit=20):
     where, args = (' WHERE id=?', [event_id]) if event_id else ('', [])
     total = db.execute('SELECT count(*) FROM source_events' + where, args).fetchone()[0]
     entries = []
-    for row in db.execute('SELECT * FROM source_events' + where + ' ORDER BY first_seen,id LIMIT ? OFFSET ?', [*args, limit, offset]):
+    size = 2  # JSON array brackets, plus one comma between adjacent items.
+    for row in db.execute('SELECT id,coordinates,status,job_id FROM source_events' + where + ' ORDER BY first_seen,id LIMIT ? OFFSET ?', [*args, limit, offset]):
         aliases = [r[0] for r in db.execute('SELECT job_id FROM source_event_aliases WHERE event_id=? ORDER BY job_id LIMIT 100', (row['id'],))]
-        conflicts = db.execute('SELECT id,reason,changed_fields,source_offset FROM source_event_conflicts WHERE event_id=? ORDER BY id DESC LIMIT 10', (row['id'],)).fetchall()
+        conflicts = db.execute('SELECT id,reason,changed_fields,source_offset FROM source_event_conflicts WHERE event_id=? ORDER BY id DESC LIMIT 10', (row['id'],))
         item = {'event': json.loads(row['coordinates']), 'status': row['status'], 'job_id': row['job_id'],
                 'aliases': aliases, 'conflicts': [{'id': c[0], 'reason': c[1], 'fields': json.loads(c[2]), 'source_offset': c[3]} for c in conflicts],
                 'conflict_count': db.execute('SELECT count(*) FROM source_event_conflicts WHERE event_id=?',(row['id'],)).fetchone()[0]}
         item['aliases_total'] = db.execute('SELECT count(*) FROM source_event_aliases WHERE event_id=?',(row['id'],)).fetchone()[0]
         item['aliases_truncated'] = item['aliases_total'] > len(aliases)
-        item['conflicts_truncated'] = item['conflict_count'] > len(conflicts)
-        if len(canonical(entries + [item]).encode()) > 60000:
+        item['conflicts_truncated'] = item['conflict_count'] > len(item['conflicts'])
+        size += len(canonical(item).encode()) + bool(entries)
+        if size > 60000:
             break
         entries.append(item)
     diagnostics = []

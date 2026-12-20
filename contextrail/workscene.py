@@ -20,11 +20,15 @@ TABLES=(
 
 
 class WorkScene:
+    _tables = TABLES
+
     def __init__(self,store,scope,lease,workspace):
         self.store,self.scope,self.lease,self.workspace=store,scope,lease,Path(workspace).resolve()
     def tx(self):return nullcontext() if self.store.db.in_transaction else self.store.transaction()
     def ensure(self):
-        for statement in TABLES:self.store.db.execute(statement)
+        for statement in self._tables:
+            self.store.db.execute(statement)
+
     def _record(self,key,category,topic,status,payload,sources,*,inferred=False,reclassify_from=None):
         db=self.store.db;self.ensure();identity=uuid5(NAMESPACE_URL,key).hex
         previous = db.execute("SELECT status,sources FROM scene_observations WHERE scope=? AND id=?",
@@ -42,10 +46,11 @@ class WorkScene:
             db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (self.scope.key,))
             self.store._event(self.scope,"workscene.reclassified",observation=identity,status=status)
             return True
-        db.execute('INSERT INTO scene_observations VALUES(?,?,?,?,?,?,?,?,?)',(self.scope.key,identity,category,topic,status,int(inferred),canonical(safe),refs,now))
-        text=safe.get('text') or canonical(safe)
+        encoded = canonical(safe)
+        db.execute('INSERT INTO scene_observations VALUES(?,?,?,?,?,?,?,?,?)',(self.scope.key,identity,category,topic,status,int(inferred),encoded,refs,now))
         item=uuid4().hex;prior=None
         if category=='task':
+            text=safe.get('text') or encoded
             prior=db.execute('SELECT item FROM scene_topics WHERE scope=? AND topic=?',(self.scope.key,topic)).fetchone()
             db.execute('INSERT OR REPLACE INTO scene_topics VALUES(?,?,?,?,?,?,?)',(self.scope.key,topic,status,text,int(inferred),refs,item))
         else:
@@ -256,6 +261,9 @@ class WorkScene:
         return {'state':str(target),'json':str(output/'scene.json'),'scope':asdict(self.scope)}
 
 
+ensure = WorkScene.ensure
+
+
 def job_value(row):
     value=dict(row)
     for key in ('request','handle','partial_refs','sources'):value[key]=json.loads(value[key])
@@ -277,11 +285,13 @@ def _decode_page(store, scope, group, rows):
     from .projection_sources import refresh
     if group == "jobs":
         return [job_value(row) for row in rows]
-    values = [{**dict(row), "sources":json.loads(row["sources"]), "inferred":bool(row["inferred"])}
-              for row in rows]
-    if group == "entries":
-        for value in values:
+    values = [dict(row) for row in rows]
+    for value in values:
+        value["sources"] = json.loads(value["sources"])
+        value["inferred"] = bool(value["inferred"])
+        if group == "entries":
             value["payload"] = json.loads(value["payload"])
+    if group == "entries":
         refresh(store, scope, [(v["payload"], v["sources"], "scene") for v in values
                                if v["category"] in {"error", "repair_verification", "git"}])
     return values
@@ -292,6 +302,7 @@ def _page(store, scope, offset, limit, category, topic, query):
     if not db.execute("SELECT 1 FROM sqlite_master WHERE name='scene_observations'").fetchone():
         return 0, []
     total, selected = 0, []
+    needle = query.casefold() if query is not None else None
     for group, table, order, kind in (
         ("entries", "scene_observations", "created,rowid", None),
         ("topics", "scene_topics", "topic", "task"),
@@ -318,7 +329,6 @@ def _page(store, scope, offset, limit, category, topic, query):
             total += count
         else:
             # Match only visible strings, after source withdrawal, preserving Unicode case folding.
-            needle = query.casefold()
             cursor = db.execute(sql, args)
             while rows := cursor.fetchmany(128):
                 for value in _decode_page(store, scope, group, rows):

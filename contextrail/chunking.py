@@ -13,7 +13,7 @@ import ast
 import re
 
 from .errors import InvalidRequest
-from .models import Ref, Selection, integer, unicode_text
+from .models import Ref, Selection, integer
 
 
 CHUNKER_VERSION = "structural-v2"
@@ -61,27 +61,23 @@ class StructuralChunker:
             text = content.decode("utf-8")
         except UnicodeDecodeError:
             return ()
-        unicode_text(text)
         if not text:
             return ()
-        if ref.start:
-            local = Ref(ref.name, ref.revision, 0, len(content))
-            chunks = self.chunk(local, content, source_sha256=source_sha256, media_type=media_type)
-            def absolute(span):
-                return Ref(span.name, span.revision, span.start + ref.start, span.end + ref.start)
-            return tuple(EvidenceChunk(absolute(chunk.ref), chunk.source_sha256, chunk.kind, chunk.path,
-                                       tuple(absolute(dep) for dep in chunk.dependencies), chunk.chunker_version)
-                         for chunk in chunks)
+        lines = text.splitlines(keepends=True)
+        # Include the end sentinel. All offsets are absolute even for a recovery window.
+        offsets = [ref.start]
+        for line in lines:
+            offsets.append(offsets[-1] + (len(line) if line.isascii() else len(line.encode("utf-8"))))
         lower_name = ref.name.casefold()
         if lower_name.endswith(".py") or media_type in {"text/x-python", "application/x-python"}:
-            chunks = self._python(ref, text, source_sha256)
+            chunks = self._python(ref, text, offsets, source_sha256)
             if chunks:
                 return chunks
         if lower_name.endswith((".md", ".markdown", ".mdx")) or media_type in {"text/markdown", "text/x-markdown"}:
-            chunks = self._markdown(ref, text, source_sha256)
+            chunks = self._markdown(ref, lines, offsets, source_sha256)
             if chunks:
                 return chunks
-        return self._paragraphs(ref, text, source_sha256, "log_event" if "log" in lower_name else "paragraph")
+        return self._paragraphs(ref, lines, offsets, source_sha256, "log_event" if "log" in lower_name else "paragraph")
 
     @staticmethod
     def merge(chunks: tuple[EvidenceChunk, ...]) -> tuple[EvidenceChunk, ...]:
@@ -107,19 +103,17 @@ class StructuralChunker:
                 merged.append(chunk)
         return tuple(merged)
 
-    def _python(self, ref: Ref, text: str, sha: str) -> tuple[EvidenceChunk, ...]:
+    def _python(self, ref: Ref, text: str, offsets: list[int], sha: str) -> tuple[EvidenceChunk, ...]:
         try:
             tree = ast.parse(text)
         except SyntaxError:
             return ()
-        offsets = self._line_offsets(text)
-        lines = text.splitlines(keepends=True)
         definitions = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
         spans, bindings, imports = [], {}, set()
         for index, node in enumerate(tree.body):
             decorators = getattr(node, 'decorator_list', ())
             first = min([node.lineno, *(item.lineno for item in decorators)])
-            end = offsets[node.end_lineno - 1] + len(lines[node.end_lineno - 1].encode('utf-8'))
+            end = offsets[node.end_lineno]
             spans.append(Ref(ref.name, ref.revision, offsets[first - 1], end))
             if isinstance(node, definitions):
                 names = {node.name}
@@ -154,50 +148,33 @@ class StructuralChunker:
             chunks.append(EvidenceChunk(spans[index], sha, kind, path, deps))
         return tuple(chunks)
 
-    def _markdown(self, ref: Ref, text: str, sha: str) -> tuple[EvidenceChunk, ...]:
-        lines = text.splitlines(keepends=True)
-        starts = [index for index, line in enumerate(lines) if _HEADING.match(line)]
-        if not starts:
+    def _markdown(self, ref: Ref, lines: list[str], offsets: list[int], sha: str) -> tuple[EvidenceChunk, ...]:
+        headings = [(i, match[1]) for i, line in enumerate(lines) if (match := _HEADING.match(line))]
+        if not headings:
             return ()
-        offsets = self._line_offsets(text)
         chunks = []
-        if starts[0] > 0 and any(line.strip() for line in lines[:starts[0]]):
-            chunks.append(EvidenceChunk(Ref(ref.name, ref.revision, 0, offsets[starts[0]]),
+        first = headings[0][0]
+        if any(lines[i].strip() for i in range(first)):
+            chunks.append(EvidenceChunk(Ref(ref.name, ref.revision, ref.start, offsets[first]),
                                         sha, 'markdown_preamble', '<document.preamble>'))
-        for index, start_line in enumerate(starts):
-            end_line = starts[index + 1] if index + 1 < len(starts) else len(lines)
-            title = _HEADING.match(lines[start_line]).group(1)  # type: ignore[union-attr]
-            start = offsets[start_line]
-            end = offsets[end_line] if end_line < len(lines) else len(text.encode("utf-8"))
-            chunks.append(EvidenceChunk(Ref(ref.name, ref.revision, start, end), sha, "markdown_section", title))
+        for index, (start, title) in enumerate(headings):
+            end = headings[index + 1][0] if index + 1 < len(headings) else len(lines)
+            chunks.append(EvidenceChunk(Ref(ref.name, ref.revision, offsets[start], offsets[end]),
+                                        sha, "markdown_section", title))
         return tuple(chunks)
 
-    def _paragraphs(self, ref: Ref, text: str, sha: str, kind: str) -> tuple[EvidenceChunk, ...]:
-        lines = text.splitlines(keepends=True)
-        offsets = self._line_offsets(text)
+    def _paragraphs(self, ref: Ref, lines: list[str], offsets: list[int], sha: str, kind: str) -> tuple[EvidenceChunk, ...]:
         chunks: list[EvidenceChunk] = []
-        start_line: int | None = None
-        for index, line in enumerate(lines + ["\n"]):
-            if line.strip():
-                start_line = index if start_line is None else start_line
-                continue
-            if start_line is not None:
-                end_line = index
-                start = offsets[start_line]
-                end = offsets[end_line] if end_line < len(lines) else len(text.encode("utf-8"))
-                chunks.append(EvidenceChunk(Ref(ref.name, ref.revision, start, end), sha, kind,
+        start = None
+        for i in range(len(lines) + 1):
+            if i < len(lines) and lines[i].strip():
+                if start is None:
+                    start = offsets[i]
+            elif start is not None:
+                chunks.append(EvidenceChunk(Ref(ref.name, ref.revision, start, offsets[i]), sha, kind,
                                             f"{kind}:{len(chunks) + 1}"))
-                start_line = None
+                start = None
         return tuple(chunks)
-
-    @staticmethod
-    def _line_offsets(text: str) -> list[int]:
-        offsets: list[int] = []
-        total = 0
-        for line in text.splitlines(keepends=True):
-            offsets.append(total)
-            total += len(line.encode("utf-8"))
-        return offsets
 
 
 def selections_for_chunks(chunks: tuple[EvidenceChunk, ...], *, required: bool = False, priority: int = 0) -> tuple[Selection, ...]:

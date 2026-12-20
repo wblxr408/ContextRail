@@ -6,16 +6,26 @@ import sys
 
 from .bridge import BridgeEvidence, MANIFEST_TYPE
 from .context import Compiler
-from .errors import RailError
+from .errors import InvalidRequest, RailError
 from .host import ContextTools
 from .models import IndexPolicy, Ref, integer
 
 
-class TaskNavigation:
+class _TaskSession:
     def __init__(self, store, config, session):
         self.store, self.config, self.scope, self.session = store, config, config.scope, session
         store.session(self.scope, session)
 
+    def _snapshot_page(self, offset, limit, filters="", params=()):
+        db = self.store.db
+        source = " FROM snapshots WHERE scope=?" + filters
+        args = (self.scope.key, *params)
+        total = db.execute("SELECT count(*)" + source, args).fetchone()[0]
+        rows = db.execute("SELECT id,version" + source + " ORDER BY rowid DESC LIMIT ? OFFSET ?", (*args, limit, offset))
+        return total, rows
+
+
+class TaskNavigation(_TaskSession):
     def _resume(self, sid, *, budget=None, prefer_frequent_reads=False, query_binding_path=None):
         argv = [sys.executable, "-m", "contextrail", "continue", "--workspace", str(self.config.workspace),
                 "--store", str(self.config.store), "--project-id", self.scope.project, "--tenant", self.scope.tenant, "--task", self.scope.task,
@@ -61,14 +71,11 @@ class TaskNavigation:
         integer(offset)
         integer(limit, 1)
         if limit > 100:
-            from .errors import InvalidRequest
             raise InvalidRequest("Checkpoint page size cannot exceed 100.")
         with self.store.read_transaction():
             self.store.session(self.scope, self.session)
             task = self.store.task(self.scope)
-            total = self.store.db.execute("SELECT COUNT(*) FROM snapshots WHERE scope=?", (self.scope.key,)).fetchone()[0]
-            rows = self.store.db.execute("SELECT id,version FROM snapshots WHERE scope=? ORDER BY rowid DESC LIMIT ? OFFSET ?",
-                                         (self.scope.key, limit, offset)).fetchall()
+            total, rows = self._snapshot_page(offset, limit)
             entries = []
             for row in rows:
                 try:

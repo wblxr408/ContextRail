@@ -1,6 +1,7 @@
 """Rank snapshot evidence from the original host-observed read receipts."""
 
 from collections import defaultdict
+from heapq import nsmallest
 import json
 
 from .errors import BudgetExceeded, InvalidRequest
@@ -38,16 +39,16 @@ class ReadHeat:
                 AND (json_extract(metadata,'$.readback_bytes')>0
                      OR json_array_length(metadata,'$.delivered_reads')>0)
             ORDER BY sequence DESC LIMIT ?
-        """, (scope.key, self.now - HISTORY_DAYS * DAY, self.now, RECEIPT_LIMIT + 1)).fetchall()
-        self.truncated = len(rows) > RECEIPT_LIMIT
-        self.receipts = rows[:RECEIPT_LIMIT]
+        """, (scope.key, self.now - HISTORY_DAYS * DAY, self.now, RECEIPT_LIMIT + 1))
+        self.receipts = rows.fetchmany(RECEIPT_LIMIT)
+        self.truncated = rows.fetchone() is not None
         self.windows = defaultdict(list)
         self.stats = {}
         for row in self.receipts:
             value = json.loads(row["metadata"])
-            reads = value.get("delivered_reads", []) if value.get("tool") == "context.batch" else []
+            reads = value.get("delivered_reads", ()) if value.get("tool") == "context.batch" else ()
             if value.get("tool") == "context.get":
-                reads = [value]
+                reads = (value,)
             for read in reads:
                 byte_count = read.get("readback_bytes")
                 if type(byte_count) is not int or byte_count <= 0 or not isinstance(read.get("ref"), dict):
@@ -137,27 +138,29 @@ def read_heat(store, scope, snapshot, *, offset=0, limit=20, budget=8192):
         state = store.load_snapshot(scope, snapshot)
         heat = ReadHeat(store, scope)
         required = required_group_refs(state)
-        group_members = {Ref(**ref) for group in state.get("selection_groups", ())
-                         for ref in group["members"]}
-        active_sources = [Ref(**ref) for item in state.get("task_state", ()) if item["status"] == "active"
-                          for ref in item["sources"]]
+        group_members = (Ref(**ref) for group in state.get("selection_groups", ())
+                         for ref in group["members"])
+        active_sources = (Ref(**ref) for item in state.get("task_state", ()) if item["status"] == "active"
+                          for ref in item["sources"])
         protected = defaultdict(set)
         for reason, refs in (("required_evidence", required), ("selection_group", group_members),
                              ("active_task_source", active_sources)):
             for ref in refs:
                 protected[_ref_key(ref)].add((reason, ref))
 
-        entries = sorted(state["evidence"], key=heat.entry_key)
+        total = len(state["evidence"])
+        entries = nsmallest(offset + limit, state["evidence"], key=heat.entry_key)
         report = {
             "schema": "contextrail.read-heat/v1", "snapshot": snapshot, "offset": offset,
-            "total": len(entries), "entries": [], "next_offset": None,
+            "total": total, "entries": [], "next_offset": None,
             "basis": {"signal": "host_application_readback", "lookback_days": HISTORY_DAYS,
                       "half_life_days": HALF_LIFE_DAYS, "review_after_days": REVIEW_AFTER_DAYS,
                       "receipts_inspected": len(heat.receipts), "older_receipts_omitted": heat.truncated},
         }
         if len(canonical(report).encode("utf-8")) > budget:
             raise BudgetExceeded("Read heat metadata exceeds the response budget.")
-        for entry in entries[offset:offset + limit]:
+        for index in range(offset, len(entries)):
+            entry = entries[index]
             ref = Ref(**entry["ref"])
             count, latest, score = heat.for_ref(ref)
             older = latest is not None and heat.now - latest >= REVIEW_AFTER_DAYS * DAY
@@ -179,7 +182,7 @@ def read_heat(store, scope, snapshot, *, offset=0, limit=20, budget=8192):
                 "suggestion": suggestion, "protection_reasons": sorted(reasons),
             })
             position = offset + len(report["entries"])
-            report["next_offset"] = position if position < len(entries) else None
+            report["next_offset"] = position if position < total else None
             if len(canonical(report).encode("utf-8")) > budget:
                 report["entries"].pop()
                 if not report["entries"]:
