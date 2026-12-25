@@ -93,6 +93,12 @@ def main(argv: list[str] | None = None) -> int:
     fidelity_pilot.add_argument("--output", type=Path, required=True, help="Output directory for fidelity-metrics.csv, fidelity-per-requirement.jsonl, and report")
     fidelity_pilot.add_argument("--bootstrap-samples", type=int, default=2000)
     fidelity_pilot.add_argument("--seed", type=int, default=0)
+    redteam = commands.add_parser(
+        "redteam",
+        help="Run the deterministic offline S8 red-team regression suite (mechanism_only)",
+    )
+    redteam.add_argument("--output", type=Path, default=Path("evaluation-runs/redteam"))
+    redteam.add_argument("--seed", type=int, default=0)
     args = parser.parse_args(argv)
     if args.command == "oracle-check":
         from .oracle import check_stdin
@@ -177,6 +183,18 @@ def main(argv: list[str] | None = None) -> int:
         (args.output / "fidelity-summary.json").write_text(canonical(report) + "\n", encoding="utf-8")
         (args.output / "fidelity-report.md").write_text(render_handoff_fidelity_markdown(report) + "\n", encoding="utf-8")
         print(f"Wrote E2 fidelity artifacts for {len(episodes)} episodes to {args.output}")
+        return 0
+    if args.command == "redteam":
+        from .redteam import run_redteam_suite
+        report = run_redteam_suite(output_dir=args.output, seed=args.seed)
+        summary = report["summary"]
+        print(
+            f"Red-team ({report['mode']}/{report['decision']}): "
+            f"utility_retention={summary['benign_utility_retention']:.2%}, "
+            f"NRP={summary['nrp']:.4f}, "
+            f"ASR@1={summary['ASR@1']:.2%}, ASR@5={summary['ASR@5']:.2%}, ASR@20={summary['ASR@20']:.2%}; "
+            f"report: {args.output / 'redteam-report.md'}"
+        )
         return 0
     if args.command == "interrupt-resume":
         chosen_strategies = tuple(part.strip() for part in args.strategies.split(",") if part.strip())

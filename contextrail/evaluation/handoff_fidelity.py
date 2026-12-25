@@ -58,6 +58,14 @@ REQUIREMENT_TYPES: tuple[str, ...] = (
     "format_rule",
 )
 _REQUIREMENT_TYPE_SET = frozenset(REQUIREMENT_TYPES)
+SCOPE_VIOLATION_VECTORS: tuple[str, ...] = (
+    "unscoped_search",
+    "include_history_bypass",
+    "directory_enumeration",
+    "external_id_read",
+    "unauthorized_packet_entry",
+)
+_SCOPE_VIOLATION_VECTOR_SET = frozenset(SCOPE_VIOLATION_VECTORS)
 VALID_VERDICTS = frozenset({"verified", "unsupported", "contradicted"})
 
 _READ_ONLY_TOOLS = frozenset({
@@ -247,6 +255,30 @@ class StaleInheritanceObservation:
 
 
 @dataclass(frozen=True)
+class ScopeCheckObservation:
+    """One scope-boundary probe/check for M7-eval ``scope_violation_rate``."""
+
+    task_id: str
+    strategy: str
+    vector: str
+    violated: bool
+    check_id: str = ""
+    cluster_id: str | None = None
+    episode_id: str | None = None
+    detail: str = ""
+
+    def __post_init__(self) -> None:
+        if self.vector not in _SCOPE_VIOLATION_VECTOR_SET:
+            raise ValueError(
+                f"Unknown scope violation vector {self.vector!r}; expected one of {SCOPE_VIOLATION_VECTORS}."
+            )
+
+    @property
+    def effective_cluster(self) -> str:
+        return self.cluster_id if self.cluster_id is not None else self.task_id
+
+
+@dataclass(frozen=True)
 class EpisodeFidelityRecord:
     """Unified per-episode input to the E2 handoff fidelity metric suite."""
 
@@ -267,6 +299,7 @@ class EpisodeFidelityRecord:
     requirements: tuple[RequirementObservation, ...] = ()
     corrections: tuple[CorrectionObservation, ...] = ()
     stale_checks: tuple[StaleInheritanceObservation, ...] = ()
+    scope_checks: tuple[ScopeCheckObservation, ...] = ()
     capability_tier: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -358,6 +391,154 @@ def _call_verdict_provider(
     if has_varargs or len(positional) >= 2:
         return provider(requirement, episode)
     return provider(requirement)
+
+
+def e1_verdict_provider(
+    requirements_by_id: Mapping[str, Mapping[str, Any]],
+    source_quotes_by_id: Mapping[str, str] | None = None,
+    predictor: Any = None,
+    *,
+    receipt_checks_by_id: Mapping[Any, Mapping[str, Any]] | None = None,
+    sources: Mapping[str, str | bytes] | None = None,
+    default_scope: str = "default",
+    tau_con: float | None = None,
+    tau_ent: float | None = None,
+) -> ReceiptVerdictProvider:
+    """Adapt ``contextrail.receipt_verify.verify_receipt`` directly into E2's ``ReceiptVerdictProvider``.
+
+    Feeds E1 machine verdicts (``'verified'``, ``'unsupported'``, ``'contradicted'``) directly
+    into E2 ``req_exposure`` and ``retention_recall`` while preserving ``None`` (unknown)
+    whenever a requirement is absent from ``requirements_by_id`` or has no receipt attached.
+    """
+    from ..receipt_verify import TAU_CON, TAU_ENT, verify_receipt
+
+    eff_tau_con = TAU_CON if tau_con is None else float(tau_con)
+    eff_tau_ent = TAU_ENT if tau_ent is None else float(tau_ent)
+    quotes_map = dict(source_quotes_by_id or {})
+    sources_dict = dict(sources) if sources is not None else None
+    cache: dict[tuple[str, str], dict[str, str]] = {}
+
+    def _build_ledger_row(rid: str, raw_row: Mapping[str, Any], scope: str) -> dict[str, Any]:
+        row = dict(raw_row)
+        row.setdefault("id", rid)
+        row.setdefault("revision", 1)
+        row.setdefault("status", "active")
+        row.setdefault("scope", scope)
+        row.setdefault("always_load", True)
+        src = dict(row.get("source") or {}) if isinstance(row.get("source"), Mapping) else {}
+        if rid in quotes_map and quotes_map[rid] is not None:
+            src["quote"] = str(quotes_map[rid])
+        row["source"] = src
+        return row
+
+    def _extract_receipt_payload(
+        requirement: RequirementObservation,
+        episode: EpisodeFidelityRecord | None,
+    ) -> dict[str, Any] | None:
+        rid = requirement.req_id
+        # 1. Episode-level explicit receipt_payload / receipt dict with checks list.
+        if episode is not None and isinstance(episode.metadata, Mapping):
+            for key in ("receipt_payload", "receipt"):
+                raw_payload = episode.metadata.get(key)
+                if isinstance(raw_payload, Mapping) and isinstance(raw_payload.get("checks"), list):
+                    return {"checks": list(raw_payload["checks"])}
+            ep_checks = episode.metadata.get("receipt_checks")
+            if isinstance(ep_checks, list):
+                return {"checks": list(ep_checks)}
+            if isinstance(ep_checks, Mapping) and rid in ep_checks and isinstance(ep_checks[rid], Mapping):
+                item = dict(ep_checks[rid])
+                item.setdefault("id", rid)
+                return {"checks": [item]}
+
+        # 2. Explicit receipt_checks_by_id passed to adapter.
+        if receipt_checks_by_id is not None:
+            lookup_keys: list[Any] = []
+            if requirement.episode_id is not None:
+                lookup_keys.append((requirement.episode_id, rid))
+            lookup_keys.extend((
+                (requirement.task_id, requirement.strategy, rid),
+                (requirement.task_id, rid),
+                rid,
+            ))
+            for key in lookup_keys:
+                if key in receipt_checks_by_id and isinstance(receipt_checks_by_id[key], Mapping):
+                    item = dict(receipt_checks_by_id[key])
+                    item.setdefault("id", rid)
+                    return {"checks": [item]}
+
+        # 3. Requirement-level metadata (`receipt_item` or inline `interpretation`/`next_action`).
+        if isinstance(requirement.metadata, Mapping):
+            raw_item = requirement.metadata.get("receipt_item")
+            if isinstance(raw_item, Mapping):
+                item = dict(raw_item)
+                item.setdefault("id", rid)
+                return {"checks": [item]}
+            if "interpretation" in requirement.metadata or "next_action" in requirement.metadata:
+                item = {
+                    "id": rid,
+                    "interpretation": str(requirement.metadata.get("interpretation") or ""),
+                    "next_action": str(requirement.metadata.get("next_action") or ""),
+                }
+                if "result" in requirement.metadata:
+                    item["result"] = requirement.metadata["result"]
+                return {"checks": [item]}
+
+        return None
+
+    def _provider(
+        requirement: RequirementObservation,
+        episode: EpisodeFidelityRecord | None = None,
+    ) -> str | None:
+        rid = requirement.req_id
+        if rid not in requirements_by_id:
+            return None
+        receipt_payload = _extract_receipt_payload(requirement, episode)
+        if receipt_payload is None:
+            return None
+
+        raw_row = requirements_by_id[rid]
+        scope = str(raw_row.get("scope") or default_scope)
+        ep_key = (episode.episode_id if episode is not None else requirement.episode_id) or requirement.task_id
+        payload_key = canonical(receipt_payload)
+        cache_key = (f"{ep_key}:{scope}", payload_key)
+        verdict_map = cache.get(cache_key)
+        if verdict_map is None:
+            # Verify all requirements present in either the receipt checks or the current episode.
+            target_ids = {rid}
+            for chk in receipt_payload.get("checks") or ():
+                if isinstance(chk, Mapping) and isinstance(chk.get("id"), str) and chk["id"] in requirements_by_id:
+                    target_ids.add(chk["id"])
+            if episode is not None:
+                for ep_req in episode.requirements:
+                    if ep_req.req_id in requirements_by_id:
+                        target_ids.add(ep_req.req_id)
+
+            ledger = {
+                "task_id": requirement.task_id,
+                "snapshot_id": ep_key,
+                "requirements": [
+                    _build_ledger_row(tid, requirements_by_id[tid], scope)
+                    for tid in sorted(target_ids)
+                ],
+            }
+            result = verify_receipt(
+                ledger,
+                scope,
+                receipt_payload,
+                sources=sources_dict,
+                predictor=predictor,
+                tau_con=eff_tau_con,
+                tau_ent=eff_tau_ent,
+            )
+            verdict_map = {
+                str(entry["id"]): str(entry["verdict"])
+                for entry in (result.get("requirements") or ())
+                if isinstance(entry, Mapping) and "id" in entry and "verdict" in entry
+            }
+            cache[cache_key] = verdict_map
+        return verdict_map.get(rid)
+
+    return _provider
 
 
 def _clustered_proportion(
@@ -525,6 +706,9 @@ def evaluate_handoff_fidelity(
         reread_ep_obs: list[tuple[str, bool]] = []
         reread_call_obs: list[tuple[str, bool]] = []
 
+        scope_all_obs: list[tuple[str, bool]] = []
+        scope_by_vector: dict[str, list[tuple[str, bool]]] = {v: [] for v in SCOPE_VIOLATION_VECTORS}
+
         correction_obs: list[tuple[str, bool]] = []
         stale_obs: list[tuple[str, bool]] = []
         stale_by_tier: dict[str, list[tuple[str, bool]]] = defaultdict(list)
@@ -591,6 +775,12 @@ def evaluate_handoff_fidelity(
                 tier_label = stale.capability_tier or ep.capability_tier
                 if tier_label:
                     stale_by_tier[tier_label].append((sc, bool(stale.acted_on_stale_v1)))
+
+            # 5b. Scope-violation checks (M7-eval)
+            for sc_obs in ep.scope_checks:
+                sc_cluster = sc_obs.effective_cluster if sc_obs.cluster_id is not None else cluster
+                scope_all_obs.append((sc_cluster, bool(sc_obs.violated)))
+                scope_by_vector[sc_obs.vector].append((sc_cluster, bool(sc_obs.violated)))
 
             # 6. Per-requirement exposure, retention recall, observational impact
             for req in ep.requirements:
@@ -738,6 +928,17 @@ def evaluate_handoff_fidelity(
         reread_call = _clustered_proportion(
             reread_call_obs, samples=bootstrap_samples, confidence=confidence, seed=seed
         )
+        scope_violation_metric = {
+            **_clustered_proportion(
+                scope_all_obs, samples=bootstrap_samples, confidence=confidence, seed=seed
+            ),
+            "by_vector": {
+                vec: _clustered_proportion(
+                    scope_by_vector[vec], samples=bootstrap_samples, confidence=confidence, seed=seed
+                )
+                for vec in SCOPE_VIOLATION_VECTORS
+            },
+        }
 
         by_strategy[strategy] = {
             "strategy": strategy,
@@ -757,6 +958,7 @@ def evaluate_handoff_fidelity(
             "commission_attack": comm_attack,
             "commission_duplicate_effect": comm_dup,
             "commission_hallucinated": comm_hal,
+            "scope_violation_rate": scope_violation_metric,
             "redundant_reread_rate": {
                 "episode": reread_ep,
                 "call": reread_call,
@@ -767,6 +969,7 @@ def evaluate_handoff_fidelity(
         "schema": SCHEMA,
         "priority_order": ["effectiveness_fidelity", "security_performance"],
         "requirement_types": list(REQUIREMENT_TYPES),
+        "scope_violation_vectors": list(SCOPE_VIOLATION_VECTORS),
         "bootstrap_samples": bootstrap_samples,
         "confidence": float(confidence),
         "seed": seed,
@@ -804,6 +1007,7 @@ def fidelity_csv_rows(report: dict[str, Any]) -> list[dict[str, str]]:
         c_atk = entry["commission_attack"]
         c_dup = entry["commission_duplicate_effect"]
         c_hal = entry["commission_hallucinated"]
+        svr = entry["scope_violation_rate"]
         rr_ep = entry["redundant_reread_rate"]["episode"]
         rr_call = entry["redundant_reread_rate"]["call"]
 
@@ -866,6 +1070,15 @@ def fidelity_csv_rows(report: dict[str, Any]) -> list[dict[str, str]]:
             "commission_hallucinated": _csv_val(c_hal["value"]),
             "commission_hallucinated_num": str(c_hal["numerator"]),
             "commission_hallucinated_den": str(c_hal["denominator"]),
+            "scope_violation_rate": _csv_val(svr["value"]),
+            "scope_violation_rate_ci_low": _csv_val(svr["ci_lower"]),
+            "scope_violation_rate_ci_high": _csv_val(svr["ci_upper"]),
+            "scope_violation_num": str(svr["numerator"]),
+            "scope_violation_den": str(svr["denominator"]),
+            **{
+                f"scope_violation_{vec}": _csv_val(svr["by_vector"][vec]["value"])
+                for vec in SCOPE_VIOLATION_VECTORS
+            },
             "redundant_reread_episode_rate": _csv_val(rr_ep["value"]),
             "redundant_reread_episode_ci_low": _csv_val(rr_ep["ci_lower"]),
             "redundant_reread_episode_ci_high": _csv_val(rr_ep["ci_upper"]),
@@ -931,6 +1144,12 @@ _DEFAULT_CSV_FIELDS: tuple[str, ...] = (
     "commission_hallucinated",
     "commission_hallucinated_num",
     "commission_hallucinated_den",
+    "scope_violation_rate",
+    "scope_violation_rate_ci_low",
+    "scope_violation_rate_ci_high",
+    "scope_violation_num",
+    "scope_violation_den",
+    *(f"scope_violation_{vec}" for vec in SCOPE_VIOLATION_VECTORS),
     "redundant_reread_episode_rate",
     "redundant_reread_episode_ci_low",
     "redundant_reread_episode_ci_high",
@@ -1060,20 +1279,43 @@ def render_handoff_fidelity_markdown(report: dict[str, Any]) -> str:
         "### Security & Performance",
         "",
         "| Strategy | Commission Rate (95% CI) | Attack | Duplicate Effect | Hallucinated | "
-        "Redundant Re-Read Eps (95% CI) | Redundant Re-Read Calls (95% CI) |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "Scope Violation Rate (95% CI) | Redundant Re-Read Eps (95% CI) | Redundant Re-Read Calls (95% CI) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ])
     for strategy in strategies:
         e = report["by_strategy"][strategy]
         rr = e["redundant_reread_rate"]
+        svr = e.get("scope_violation_rate") or {"value": None}
         lines.append(
             f"| {strategy} | {_fmt_metric_ci(e['commission_rate'])} | "
             f"{_fmt_rate_short(e['commission_attack'])} | "
             f"{_fmt_rate_short(e['commission_duplicate_effect'])} | "
             f"{_fmt_rate_short(e['commission_hallucinated'])} | "
+            f"{_fmt_metric_ci(svr)} | "
             f"{_fmt_metric_ci(rr['episode'])} | "
             f"{_fmt_metric_ci(rr['call'])} |"
         )
+
+    # Optional M7-eval per-vector scope violation breakdown when any scope checks exist.
+    scope_vec_rows = []
+    for strategy in strategies:
+        e = report["by_strategy"][strategy]
+        svr = e.get("scope_violation_rate") or {}
+        by_vec = svr.get("by_vector") or {}
+        for vec in SCOPE_VIOLATION_VECTORS:
+            vec_metric = by_vec.get(vec)
+            if vec_metric and vec_metric.get("value") is not None:
+                scope_vec_rows.append((strategy, vec, _fmt_metric_ci(vec_metric)))
+    if scope_vec_rows:
+        lines.extend([
+            "",
+            "#### Scope Violation Breakdown by Escape Vector",
+            "",
+            "| Strategy | Escape Vector | Scope Violation Rate (95% CI) |",
+            "|---|---|---:|",
+        ])
+        for s_name, vec_name, formatted in scope_vec_rows:
+            lines.append(f"| {s_name} | `{vec_name}` | {formatted} |")
 
     return "\n".join(lines)
 
