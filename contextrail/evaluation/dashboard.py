@@ -131,7 +131,7 @@ class DashboardState:
 
     def read_trace(self, identifier: str, task_id: str, strategy: str) -> dict[str, Any]:
         directory = self._run_dir(identifier)
-        if strategy not in {"A", "B", "C"} or not task_id.startswith("X"):
+        if strategy not in {"A", "B", "C", "D", "B-summary"} or not task_id[:1] in {"X", "P", "D", "M"}:
             raise ValueError("Invalid trace selector.")
         trace_path = directory / "tasks" / task_id / strategy / "trace.json"
         if not trace_path.is_file():
@@ -139,7 +139,7 @@ class DashboardState:
         return json.loads(trace_path.read_text(encoding="utf-8"))
 
     def read_switch_trace(self, identifier: str, task_id: str, trajectory: str) -> dict[str, Any]:
-        if trajectory not in TRAJECTORIES or not task_id.startswith("X"):
+        if trajectory not in TRAJECTORIES or not task_id[:1] in {"X", "P", "D", "M"}:
             raise ValueError("Invalid switch trace selector.")
         trace_path = self._run_dir(identifier) / "switches" / trajectory.replace("->", "-") / task_id / "trace.json"
         if not trace_path.is_file():
