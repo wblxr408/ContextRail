@@ -13,6 +13,26 @@ LEVEL={'directory':0,'L0':1,'L1':2,'L2':3}
 MAX_EXPANSION=1024*1024
 
 
+def extract_layered_excerpts(raw: bytes, media_type: str) -> tuple[str, str]:
+    """Deterministically extract `(L0, L1)` previews from UTF-8 artifact bytes."""
+    text = raw.decode('utf-8')
+    front = {}
+    prose = text
+    if text.startswith('---\n') or text.startswith('---\r\n'):
+        lines = text.splitlines()
+        end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)
+        if end is not None:
+            prose = '\n'.join(lines[end + 1:])
+    elif media_type == 'application/json':
+        try:
+            loaded = json.loads(text)
+            if isinstance(loaded, dict):
+                front = loaded
+        except ValueError:
+            pass
+    return excerpt_from_page(front, prose)
+
+
 def _loss_counts(value,depth=0):
     if not isinstance(value,dict) or depth>3:return None
     keys=('source','unit','scope','total','selected','omitted','truncated','unsupported','unknown')
@@ -44,15 +64,30 @@ def trace(store,scope,snapshot,offset,limit):
 
 
 def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0,limit=20,trace_offset=0,trace_limit=5,
-                  prefer_frequent_reads=False,query=None,include_trace=True):
+                  prefer_frequent_reads=False,query=None,include_trace=True,
+                  precompute_cache=None,budget_profile='default',
+                  check_sufficiency=False,auto_escalate_sufficiency=False,active_grants=None):
     if type(include_trace) is not bool:raise InvalidRequest('include_trace must be boolean')
+    if type(check_sufficiency) is not bool:raise InvalidRequest('check_sufficiency must be boolean')
+    if type(auto_escalate_sufficiency) is not bool:raise InvalidRequest('auto_escalate_sufficiency must be boolean')
+    effective_check=check_sufficiency or auto_escalate_sufficiency
     integer(budget,1);integer(offset);integer(limit,1);integer(trace_offset);integer(trace_limit,1)
     if limit>100 or trace_limit>20 or offset>1000000 or trace_offset>1000000:raise InvalidRequest('Brief page limits exceeded')
     if not isinstance(requested,(tuple,list)) or any(not isinstance(r,Ref) for r in requested) or len(set(requested))!=len(requested):raise InvalidRequest('Requested pages must be unique exact refs')
     if type(prefer_frequent_reads) is not bool:
         raise InvalidRequest("Read heat prefetch requires a boolean.")
     store=compiler.store;target=store.session(scope,session);state=store.load_snapshot(scope,snapshot)
+    full_state_for_sufficiency=(
+        {'objective':state.get('objective',''),'constraints':list(state.get('constraints',())),
+         'acceptance':list(state.get('acceptance',())),'task_state':list(state.get('task_state',())),
+         'evidence':list(state.get('evidence',()))}
+        if effective_check else None
+    )
     entries=state.pop('evidence');groups=state.pop('selection_groups',[])
+    from .context import enforce_entry_scope_authorization
+    from .taint import IntegrityTaint
+    for e in entries:
+        enforce_entry_scope_authorization(scope,e,clock=store.clock,active_grants=active_grants,trusted_grant_source=True,context='brief.evidence')
     # Only original snapshot entries establish authority. Query and recovery can
     # add multiple display ranges over the same manifest.
     manifests = [e for e in entries if e['ref']['name'].startswith('bridge/')
@@ -92,34 +127,49 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
     displayed=list(dict.fromkeys([*page,*(r for r in refs if r in forced and not by_ref[r]['required'])]))
     exposed=set(displayed)|{r for r in refs if by_ref[r]['required']}
     variants={};unsupported=set();tiers={r:'directory' for r in exposed};reasons={}
-    for r in exposed:
+
+    def _populate_variant(r, *, allow_suppressed=False):
+        if r in variants and (not allow_suppressed or 'L2' in variants[r] or r in unsupported):
+            return
         artifact=store.get(scope,r);raw=artifact.content
         base={'ref':asdict(r),'tier':'directory','reason':'optional_budget','priority':by_ref[r]['priority'],
               'required':by_ref[r]['required'],'groups':group_ids[r],'trust':'untrusted_evidence','source_bytes':len(raw),'read_tool':'context.get'}
         variants[r]={'directory':base}
-        if r in suppressed:
+        if artifact.taint.integrity>=IntegrityTaint.QUARANTINED_INJECTION:
+            unsupported.add(r);reasons[r]='quarantined_injection';return
+        if r in suppressed and not allow_suppressed:
             if query is not None:base['reason']='query_not_selected'
-            continue
+            return
         try:
             if len(raw)>MAX_EXPANSION:raise InvalidRequest('expansion_source_over_1mib')
             text=raw.decode('utf-8')
         except UnicodeError:
-            unsupported.add(r);reasons[r]='non_utf8_text';continue
+            unsupported.add(r);reasons[r]='non_utf8_text';return
         except InvalidRequest:
-            unsupported.add(r);reasons[r]='expansion_source_over_1mib';continue
-        front={};prose=text
-        if text.startswith('---\n') or text.startswith('---\r\n'):
-            lines=text.splitlines();end=next((i for i in range(1,len(lines)) if lines[i].strip()=='---'),None)
-            if end is not None:prose='\n'.join(lines[end+1:])
-        elif artifact.media_type=='application/json':
-            try:
-                loaded=json.loads(text)
-                if isinstance(loaded,dict):front=loaded
-            except ValueError:pass
-        l0,l1=excerpt_from_page(front,prose)
+            unsupported.add(r);reasons[r]='expansion_source_over_1mib';return
+        if ('"in_session_scope"' in text or '"memory_scope"' in text or '"scope_key"' in text) and text.lstrip().startswith('{'):
+            try:parsed_json=json.loads(text)
+            except ValueError:parsed_json=None
+            if isinstance(parsed_json,dict):
+                enforce_entry_scope_authorization(
+                    scope,parsed_json,clock=store.clock,active_grants=active_grants,
+                    trusted_grant_source=(artifact.taint.integrity<=IntegrityTaint.USER_DIRECT),
+                    context=f'brief.evidence:{r.name}@{r.revision}',
+                )
+        cached_excerpts=(
+            precompute_cache.get_l1_preview(scope,snapshot,r,artifact.sha256,budget_profile=budget_profile)
+            if precompute_cache is not None else None
+        )
+        if cached_excerpts is not None:
+            l0,l1=cached_excerpts
+        else:
+            l0,l1=extract_layered_excerpts(raw,artifact.media_type)
         variants[r]['L2']={**base,'tier':'L2','text':text,'media_type':artifact.media_type,'preview':False}
         for tier,excerpt in (('L0',l0),('L1',l1)):
             if excerpt:variants[r][tier]={**base,'tier':tier,'text':excerpt,'media_type':artifact.media_type,'preview':True,'reason':'coverage_before_depth'}
+
+    for r in exposed:
+        _populate_variant(r)
     for r in forced:
         if 'L2' not in variants[r]:raise InvalidRequest('Required/requested evidence '+r.name+' cannot be injected whole; '+reasons.get(r,'unsupported'))
         tiers[r]='L2'
@@ -133,6 +183,8 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         for row in bundle.ledger['requirements']:
             if row['status']=='active':bridge_rows.append(row)
     explanation=trace(store,scope,snapshot,trace_offset,trace_limit) if include_trace else None
+    sufficiency_dict=None
+    escalated_set=set()
 
     def rendered():
         selected={r for r in exposed if tiers[r]=='L2'}
@@ -140,6 +192,8 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
             value={**variants[r][tiers[r]]}
             if r in forced:
                 value['reason']='requested_group' if find(r) in requested_roots and len(components[find(r)])>1 else ('requested' if r in requested else 'required_group' if len(components[find(r)])>1 else 'required')
+            elif r in escalated_set:
+                value['reason']='sufficiency_escalated'
             elif len(components[find(r)])>1 and any(member in unsupported for member in components[find(r)]):
                 value['reason']='group_contains_unsupported'
                 if r in reasons:value['unsupported_reason']=reasons[r]
@@ -173,6 +227,7 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
                 'origin':make_origin('rail-brief:'+snapshot,['rail-snapshot:'+snapshot],'context_brief',False),
                 'required':required_rows,'optional':optional_rows,'navigation':navigation,'loss':losses,'bridge':origin,
                 **({'explanation':explanation} if include_trace else {}),
+                **({'sufficiency':sufficiency_dict} if sufficiency_dict is not None else {}),
                 'budget':budget,'unit':compiler.unit,'preview_boundary':'L0/L1_are_extracts_not_full_evidence; only_L2_loaded_whole'}
     def size():return compiler._size(canonical(rendered()))
     # Compact trace first; fixed task/required data is never silently removed.
@@ -209,6 +264,87 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         costs={tier:sum(len(variants[r].get(tier,variants[r]['directory']).get('text','').encode()) for r in members if r in variants) for tier in ('L0','L1','L2')}
         candidates.append((root,costs))
     assign_tiers(candidates,promote)
+
+    if effective_check and full_state_for_sufficiency is not None:
+        from .sufficiency import (
+            EvidenceRecord,
+            evaluate_sufficiency,
+            extract_bridge_requirements,
+            rank_escalation_candidates,
+        )
+        bridge_reqs=extract_bridge_requirements(store,scope,full_state_for_sufficiency)
+        def _brief_loaded_records():
+            recs=[]
+            for r in refs:
+                if r not in exposed or r not in variants:continue
+                t=tiers[r]
+                item=variants[r][t]
+                recs.append(EvidenceRecord(ref=r,text=str(item.get('text','')),tier=t,required=bool(by_ref[r]['required']),media_type=str(item.get('media_type','')),source_bytes=int(item.get('source_bytes',0))))
+            return recs
+
+        escalated_list=[];blocked_list=[]
+        suff_report=evaluate_sufficiency(full_state_for_sufficiency,_brief_loaded_records(),bridge_requirements=bridge_reqs)
+        if auto_escalate_sufficiency and suff_report.status=='insufficient':
+            cand_records=[]
+            for r in refs:
+                if r in exposed and tiers.get(r) in ('L1','L2'):continue
+                _populate_variant(r,allow_suppressed=True)
+                if r in unsupported or 'L2' not in variants.get(r,{}):continue
+                l2=variants[r]['L2']
+                cand_records.append(EvidenceRecord(ref=r,text=str(l2.get('text','')),tier='L2',required=bool(by_ref[r]['required']),media_type=str(l2.get('media_type','')),source_bytes=int(l2.get('source_bytes',0))))
+            ranked=rank_escalation_candidates(full_state_for_sufficiency,suff_report,cand_records,bridge_requirements=bridge_reqs)
+            tried_roots=set()
+            for _,cand_ref in ranked:
+                if suff_report.status=='sufficient':break
+                root=find(cand_ref)
+                if root in tried_roots:continue
+                tried_roots.add(root)
+                members=components[root]
+                for m in members:_populate_variant(m,allow_suppressed=True)
+                if any(m in unsupported for m in members):continue
+                prev_exposed=set(exposed);prev_displayed=list(displayed);prev_tiers=dict(tiers);prev_esc=set(escalated_set)
+                promoted_ok=False
+                for target_tier in ('L2','L1'):
+                    if any(target_tier not in variants.get(m,{}) for m in members):continue
+                    for m in members:
+                        exposed.add(m)
+                        if m not in displayed and not by_ref[m]['required']:displayed.append(m)
+                        tiers[m]=target_tier if LEVEL[tiers.get(m,'directory')]<LEVEL[target_tier] else tiers[m]
+                        escalated_set.add(m)
+                    trial_esc=tuple(dict.fromkeys([*escalated_list,*members]))
+                    trial_report=evaluate_sufficiency(full_state_for_sufficiency,_brief_loaded_records(),bridge_requirements=bridge_reqs,escalated_refs=trial_esc,budget_blocked_refs=tuple(blocked_list))
+                    sufficiency_dict=trial_report.to_dict()
+                    if size()<=budget:
+                        if target_tier=='L1' and len(trial_report.remaining_gaps)>=len(suff_report.remaining_gaps):
+                            exposed.clear();exposed.update(prev_exposed)
+                            displayed[:]=prev_displayed;tiers.clear();tiers.update(prev_tiers)
+                            escalated_set.clear();escalated_set.update(prev_esc)
+                            continue
+                        for m in members:
+                            if m not in escalated_list:escalated_list.append(m)
+                        suff_report=trial_report;promoted_ok=True;break
+                    exposed.clear();exposed.update(prev_exposed)
+                    displayed[:]=prev_displayed;tiers.clear();tiers.update(prev_tiers)
+                    escalated_set.clear();escalated_set.update(prev_esc)
+                if not promoted_ok:
+                    for m in members:
+                        if m not in blocked_list:blocked_list.append(m)
+            suff_report=evaluate_sufficiency(full_state_for_sufficiency,_brief_loaded_records(),bridge_requirements=bridge_reqs,escalated_refs=tuple(escalated_list),budget_blocked_refs=tuple(blocked_list))
+        sufficiency_dict=suff_report.to_dict()
+        while size()>budget:
+            reduced=False
+            for name in (('steps','actions') if include_trace else ()):
+                value=explanation[name]
+                if value['entries']:
+                    value['entries'].pop();value['next_offset']=value['offset']+len(value['entries']);reduced=True;break
+            if reduced:continue
+            drop_cands=[r for r in reversed(displayed) if r not in forced and r not in escalated_set and r in exposed]
+            if not drop_cands:raise BudgetExceeded('Brief and sufficiency metadata exceed budget; increase it')
+            r=drop_cands[0];exposed.remove(r);displayed.remove(r)
+            if r in page:page.remove(r)
+            suff_report=evaluate_sufficiency(full_state_for_sufficiency,_brief_loaded_records(),bridge_requirements=bridge_reqs,escalated_refs=tuple(escalated_list),budget_blocked_refs=tuple(blocked_list))
+            sufficiency_dict=suff_report.to_dict()
+
     value=rendered();body=canonical(value);selected=tuple(r for r in refs if r in exposed and tiers[r]=='L2')
     return Packet(snapshot,target,body,digest(body.encode()),compiler._size(body),budget,compiler.unit,selected,tuple(r for r in refs if r not in selected))
 

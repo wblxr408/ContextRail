@@ -78,6 +78,16 @@ class ReadHeat:
         heat = 0 if ref in pinned else self.for_ref(ref)[2]
         return (True, True, -entry["priority"], -heat, ref_sort_key(ref))
 
+    def hot_refs(self, state, *, limit=20, exclude_required=False):
+        """Return top-ranked snapshot refs for opt-in idle precomputation."""
+        integer(limit, 1)
+        entries = list(state.get("evidence", ()))
+        if exclude_required:
+            req = required_group_refs(state)
+            entries = [e for e in entries if Ref(**e["ref"]) not in req]
+        ranked = nsmallest(limit, entries, key=self.entry_key)
+        return [Ref(**entry["ref"]) for entry in ranked]
+
 
 def group_components(groups):
     """Join groups that share evidence so ranked prefetch cannot split them."""
@@ -129,7 +139,7 @@ def _bridge_authority(ref):
     return name in {"manifest", "ledger", "resume-intent"} or name.startswith("sources/")
 
 
-def read_heat(store, scope, snapshot, *, offset=0, limit=20, budget=8192):
+def read_heat(store, scope, snapshot, *, offset=0, limit=20, budget=8192, warm_cache=None):
     integer(offset)
     integer(limit, 1)
     integer(budget, 1)
@@ -175,13 +185,19 @@ def read_heat(store, scope, snapshot, *, offset=0, limit=20, budget=8192):
                 suggestion = "review_for_deprioritization_or_merge"
             else:
                 suggestion = None
-            report["entries"].append({
+            row_entry = {
                 "ref": entry["ref"], "priority": entry["priority"],
                 "observed_reads": count if count else None, "last_read_at": latest,
                 "score": round(score, 8) if count else None,
                 "heat_state": "observed_older" if older else "observed_recent" if count else "unobserved",
                 "suggestion": suggestion, "protection_reasons": sorted(reasons),
-            })
+            }
+            if warm_cache is not None:
+                if hasattr(warm_cache, "is_warm"):
+                    row_entry["warm_cache_hit"] = bool(warm_cache.is_warm(ref))
+                elif hasattr(warm_cache, "contains"):
+                    row_entry["warm_cache_hit"] = bool(warm_cache.contains(scope.key, ref))
+            report["entries"].append(row_entry)
             position = offset + len(report["entries"])
             report["next_offset"] = position if position < total else None
             if len(canonical(report).encode("utf-8")) > budget:
