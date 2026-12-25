@@ -30,10 +30,11 @@ import sqlite3
 from typing import Any, Iterable, Literal, Sequence
 
 from .context import Compiler
-from .errors import InvalidRequest, RailError
+from .errors import InvalidRequest, RailError, Unavailable
 from .experience import _action as _experience_action
 from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, digest, integer, ref_sort_key
 from .store import Store
+from .taint import IntegrityTaint, content_rule_for
 
 MaskRule = Literal["expired_revision", "superseded_test", "redundant_echo"]
 
@@ -1403,6 +1404,7 @@ class _MaskedCompiler(Compiler):
         query,
         automatic,
         oversized,
+        **kwargs,
     ):
         context_budget = budget - reserve
         if oversized and self._materialized_masks:
@@ -1428,9 +1430,10 @@ class _MaskedCompiler(Compiler):
             query,
             automatic,
             oversized,
+            **kwargs,
         )
 
-    def _load(self, scope: Scope, ref: Ref, entry: dict) -> dict:
+    def _load(self, scope: Scope, ref: Ref, entry: dict, *, version_two: bool = False) -> dict:
         if (
             ref not in self._requested
             and not entry.get("required")
@@ -1439,13 +1442,35 @@ class _MaskedCompiler(Compiler):
             stub = self._materialized_masks.get(ref)
             if stub is not None:
                 artifact = self.store._read_page(scope, ref)
-                return {
-                    **entry,
+                if artifact.taint.integrity >= IntegrityTaint.QUARANTINED_INJECTION:
+                    raise Unavailable("Quarantined artifact cannot be loaded into context packet.")
+                if not version_two:
+                    return {
+                        **entry,
+                        "media_type": artifact.media_type,
+                        "trust": "untrusted_evidence",
+                        "text": stub.stub_text,
+                    }
+                page: dict[str, Any] = {
+                    "ref": entry["ref"],
+                    "required": entry["required"],
+                    "sha256": entry["sha256"],
                     "media_type": artifact.media_type,
-                    "trust": "untrusted_evidence",
+                    "observation_provenance": artifact.taint.observation_provenance,
+                    "integrity_taint": artifact.taint.integrity_name,
+                    "content_rule": content_rule_for(artifact.taint),
                     "text": stub.stub_text,
                 }
-        return super()._load(scope, ref, entry)
+                if entry.get("cache_stable", False):
+                    page["cache_stable"] = True
+                if not entry.get("current", True):
+                    page["current"] = False
+                if artifact.taint.confidentiality:
+                    page["confidentiality"] = sorted(artifact.taint.confidentiality)
+                if artifact.taint.declassified_by is not None:
+                    page["declassified_by"] = artifact.taint.declassified_by
+                return page
+        return super()._load(scope, ref, entry, version_two=version_two)
 
 
 def compile_with_masks(
