@@ -216,10 +216,10 @@ class SchemaV12MigrationTests(unittest.TestCase):
             db_path = Path(tmp) / "v11.sqlite3"
             scope, sid, sum_id = self._create_real_v11_db(db_path)
 
-            # First open: migrates v11 -> v12
+            # First open: migrates v11 -> current schema (>= v12)
             with Store(db_path) as store:
-                self.assertEqual(CORE_SCHEMA_VERSION, 12)
-                self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], 12)
+                self.assertGreaterEqual(CORE_SCHEMA_VERSION, 12)
+                self.assertEqual(store.db.execute("PRAGMA user_version").fetchone()[0], CORE_SCHEMA_VERSION)
                 art = store.get(scope, Ref("tool.txt", 1))
                 self.assertEqual(art.content, b"legacy external tool payload")
                 self.assertEqual(art.taint.integrity, IntegrityTaint.EXTERNAL_UNTRUSTED)
@@ -237,7 +237,7 @@ class SchemaV12MigrationTests(unittest.TestCase):
 
             # Reopen: idempotent migration succeeds with zero data corruption
             with Store(db_path) as reopened:
-                self.assertEqual(reopened.db.execute("PRAGMA user_version").fetchone()[0], 12)
+                self.assertEqual(reopened.db.execute("PRAGMA user_version").fetchone()[0], CORE_SCHEMA_VERSION)
                 self.assertEqual(reopened.get(scope, Ref("tool.txt", 1)).taint.integrity,
                                  IntegrityTaint.EXTERNAL_UNTRUSTED)
 
