@@ -13,12 +13,14 @@ import math
 from pathlib import Path
 import sqlite3
 import time
-from typing import Callable, Iterator
+from typing import Any, Callable, Iterator
 import uuid
 
 from .errors import AccessDenied, Conflict, IntegrityError, InvalidRequest, NotFound, StaleSnapshot, Unavailable
 from .models import (Artifact, Compaction, Handoff, Lease, Ref, RequestUsage, Scope, Selection, SelectionGroup,
                      Summary, Target, TaskStateItem, UsageRecord, canonical, digest, identifier, integer, unicode_text)
+from .taint import (DEFAULT_SUMMARY_TAINT, DEFAULT_UNTRUSTED_TAINT, DeclassificationRecord, IntegrityTaint,
+                    TaintLabel, sanitize_compaction_text)
 
 
 SCHEMA_V1 = """
@@ -149,7 +151,7 @@ CREATE TABLE evidence_index_state (
 );
 """
 APPLICATION_ID = 0x43524C31
-CORE_SCHEMA_VERSION = 11
+CORE_SCHEMA_VERSION = 12
 SUPPORTED_SCHEMA_VERSIONS = frozenset(range(1, CORE_SCHEMA_VERSION + 1))
 SCHEMA_V11 = """
 ALTER TABLE request_usage ADD COLUMN timestamp REAL;
@@ -160,6 +162,32 @@ ALTER TABLE request_usage ADD COLUMN tool_calls INTEGER;
 ALTER TABLE request_usage ADD COLUMN retries INTEGER;
 ALTER TABLE request_usage ADD COLUMN error_code TEXT;
 ALTER TABLE request_usage ADD COLUMN strategy TEXT;
+"""
+SCHEMA_V12 = """
+CREATE TABLE IF NOT EXISTS declassifications (
+ id TEXT NOT NULL, scope TEXT NOT NULL REFERENCES tasks(scope),
+ target_sha256 TEXT NOT NULL, from_taint TEXT NOT NULL, to_taint TEXT NOT NULL,
+ actor TEXT NOT NULL, reason TEXT NOT NULL, granted_at REAL NOT NULL, expires_at REAL,
+ PRIMARY KEY(scope,id)
+);
+CREATE INDEX IF NOT EXISTS declassifications_scope_target
+ ON declassifications(scope,target_sha256,granted_at);
+CREATE TABLE IF NOT EXISTS snapshot_taints (
+ scope TEXT NOT NULL REFERENCES tasks(scope), snapshot TEXT NOT NULL,
+ name TEXT NOT NULL, revision INTEGER NOT NULL, taint_sha256 TEXT NOT NULL,
+ PRIMARY KEY(scope,snapshot,name,revision),
+ FOREIGN KEY(scope,snapshot) REFERENCES snapshots(scope,id)
+);
+CREATE TABLE IF NOT EXISTS completed_reads (
+ scope TEXT NOT NULL REFERENCES tasks(scope), id TEXT NOT NULL,
+ tool TEXT NOT NULL, args_json TEXT NOT NULL,
+ artifact_name TEXT NOT NULL, artifact_revision INTEGER NOT NULL,
+ artifact_start INTEGER NOT NULL DEFAULT 0, artifact_end INTEGER,
+ sha256 TEXT NOT NULL, recorded_at REAL NOT NULL,
+ PRIMARY KEY(scope,id)
+);
+CREATE INDEX IF NOT EXISTS completed_reads_scope_artifact
+ ON completed_reads(scope,artifact_name,artifact_revision);
 """
 # Snapshot body schemas this build can read.  v2 adds selection_groups; a body
 # whose schema is not listed here is refused by load_snapshot rather than
@@ -196,6 +224,7 @@ class Store:
                     from .accounting import SCHEMA_V10
                     self._apply_schema(SCHEMA_V10)
                     self._apply_schema(SCHEMA_V11)
+                    self._apply_schema_v12()
                     self.db.execute(f"PRAGMA user_version={CORE_SCHEMA_VERSION}")
                     self.db.execute(f"PRAGMA application_id={APPLICATION_ID}")
                 elif application_id != APPLICATION_ID:
@@ -224,6 +253,8 @@ class Store:
                         self._apply_schema(SCHEMA_V10)
                     if version < 11:
                         self._apply_schema(SCHEMA_V11)
+                    if version < 12:
+                        self._apply_schema_v12()
                     self.db.execute(f"PRAGMA user_version={CORE_SCHEMA_VERSION}")
                 from .indexing import initialize
                 initialize(self)
@@ -265,6 +296,28 @@ class Store:
             if statement.strip():
                 self.db.execute(statement)
 
+    def _apply_schema_v12(self) -> None:
+        """Idempotent v12 migration: taint columns, conservative legacy backfill, declassifications, ledgers."""
+        artifact_cols = {row["name"] for row in self.db.execute("PRAGMA table_info(artifacts)")}
+        if "taint_json" not in artifact_cols:
+            self.db.execute("ALTER TABLE artifacts ADD COLUMN taint_json TEXT")
+        self.db.execute(
+            "UPDATE artifacts SET taint_json=? WHERE taint_json IS NULL OR trim(taint_json)=''",
+            (DEFAULT_UNTRUSTED_TAINT.to_json(),),
+        )
+        summary_cols = {row["name"] for row in self.db.execute("PRAGMA table_info(summaries)")}
+        if "taint_json" not in summary_cols:
+            self.db.execute("ALTER TABLE summaries ADD COLUMN taint_json TEXT")
+        self.db.execute(
+            "UPDATE summaries SET taint_json=? WHERE taint_json IS NULL OR trim(taint_json)=''",
+            (DEFAULT_SUMMARY_TAINT.to_json(),),
+        )
+        action_cols = {row["name"] for row in self.db.execute("PRAGMA table_info(actions)")}
+        for col, col_type in (("tool", "TEXT"), ("args_json", "TEXT"), ("result_digest", "TEXT")):
+            if col not in action_cols:
+                self.db.execute(f"ALTER TABLE actions ADD COLUMN {col} {col_type}")
+        self._apply_schema(SCHEMA_V12)
+
     def __enter__(self) -> "Store":
         return self
 
@@ -295,6 +348,7 @@ class Store:
         # One bounded cache per consistent view. Never carry payloads between requests.
         self._read_cache = {}
         self._read_cache_bytes = 0
+        self._read_declassifications = None
         try:
             yield
             self.db.commit()
@@ -304,6 +358,7 @@ class Store:
         finally:
             self._read_cache = None
             self._read_cache_bytes = 0
+            self._read_declassifications = None
 
     def _task(self, scope: Scope) -> sqlite3.Row:
         row = self.db.execute("SELECT * FROM tasks WHERE scope=?", (scope.key,)).fetchone()
@@ -365,8 +420,47 @@ class Store:
             raise Conflict("Task writes are frozen during handoff.")
         return task
 
+    def _enforce_control_plane_write_lock(
+        self,
+        scope: Scope,
+        *,
+        source_summary: str | Summary | None = None,
+        source_taint: TaintLabel | None = None,
+        source_refs: tuple[Ref, ...] = (),
+    ) -> None:
+        """A2AB-12 control-plane write lock: block integrity > USER_DIRECT from writing task control state."""
+        taints_to_check: list[TaintLabel] = []
+        if source_summary is not None:
+            if isinstance(source_summary, Summary):
+                summary_obj = source_summary
+            elif isinstance(source_summary, str):
+                summary_obj = self.summary(scope, source_summary)
+            else:
+                raise InvalidRequest("source_summary must be a Summary or summary ID.")
+            taints_to_check.append(summary_obj.taint)
+        if source_taint is not None:
+            if not isinstance(source_taint, TaintLabel):
+                raise InvalidRequest("source_taint must be a TaintLabel.")
+            taints_to_check.append(source_taint)
+        if source_refs:
+            if not isinstance(source_refs, (tuple, list)) or any(not isinstance(r, Ref) for r in source_refs):
+                raise InvalidRequest("source_refs must be a sequence of Ref objects.")
+            for ref in source_refs:
+                taints_to_check.append(self.get(scope, ref).taint)
+        for label in taints_to_check:
+            if label.integrity > IntegrityTaint.USER_DIRECT:
+                with self.transaction():
+                    self._event(scope, "control_plane.write_blocked", source_integrity=label.integrity_name)
+                raise AccessDenied(
+                    f"Control-plane write lock rejected source with taint '{label.integrity_name}'; "
+                    "tainted summaries or external data cannot write task objective, constraints, or acceptance."
+                )
+
     def update_task(self, scope: Scope, lease: Lease, *, expected_version: int, objective: str,
-                    constraints: tuple[str, ...], acceptance: tuple[str, ...]) -> int:
+                    constraints: tuple[str, ...], acceptance: tuple[str, ...],
+                    source_summary: str | Summary | None = None,
+                    source_taint: TaintLabel | None = None,
+                    source_refs: tuple[Ref, ...] = ()) -> int:
         """Explicit host-authored requirement revision, invalidating older snapshots."""
         integer(expected_version)
         if not isinstance(objective, str) or not objective.strip():
@@ -374,6 +468,9 @@ class Store:
         unicode_text(objective)
         constraints_json = canonical(self._text_list(constraints))
         acceptance_json = canonical(self._text_list(acceptance))
+        self._enforce_control_plane_write_lock(
+            scope, source_summary=source_summary, source_taint=source_taint, source_refs=source_refs
+        )
         with self.transaction():
             task = self._lease(scope, lease)
             if task["version"] != expected_version:
@@ -439,26 +536,28 @@ class Store:
                         (scope.key, target.session, target.provider, target.model))
 
     def put(self, scope: Scope, lease: Lease, name: str, content: bytes, *, expected_revision: int,
-            media_type: str = "text/plain; charset=utf-8", expires_at: float | None = None) -> Ref:
+            media_type: str = "text/plain; charset=utf-8", expires_at: float | None = None,
+            taint: TaintLabel | None = None, caller: str = "host") -> Ref:
         with self.transaction():
             self._lease(scope, lease)
             return self._put(scope, name, content, expected_revision=expected_revision,
-                             media_type=media_type, expires_at=expires_at)
+                             media_type=media_type, expires_at=expires_at, taint=taint, caller=caller)
 
-    def put_many(self, scope: Scope, lease: Lease, artifacts: list[dict]) -> tuple[Ref, ...]:
+    def put_many(self, scope: Scope, lease: Lease, artifacts: list[dict], *, caller: str = "host") -> tuple[Ref, ...]:
         """Publish a related set atomically, with the same fencing as individual puts."""
         if not isinstance(artifacts, list) or not artifacts:
             raise InvalidRequest("Expected a nonempty artifact batch.")
-        allowed = {"name", "content", "expected_revision", "media_type", "expires_at"}
+        allowed = {"name", "content", "expected_revision", "media_type", "expires_at", "taint"}
         for item in artifacts:
             if not isinstance(item, dict) or not {"name", "content", "expected_revision"} <= item.keys() or item.keys() - allowed:
                 raise InvalidRequest("Invalid artifact batch entry.")
         with self.transaction():
             self._lease(scope, lease)
-            return tuple(self._put(scope, **item) for item in artifacts)
+            return tuple(self._put(scope, caller=caller, **item) for item in artifacts)
 
     def _put(self, scope: Scope, name: str, content: bytes, *, expected_revision: int,
-             media_type: str = "text/plain; charset=utf-8", expires_at: float | None = None) -> Ref:
+             media_type: str = "text/plain; charset=utf-8", expires_at: float | None = None,
+             taint: TaintLabel | None = None, caller: str = "host") -> Ref:
         """Write within the caller's transaction; never use without lease fencing."""
         identifier(name)
         identifier(media_type)
@@ -468,14 +567,27 @@ class Store:
         if expires_at is not None and (type(expires_at) not in (float, int) or not math.isfinite(expires_at)
                                        or expires_at <= self.clock()):
             raise InvalidRequest("Expiry must be a finite future timestamp.")
+        if taint is None:
+            label = DEFAULT_UNTRUSTED_TAINT
+        else:
+            if not isinstance(taint, TaintLabel):
+                raise InvalidRequest("Artifact taint must be a TaintLabel.")
+            if taint.declassified_by is not None:
+                raise AccessDenied("Declassification cannot be self-declared on artifact write; use Store.declassify().")
+            if taint.integrity <= IntegrityTaint.USER_DIRECT and caller not in ("host", "human"):
+                raise AccessDenied("Only trusted host entrypoints may supply HOST_ATTESTED or USER_DIRECT taint.")
+            label = taint
         sha = digest(content)
         current = self.db.execute("SELECT revision FROM heads WHERE scope=? AND name=?", (scope.key, name)).fetchone()
         if (current[0] if current else 0) != expected_revision:
             raise Conflict("Artifact head changed; reload before writing.")
         revision = expected_revision + 1
         self.db.execute("INSERT OR IGNORE INTO blobs VALUES(?,?,?)", (scope.key, sha, content))
-        self.db.execute("INSERT INTO artifacts VALUES(?,?,?,?,?,?,?,0)",
-                        (scope.key, name, revision, sha, len(content), media_type, expires_at))
+        self.db.execute(
+            "INSERT INTO artifacts(scope,name,revision,sha256,size,media_type,expires,invalidated,taint_json) "
+            "VALUES(?,?,?,?,?,?,?,0,?)",
+            (scope.key, name, revision, sha, len(content), media_type, expires_at, label.to_json()),
+        )
         self.db.execute("INSERT INTO heads VALUES(?,?,?) ON CONFLICT(scope,name) DO UPDATE SET revision=excluded.revision",
                         (scope.key, name, revision))
         from .indexing import update
@@ -483,7 +595,8 @@ class Store:
         from .timeline import update as update_timeline
         update_timeline(self,scope,name,revision,content)
         self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
-        self._event(scope, "artifact.created", revision=revision, bytes=len(content))
+        self._event(scope, "artifact.created", revision=revision, bytes=len(content),
+                    taint_integrity=label.integrity_name)
         return Ref(name, revision)
 
     def _check_available(self, row):
@@ -497,15 +610,66 @@ class Store:
         content = row["content"]
         if content is None or digest(content) != row["sha256"] or len(content) != row["size"]:
             raise IntegrityError("Artifact integrity check failed.")
+        if "taint_json" in row.keys():
+            TaintLabel.from_json(row["taint_json"])
+
+    def _declassification_rows(self, scope: Scope) -> dict[str, list[sqlite3.Row]]:
+        cache = getattr(self, "_read_declassifications", None)
+        cache_key = (scope.key, self.db.total_changes)
+        if self.db.in_transaction and cache is not None and cache[0] == cache_key:
+            return cache[1]
+        grouped: dict[str, list[sqlite3.Row]] = {}
+        try:
+            rows = self.db.execute(
+                "SELECT id,target_sha256,from_taint,to_taint,actor,reason,granted_at,expires_at "
+                "FROM declassifications WHERE scope=? ORDER BY granted_at DESC, rowid DESC",
+                (scope.key,),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            # Unmigrated legacy database opened via Store.__new__ before Store(path) migration.
+            return grouped
+        for row in rows:
+            grouped.setdefault(row["target_sha256"], []).append(row)
+        if self.db.in_transaction and hasattr(self, "_read_declassifications"):
+            self._read_declassifications = (cache_key, grouped)
+        return grouped
+
+    def _resolve_taint(self, scope: Scope, sha256: str, raw_taint_json: Any) -> TaintLabel:
+        base = TaintLabel.from_json(raw_taint_json)
+        candidates = self._declassification_rows(scope).get(sha256)
+        if not candidates:
+            return base
+        now = self.clock()
+        for row in candidates:
+            if row["actor"] != "human":
+                continue
+            expires_at = row["expires_at"]
+            if expires_at is not None and expires_at <= now:
+                continue
+            from_taint = TaintLabel.from_json(row["from_taint"])
+            if from_taint.integrity != base.integrity:
+                continue
+            to_taint = TaintLabel.from_json(row["to_taint"])
+            return TaintLabel(
+                integrity=to_taint.integrity,
+                confidentiality=base.confidentiality | to_taint.confidentiality,
+                observation_provenance=to_taint.observation_provenance,
+                lineage=base.lineage,
+                declassified_by=f"human:{row['id']}",
+            )
+        return base
 
     @staticmethod
     def _check_range(ref, size):
         if ref.start > size or (ref.end is not None and ref.end > size):
             raise InvalidRequest("Evidence byte range is outside the artifact.")
 
-    @staticmethod
-    def _slice(row, ref):
-        return Artifact(ref, row["sha256"], row["size"], row["media_type"], row["content"][ref.start:ref.end])
+    def _slice(self, scope: Scope, row, ref: Ref) -> Artifact:
+        if "taint_json" in row.keys():
+            label = self._resolve_taint(scope, row["sha256"], row["taint_json"])
+        else:
+            label = DEFAULT_UNTRUSTED_TAINT
+        return Artifact(ref, row["sha256"], row["size"], row["media_type"], row["content"][ref.start:ref.end], label)
 
     def _remember(self, key, row):
         cache = getattr(self, "_read_cache", None)
@@ -525,14 +689,14 @@ class Store:
         pinned = {(ref.name, ref.revision) for ref in requested}
         for group in state.get("selection_groups", ()):
             pinned.update((item["name"], item["revision"]) for item in group["members"])
-        for ref, selection, row in self._snapshot_rows(scope, state, True):
+        for ref, selection, row in self._snapshot_rows(scope, state, True, sid=sid):
             key = ref.name, ref.revision
             end = row["size"] if ref.end is None else ref.end
             if (optional_limit is not None and not selection["required"] and key not in pinned
                     and end - ref.start > optional_limit):
                 oversized.add(ref)
                 continue
-            pages.setdefault(key, {})[ref] = self._slice(row, ref), row["expires"]
+            pages.setdefault(key, {})[ref] = self._slice(scope, row, ref), row["expires"]
         previous = getattr(self, "_active_pages", None)
         self._active_pages = (scope.key, self.db.total_changes, pages)
         try:
@@ -554,7 +718,7 @@ class Store:
                         start = ref.start - parent.start
                         end = None if ref.end is None else ref.end - parent.start
                         cached = (Artifact(ref, source.sha256, source.size, source.media_type,
-                                           source.content[start:end]), expires)
+                                           source.content[start:end], source.taint), expires)
                         break
             if cached is not None:
                 artifact, expires = cached
@@ -577,22 +741,34 @@ class Store:
         else:
             self._check_available(row)
         self._check_range(ref, row["size"])
-        return self._slice(row, ref)
+        return self._slice(scope, row, ref)
 
-    def _revision_rows(self, scope, revisions):
+    def _revision_rows(self, scope, revisions, *, sid: str | None = None):
         """Stream one row per requested revision, including missing heads and missing blobs."""
         keys = iter(revisions)
-        # Two parameters per pair plus scope. Stay below SQLite's legacy 999 limit.
+        # Two parameters per pair plus scope (and optional sid). Stay below SQLite's legacy 999 limit.
         while batch := list(islice(keys, 400)):
             values = ",".join(["(?,?)"] * len(batch))
-            yield from self.db.execute(
-                f"WITH wanted(name,revision) AS (VALUES {values}) "
-                "SELECT w.name,w.revision,a.sha256,a.size,a.media_type,a.expires,a.invalidated,"
-                "h.revision AS head,b.content FROM wanted w "
-                "LEFT JOIN artifacts a ON a.scope=? AND a.name=w.name AND a.revision=w.revision "
-                "LEFT JOIN heads h ON h.scope=a.scope AND h.name=a.name "
-                "LEFT JOIN blobs b ON b.scope=a.scope AND b.sha256=a.sha256",
-                (*chain.from_iterable(batch), scope.key))
+            if sid is None:
+                yield from self.db.execute(
+                    f"WITH wanted(name,revision) AS (VALUES {values}) "
+                    "SELECT w.name,w.revision,a.sha256,a.size,a.media_type,a.expires,a.invalidated,a.taint_json,"
+                    "h.revision AS head,b.content,NULL AS snapshot_taint_sha256 FROM wanted w "
+                    "LEFT JOIN artifacts a ON a.scope=? AND a.name=w.name AND a.revision=w.revision "
+                    "LEFT JOIN heads h ON h.scope=a.scope AND h.name=a.name "
+                    "LEFT JOIN blobs b ON b.scope=a.scope AND b.sha256=a.sha256",
+                    (*chain.from_iterable(batch), scope.key))
+            else:
+                yield from self.db.execute(
+                    f"WITH wanted(name,revision) AS (VALUES {values}) "
+                    "SELECT w.name,w.revision,a.sha256,a.size,a.media_type,a.expires,a.invalidated,a.taint_json,"
+                    "h.revision AS head,b.content,st.taint_sha256 AS snapshot_taint_sha256 FROM wanted w "
+                    "LEFT JOIN artifacts a ON a.scope=? AND a.name=w.name AND a.revision=w.revision "
+                    "LEFT JOIN heads h ON h.scope=a.scope AND h.name=a.name "
+                    "LEFT JOIN blobs b ON b.scope=a.scope AND b.sha256=a.sha256 "
+                    "LEFT JOIN snapshot_taints st ON st.scope=a.scope AND st.snapshot=? "
+                    "AND st.name=a.name AND st.revision=a.revision",
+                    (*chain.from_iterable(batch), scope.key, sid))
 
     def get_many(self, scope: Scope, refs) -> tuple[Artifact, ...]:
         """Return verified slices in request order, hashing each revision once."""
@@ -606,7 +782,7 @@ class Store:
             self._verify_row(row)
             for i in by_revision[row["name"], row["revision"]]:
                 self._check_range(refs[i], row["size"])
-                result[i] = self._slice(row, refs[i])
+                result[i] = self._slice(scope, row, refs[i])
         return tuple(result)
 
     def search(self, scope: Scope, query: str, *, limit: int = 20) -> list[Ref]:
@@ -630,7 +806,7 @@ class Store:
     def _current_rows(self, scope, limit=-1):
         # Walk the ordered heads index so SQLite need not sort a copy of all payloads.
         return self.db.execute(
-            "SELECT a.name,a.revision,a.sha256,a.size,a.expires,a.invalidated,a.media_type,b.content "
+            "SELECT a.name,a.revision,a.sha256,a.size,a.expires,a.invalidated,a.media_type,a.taint_json,b.content "
             "FROM heads h JOIN artifacts a ON a.scope=h.scope AND a.name=h.name AND a.revision=h.revision "
             "LEFT JOIN blobs b ON b.scope=a.scope AND b.sha256=a.sha256 "
             "WHERE h.scope=? AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?) "
@@ -680,6 +856,209 @@ class Store:
         ).fetchone()
         return int(row["count"])
 
+    def declassify(
+        self,
+        scope: Scope,
+        lease: Lease,
+        target: Ref | str,
+        *,
+        to_taint: TaintLabel,
+        actor: str,
+        reason: str,
+        expires_at: float | None = None,
+    ) -> DeclassificationRecord:
+        """Explicit human-only declassification bound strictly to (target_sha256, scope)."""
+        if actor != "human":
+            raise AccessDenied("Only an explicit human actor may declassify tainted data.")
+        if not isinstance(to_taint, TaintLabel):
+            raise InvalidRequest("Declassification target must be a TaintLabel.")
+        if to_taint.declassified_by is not None:
+            raise InvalidRequest("Declassification target must not pre-populate declassified_by.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason.encode("utf-8")) > 1024:
+            raise InvalidRequest("Provide a nonempty declassification reason of at most 1024 UTF-8 bytes.")
+        unicode_text(reason)
+        if expires_at is not None and (
+            type(expires_at) not in (float, int) or not math.isfinite(expires_at) or expires_at <= self.clock()
+        ):
+            raise InvalidRequest("Declassification expiry must be a finite future timestamp.")
+        with self.transaction():
+            self._lease(scope, lease)
+            if isinstance(target, Ref):
+                art = self.get(scope, target)
+                target_sha = art.sha256
+                from_taint = art.taint
+            elif isinstance(target, str):
+                identifier(target)
+                sum_row = self.db.execute(
+                    "SELECT sha256,taint_json FROM summaries WHERE scope=? AND id=?", (scope.key, target)
+                ).fetchone()
+                if sum_row is not None:
+                    target_sha = sum_row["sha256"]
+                    from_taint = self._resolve_taint(scope, target_sha, sum_row["taint_json"])
+                else:
+                    self._sha256(target)
+                    art_row = self.db.execute(
+                        "SELECT sha256,taint_json FROM artifacts WHERE scope=? AND sha256=? "
+                        "AND invalidated=0 ORDER BY revision DESC LIMIT 1",
+                        (scope.key, target),
+                    ).fetchone()
+                    if art_row is None:
+                        raise NotFound("Target artifact or summary not found in this scope.")
+                    target_sha = art_row["sha256"]
+                    from_taint = self._resolve_taint(scope, target_sha, art_row["taint_json"])
+            else:
+                raise InvalidRequest("Declassification target must be a Ref, summary ID, or SHA-256 digest.")
+            if to_taint.integrity >= from_taint.integrity:
+                raise InvalidRequest("Declassification must target a strictly lower integrity taint rank.")
+            rec_id = uuid.uuid4().hex
+            granted_at = self.clock()
+            self.db.execute(
+                "INSERT INTO declassifications(id,scope,target_sha256,from_taint,to_taint,actor,reason,granted_at,expires_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (rec_id, scope.key, target_sha, from_taint.to_json(), to_taint.to_json(),
+                 actor, reason.strip(), granted_at, expires_at),
+            )
+            self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
+            self._event(
+                scope, "taint.declassified",
+                declassification_id=rec_id,
+                target_sha256=target_sha,
+                from_integrity=from_taint.integrity_name,
+                to_integrity=to_taint.integrity_name,
+                actor=actor,
+                expires_at=expires_at,
+            )
+            return DeclassificationRecord(
+                id=rec_id, scope=scope.key, target_sha256=target_sha,
+                from_taint=from_taint, to_taint=to_taint, actor=actor,
+                reason=reason.strip(), granted_at=granted_at, expires_at=expires_at,
+            )
+
+    def verify_declassification(self, scope: Scope, declassification_id: str) -> DeclassificationRecord:
+        identifier(declassification_id)
+        self._task(scope)
+        row = self.db.execute(
+            "SELECT * FROM declassifications WHERE scope=? AND id=?", (scope.key, declassification_id)
+        ).fetchone()
+        if row is None:
+            raise NotFound("Declassification record not found in this scope.")
+        if row["actor"] != "human":
+            raise AccessDenied("Declassification record was not authorized by a human actor.")
+        if row["expires_at"] is not None and row["expires_at"] <= self.clock():
+            raise Unavailable("Declassification record has expired.")
+        return DeclassificationRecord(
+            id=row["id"], scope=row["scope"], target_sha256=row["target_sha256"],
+            from_taint=TaintLabel.from_json(row["from_taint"]),
+            to_taint=TaintLabel.from_json(row["to_taint"]),
+            actor=row["actor"], reason=row["reason"],
+            granted_at=row["granted_at"], expires_at=row["expires_at"],
+        )
+
+    def quarantine(self, scope: Scope, lease: Lease, ref: Ref, *, reason: str) -> None:
+        """Permanently elevate an artifact revision to QUARANTINED_INJECTION and invalidate snapshots."""
+        if not isinstance(ref, Ref):
+            raise InvalidRequest("Expected a Ref to quarantine.")
+        if not isinstance(reason, str) or not reason.strip() or len(reason.encode("utf-8")) > 1024:
+            raise InvalidRequest("Provide a nonempty quarantine reason of at most 1024 UTF-8 bytes.")
+        unicode_text(reason)
+        with self.transaction():
+            self._lease(scope, lease)
+            art = self.get(scope, ref)
+            q_label = TaintLabel(
+                integrity=IntegrityTaint.QUARANTINED_INJECTION,
+                confidentiality=art.taint.confidentiality,
+                observation_provenance=art.taint.observation_provenance,
+                lineage=art.taint.lineage,
+                declassified_by=None,
+            )
+            self.db.execute(
+                "UPDATE artifacts SET taint_json=? WHERE scope=? AND name=? AND revision=?",
+                (q_label.to_json(), scope.key, ref.name, ref.revision),
+            )
+            self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
+            self._event(scope, "taint.quarantined", revision=ref.revision, sha256=art.sha256)
+
+    def record_completed_read(
+        self,
+        scope: Scope,
+        lease: Lease,
+        *,
+        tool: str,
+        args: Any,
+        ref: Ref,
+        read_id: str | None = None,
+    ) -> dict:
+        """Record a host-executed read tool invocation linked to its stored artifact revision."""
+        identifier(tool)
+        if not isinstance(ref, Ref):
+            raise InvalidRequest("Completed read requires a Ref.")
+        if read_id is not None:
+            identifier(read_id)
+        try:
+            args_json = canonical(args)
+        except (TypeError, ValueError) as exc:
+            raise InvalidRequest("Completed read args must be JSON-serializable.") from exc
+        if len(args_json.encode("utf-8")) > 4096:
+            raise InvalidRequest("Completed read args exceed 4096 bytes.")
+        with self.transaction():
+            self._lease(scope, lease)
+            art = self.get(scope, ref)
+            rec_id = read_id or uuid.uuid4().hex
+            now = self.clock()
+            self.db.execute(
+                "INSERT INTO completed_reads"
+                "(scope,id,tool,args_json,artifact_name,artifact_revision,artifact_start,artifact_end,sha256,recorded_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(scope,id) DO NOTHING",
+                (scope.key, rec_id, tool, args_json, ref.name, ref.revision, ref.start, ref.end, art.sha256, now),
+            )
+            self._event(scope, "read.recorded", tool=tool, sha256=art.sha256)
+        return {
+            "id": rec_id,
+            "tool": tool,
+            "args": json.loads(args_json),
+            "ref": asdict(ref),
+            "sha256": art.sha256,
+            "current": True,
+        }
+
+    def completed_reads(self, scope: Scope) -> list[dict]:
+        """Return host-recorded completed reads with live current-head status."""
+        self._task(scope)
+        return self._completed_reads(scope)
+
+    def _completed_reads(self, scope: Scope) -> list[dict]:
+        now = self.clock()
+        rows = self.db.execute(
+            "SELECT r.id,r.tool,r.args_json,r.artifact_name,r.artifact_revision,r.artifact_start,"
+            "r.artifact_end,r.sha256,h.revision AS head_rev,a.invalidated,a.expires "
+            "FROM completed_reads r "
+            "LEFT JOIN heads h ON h.scope=r.scope AND h.name=r.artifact_name "
+            "LEFT JOIN artifacts a ON a.scope=r.scope AND a.name=r.artifact_name AND a.revision=r.artifact_revision "
+            "WHERE r.scope=? ORDER BY r.artifact_name,r.artifact_revision,r.tool,r.id",
+            (scope.key,),
+        ).fetchall()
+        result = []
+        for row in rows:
+            current = bool(
+                row["head_rev"] == row["artifact_revision"]
+                and row["invalidated"] == 0
+                and (row["expires"] is None or row["expires"] > now)
+            )
+            result.append({
+                "tool": row["tool"],
+                "args": json.loads(row["args_json"]),
+                "ref": {
+                    "name": row["artifact_name"],
+                    "revision": row["artifact_revision"],
+                    "start": row["artifact_start"],
+                    "end": row["artifact_end"],
+                },
+                "sha256": row["sha256"],
+                "current": current,
+            })
+        return result
+
     def invalidate(self, scope: Scope, lease: Lease, ref: Ref) -> None:
         with self.transaction():
             self._lease(scope, lease)
@@ -721,7 +1100,9 @@ class Store:
     def publish_context(self, scope: Scope, lease: Lease, artifacts: list[dict],
                         selections: tuple[Selection, ...], *, objective: str,
                         constraints: tuple[str, ...], acceptance: tuple[str, ...],
-                        expected_version: int, source_ref: Ref) -> str:
+                        expected_version: int, source_ref: Ref,
+                        source_summary: str | Summary | None = None,
+                        source_taint: TaintLabel | None = None) -> str:
         """Atomically publish a derived context and its source-bound navigation record."""
         integer(expected_version)
         if not isinstance(objective, str) or not objective.strip():
@@ -731,7 +1112,10 @@ class Store:
         acceptance_json = canonical(self._text_list(acceptance))
         if not isinstance(source_ref, Ref) or not isinstance(artifacts, list) or not artifacts:
             raise InvalidRequest("A publication requires source evidence and artifacts.")
-        allowed = {"name", "content", "expected_revision", "media_type", "expires_at"}
+        self._enforce_control_plane_write_lock(
+            scope, source_summary=source_summary, source_taint=source_taint
+        )
+        allowed = {"name", "content", "expected_revision", "media_type", "expires_at", "taint"}
         for item in artifacts:
             if not isinstance(item, dict) or not {"name", "content", "expected_revision"} <= item.keys() or item.keys() - allowed:
                 raise InvalidRequest("Invalid publication artifact.")
@@ -769,11 +1153,17 @@ class Store:
                 raise InvalidRequest("Selection group references evidence outside the snapshot.")
         task = self._lease(scope, lease)
         evidence = []
+        bound_taints: dict[tuple[str, int], str] = {}
         for selection in selections:
             artifact = self.get(scope, selection.ref)
+            if artifact.taint.integrity >= IntegrityTaint.QUARANTINED_INJECTION:
+                raise Unavailable("Quarantined artifact cannot be captured in a snapshot.")
             if selection.current:
                 self._check_head(scope, selection.ref)
             evidence.append({**asdict(selection), "sha256": artifact.sha256})
+            bound_taints[(selection.ref.name, selection.ref.revision)] = digest(
+                artifact.taint.to_json().encode("utf-8")
+            )
         task_state = [asdict(item) for item in self.task_state(scope)]
         body_map = {"schema": "contextrail.snapshot/v1", "scope": asdict(scope),
                     "version": task["version"], "objective": task["objective"],
@@ -787,6 +1177,14 @@ class Store:
         sid = uuid.uuid4().hex
         self.db.execute("INSERT INTO snapshots VALUES(?,?,?,?,?)",
                         (scope.key, sid, task["version"], body, digest(body.encode("utf-8"))))
+        if bound_taints and self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='snapshot_taints'"
+        ).fetchone() is not None:
+            for (art_name, art_rev), taint_sha in bound_taints.items():
+                self.db.execute(
+                    "INSERT INTO snapshot_taints(scope,snapshot,name,revision,taint_sha256) VALUES(?,?,?,?,?)",
+                    (scope.key, sid, art_name, art_rev, taint_sha),
+                )
         self._event(scope, "snapshot.created", snapshot=sid)
         return sid
 
@@ -812,7 +1210,7 @@ class Store:
 
     def load_snapshot(self, scope: Scope, sid: str, *, require_current: bool = True) -> dict:
         state = self._snapshot_state(scope, sid, require_current)
-        for ref, _, row in self._snapshot_rows(scope, state, require_current):
+        for ref, _, row in self._snapshot_rows(scope, state, require_current, sid=sid):
             self._remember((scope.key, ref.name, ref.revision, self.db.total_changes), row)
         return state
 
@@ -823,13 +1221,19 @@ class Store:
             raise StaleSnapshot("Task changed since the snapshot was captured.")
         return result
 
-    def _snapshot_rows(self, scope, result, require_current):
+    def _snapshot_rows(self, scope, result, require_current, *, sid: str | None = None):
         by_revision = {}
         for selection in result["evidence"]:
             ref = Ref(**selection["ref"])
             by_revision.setdefault((ref.name, ref.revision), []).append((ref, selection))
-        for row in self._revision_rows(scope, by_revision):
+        for row in self._revision_rows(scope, by_revision, sid=sid):
             self._verify_row(row)
+            current_taint = self._resolve_taint(scope, row["sha256"], row["taint_json"])
+            if current_taint.integrity >= IntegrityTaint.QUARANTINED_INJECTION:
+                raise Unavailable("Snapshot artifact has been quarantined.")
+            if require_current and row["snapshot_taint_sha256"] is not None:
+                if digest(current_taint.to_json().encode("utf-8")) != row["snapshot_taint_sha256"]:
+                    raise StaleSnapshot("Artifact taint changed since the snapshot was captured.")
             key = row["name"], row["revision"]
             for ref, selection in by_revision[key]:
                 self._check_range(ref, row["size"])
@@ -1117,12 +1521,18 @@ class Store:
                 raise AccessDenied("Summary span is outside its source snapshot.")
 
     def complete_compaction(self, scope: Scope, lease: Lease, compaction_id: str, *, title: str,
-                            text: str, spans: tuple[Ref, ...]) -> Summary:
+                            text: str, spans: tuple[Ref, ...], laundering_policy: str = "neutralize",
+                            parent_summaries: tuple[str, ...] = ()) -> Summary:
         identifier(compaction_id)
         identifier(title)
+        if laundering_policy not in ("neutralize", "reject"):
+            raise InvalidRequest("laundering_policy must be 'neutralize' or 'reject'.")
+        if not isinstance(parent_summaries, (tuple, list)):
+            raise InvalidRequest("parent_summaries must be a tuple of summary IDs.")
         if not isinstance(text, str) or not text.strip():
             raise InvalidRequest("Summary text must be nonempty.")
         unicode_text(text)
+        laundering_rejected = False
         with self.transaction():
             self._lease(scope, lease)
             row = self.db.execute("SELECT * FROM compactions WHERE scope=? AND id=?", (scope.key, compaction_id)).fetchone()
@@ -1134,27 +1544,60 @@ class Store:
                 raise Conflict("Compaction is not awaiting a summary.")
             state = self.load_snapshot(scope, row["snapshot"])
             self._validate_spans(scope, state, spans)
-            from .derivation import report,record
-            quality=report(self,scope,state,text,spans)
-            if not quality['accepted']:
-                record(self,scope,compaction_id,title=title,text=text,spans=spans,status='rejected',report=quality)
-            else:
-                return self._commit_compaction_summary(scope,compaction_id,row,title,text,spans,quality)
+            from .derivation import record, report, taint_for_spans
+            summary_taint = taint_for_spans(self, scope, spans, parent_summaries=parent_summaries)
+            sanitized_text, laundering_matches = sanitize_compaction_text(text, summary_taint)
+            if laundering_matches:
+                self._event(
+                    scope, "compaction.laundering_blocked",
+                    compaction=compaction_id,
+                    policy=laundering_policy,
+                    count=len(laundering_matches),
+                    headers=sorted({m["header"] for m in laundering_matches}),
+                )
+                if laundering_policy == "reject":
+                    record(
+                        self, scope, compaction_id, title=title, text=text, spans=spans,
+                        status="rejected",
+                        report={
+                            "accepted": False,
+                            "taint": summary_taint.to_dict(),
+                            "problems": [{"kind": "role_header_laundering", "count": len(laundering_matches)}],
+                        },
+                    )
+                    laundering_rejected = True
+                else:
+                    text = sanitized_text
+            if not laundering_rejected:
+                quality = report(self, scope, state, text, spans, parent_summaries=parent_summaries)
+                if not quality['accepted']:
+                    record(self, scope, compaction_id, title=title, text=text, spans=spans, status='rejected', report=quality)
+                else:
+                    return self._commit_compaction_summary(
+                        scope, compaction_id, row, title, text, spans, quality, summary_taint
+                    )
+        if laundering_rejected:
+            raise AccessDenied("Compaction summary blocked due to forged role/approval headers from untrusted spans.")
         raise InvalidRequest('Summary rejected by literal fidelity gate; inspect compaction_attempts for draft and reasons.')
 
-    def _commit_compaction_summary(self,scope,compaction_id,row,title,text,spans,quality):
+    def _commit_compaction_summary(self, scope, compaction_id, row, title, text, spans, quality, summary_taint: TaintLabel):
         from .derivation import record
         summary_id = uuid.uuid4().hex
         summary_sha = digest(canonical({"snapshot": row["snapshot"], "title": title, "text": text,
                                         "spans": [asdict(ref) for ref in spans]}).encode("utf-8"))
-        self.db.execute("INSERT INTO summaries VALUES(?,?,?,?,?,?,?,?)",
-                        (scope.key, summary_id, row["snapshot"], title, text,
-                         canonical([asdict(ref) for ref in spans]), summary_sha, self.clock()))
+        self.db.execute(
+            "INSERT INTO summaries(scope,id,snapshot,title,text,spans_json,sha256,created_at,taint_json) "
+            "VALUES(?,?,?,?,?,?,?,?,?)",
+            (scope.key, summary_id, row["snapshot"], title, text,
+             canonical([asdict(ref) for ref in spans]), summary_sha, self.clock(), summary_taint.to_json()),
+        )
         self.db.execute("UPDATE compactions SET phase='completed',summary_id=? WHERE scope=? AND id=?",
                         (summary_id, scope.key, compaction_id))
-        self._event(scope, "compaction.completed", compaction=compaction_id, summary=summary_id)
-        record(self,scope,compaction_id,title=title,text=text,spans=spans,status='accepted',report=quality,summary_id=summary_id)
-        return Summary(summary_id, row["snapshot"], title, text, tuple(spans), summary_sha)
+        self._event(scope, "compaction.completed", compaction=compaction_id, summary=summary_id,
+                    taint_integrity=summary_taint.integrity_name, lineage_count=len(summary_taint.lineage))
+        record(self, scope, compaction_id, title=title, text=text, spans=spans, status='accepted',
+               report=quality, summary_id=summary_id)
+        return Summary(summary_id, row["snapshot"], title, text, tuple(spans), summary_sha, summary_taint)
 
     def reject_compaction_draft(self,scope,lease,compaction_id,*,title,text,spans):
         from .derivation import record
@@ -1199,7 +1642,17 @@ class Store:
                                      "spans": [asdict(ref) for ref in spans]}).encode("utf-8"))
         if expected != row["sha256"]:
             raise IntegrityError("Summary integrity check failed.")
-        return Summary(row["id"], row["snapshot"], row["title"], row["text"], spans, row["sha256"])
+        taint = self._resolve_taint(scope, row["sha256"], row["taint_json"])
+        return Summary(row["id"], row["snapshot"], row["title"], row["text"], spans, row["sha256"], taint)
+
+    def snapshot_summaries(self, scope: Scope, sid: str) -> tuple[Summary, ...]:
+        identifier(sid)
+        self._task(scope)
+        rows = self.db.execute(
+            "SELECT id FROM summaries WHERE scope=? AND snapshot=? ORDER BY created_at, id",
+            (scope.key, sid),
+        ).fetchall()
+        return tuple(self.summary(scope, row["id"]) for row in rows)
 
     def search_summaries(self, scope: Scope, query: str, *, limit: int = 20) -> list[Summary]:
         if not isinstance(query, str) or not query.strip():
@@ -1225,32 +1678,76 @@ class Store:
         except (StaleSnapshot, Unavailable):
             return False
 
-    def begin_action(self, scope: Scope, lease: Lease, action_id: str) -> bool:
+    def begin_action(self, scope: Scope, lease: Lease, action_id: str, *,
+                     tool: str | None = None, args: Any = None) -> bool:
         """Reserve a host action ID. False means already reserved/completed; do not execute again."""
         identifier(action_id)
+        if tool is not None:
+            identifier(tool)
+        args_json = None
+        if args is not None:
+            try:
+                args_json = canonical(args)
+            except (TypeError, ValueError) as exc:
+                raise InvalidRequest("Action args must be JSON-serializable.") from exc
+            if len(args_json.encode("utf-8")) > 4096:
+                raise InvalidRequest("Action args exceed 4096 bytes.")
         with self.transaction():
             self._lease(scope, lease)
             if self.db.execute("SELECT 1 FROM actions WHERE scope=? AND id=?", (scope.key, action_id)).fetchone():
                 return False
-            self.db.execute("INSERT INTO actions VALUES(?,?,'pending')", (scope.key, action_id))
+            self.db.execute(
+                "INSERT INTO actions(scope,id,state,tool,args_json,result_digest) VALUES(?,?,'pending',?,?,NULL)",
+                (scope.key, action_id, tool, args_json),
+            )
             self._event(scope, "action.reserved")
         return True
 
-    def finish_action(self, scope: Scope, lease: Lease, action_id: str, *, state: str) -> None:
+    def finish_action(self, scope: Scope, lease: Lease, action_id: str, *, state: str,
+                      result_digest: str | None = None) -> None:
         if state not in ("succeeded", "failed", "cancelled"):
             raise InvalidRequest("Unsupported action terminal state.")
+        if result_digest is not None:
+            self._sha256(result_digest)
         with self.transaction():
             self._lease(scope, lease)
-            row = self.db.execute("SELECT state FROM actions WHERE scope=? AND id=?", (scope.key, action_id)).fetchone()
+            row = self.db.execute("SELECT state,result_digest FROM actions WHERE scope=? AND id=?",
+                                  (scope.key, action_id)).fetchone()
             if row is None:
                 raise NotFound("Action not found.")
-            if row[0] == state:
+            if row["state"] == state:
                 return
-            if row[0] != "pending":
+            if row["state"] != "pending":
                 raise Conflict("Action already has a different terminal result.")
-            self.db.execute("UPDATE actions SET state=? WHERE scope=? AND id=?", (state, scope.key, action_id))
+            self.db.execute(
+                "UPDATE actions SET state=?,result_digest=? WHERE scope=? AND id=?",
+                (state, result_digest, scope.key, action_id),
+            )
             self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
             self._event(scope, "action.finished", state=state)
+
+    def committed_actions(self, scope: Scope, *, include_pending: bool = False) -> list[dict]:
+        """Return host-attested committed actions in deterministic order."""
+        self._task(scope)
+        return self._committed_actions(scope, include_pending=include_pending)
+
+    def _committed_actions(self, scope: Scope, *, include_pending: bool = False) -> list[dict]:
+        clause = "" if include_pending else " AND state != 'pending'"
+        rows = self.db.execute(
+            "SELECT id,state,tool,args_json,result_digest FROM actions WHERE scope=?" + clause + " ORDER BY id",
+            (scope.key,),
+        ).fetchall()
+        actions = []
+        for row in rows:
+            entry: dict[str, Any] = {"action_id": row["id"], "state": row["state"]}
+            if row["tool"] is not None:
+                entry["tool"] = row["tool"]
+            if row["args_json"] is not None:
+                entry["args"] = json.loads(row["args_json"])
+            if row["result_digest"] is not None:
+                entry["result_digest"] = row["result_digest"]
+            actions.append(entry)
+        return actions
 
     def prepare(self, scope: Scope, lease: Lease, sid: str, target: Target, *, resume_operation: dict | None = None) -> Handoff:
         with self.transaction():

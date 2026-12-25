@@ -216,7 +216,8 @@ class RailPerformanceTests(unittest.TestCase):
             self.store.db.set_trace_callback(None)
         self.assertEqual(packet.included, refs)
         self.assertEqual(result["refs"], [asdict(refs[-1])])
-        self.assertEqual(self.store.db.execute("PRAGMA user_version").fetchone()[0], 11)
+        from contextrail.store import CORE_SCHEMA_VERSION
+        self.assertEqual(self.store.db.execute("PRAGMA user_version").fetchone()[0], CORE_SCHEMA_VERSION)
         # Generous timing guard for loaded CI. Statement counts catch N+1 independent of CPU speed.
         self.assertLess(elapsed, 2.0)
         self.assertLess(peak, 4 * 1024 * 1024)

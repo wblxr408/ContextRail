@@ -3,9 +3,10 @@
 from dataclasses import dataclass,asdict
 from typing import Callable
 
-from .errors import InvalidRequest
+from .errors import AccessDenied, InvalidRequest
 from .models import Compaction, Lease, Ref, Scope, Summary
 from .store import Store
+from .taint import TaintLabel
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,8 @@ class SummaryDraft:
     title: str
     text: str
     spans: tuple[Ref, ...]
+    taint: TaintLabel | None = None
+    parent_summaries: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -43,8 +46,8 @@ class CompactionEstimate:
         return self.net_savings > 0
 
 
-def validate_summary_draft(store: Store, draft: SummaryDraft) -> None:
-    """Minimum pre-commit gate: nonempty, current, exact source references.
+def validate_summary_draft(store: Store, draft: SummaryDraft) -> TaintLabel:
+    """Minimum pre-commit gate: nonempty, current, exact source references and monotonic taint.
 
     Semantic validators supplied by a host can additionally check required
     numbers, negations, and assertions before this draft becomes durable.
@@ -54,6 +57,14 @@ def validate_summary_draft(store: Store, draft: SummaryDraft) -> None:
     store.load_snapshot(draft.scope, draft.snapshot)
     for ref in draft.spans:
         store.get(draft.scope, ref)
+    from .derivation import taint_for_spans
+    derived = taint_for_spans(store, draft.scope, draft.spans, parent_summaries=draft.parent_summaries)
+    if draft.taint is not None:
+        if not isinstance(draft.taint, TaintLabel):
+            raise InvalidRequest("Summary draft taint must be a TaintLabel.")
+        if draft.taint.integrity < derived.integrity:
+            raise AccessDenied("Summary draft cannot downgrade taint below its source spans.")
+    return derived
 
 
 class CompactionLifecycle:
@@ -124,7 +135,8 @@ class CompactionLifecycle:
             if not isinstance(draft, SummaryDraft) or draft.scope != scope or draft.snapshot != snapshot:
                 raise InvalidRequest('Generated summary must bind the prepared scope and snapshot.')
             summary = self.complete(scope, lease, compaction_id, title=draft.title,
-                                    text=draft.text, spans=draft.spans)
+                                    text=draft.text, spans=draft.spans,
+                                    parent_summaries=draft.parent_summaries)
         except BaseException:
             # An after-observer may fail after a successful durable completion.
             if self.store.compaction(scope, compaction_id).phase == 'prepared':
@@ -134,16 +146,21 @@ class CompactionLifecycle:
                 'compaction': asdict(self.store.compaction(scope, compaction_id))}
 
     def complete(self, scope: Scope, lease: Lease, compaction_id: str, *, title: str,
-                 text: str, spans: tuple[Ref, ...]) -> Summary:
+                 text: str, spans: tuple[Ref, ...], laundering_policy: str = "neutralize",
+                 parent_summaries: tuple[str, ...] = ()) -> Summary:
         compaction = self.store.compaction(scope, compaction_id)
-        draft = SummaryDraft(scope, compaction.snapshot, title, text, spans)
+        draft = SummaryDraft(scope, compaction.snapshot, title, text, spans,
+                             parent_summaries=parent_summaries)
         validate_summary_draft(self.store, draft)
         if self.validate is not None:
             try:self.validate(draft)
             except Exception:
                 self.store.reject_compaction_draft(scope,lease,compaction_id,title=title,text=text,spans=spans)
                 raise
-        summary = self.store.complete_compaction(scope, lease, compaction_id, title=title, text=text, spans=spans)
+        summary = self.store.complete_compaction(
+            scope, lease, compaction_id, title=title, text=text, spans=spans,
+            laundering_policy=laundering_policy, parent_summaries=parent_summaries,
+        )
         if self.after is not None:
             self.after(summary)
         return summary
