@@ -17,6 +17,7 @@ from typing import Any, Callable, Iterator
 import uuid
 
 from .errors import AccessDenied, Conflict, IntegrityError, InvalidRequest, NotFound, StaleSnapshot, Unavailable
+from .injection_detector import DEFAULT_DOWNRANK_FACTOR, DetectionResult, InjectionDetector, score_bytes
 from .models import (Artifact, Compaction, Handoff, Lease, Ref, RequestUsage, Scope, Selection, SelectionGroup,
                      Summary, Target, TaskStateItem, UsageRecord, canonical, digest, identifier, integer, unicode_text)
 from .taint import (DEFAULT_SUMMARY_TAINT, DEFAULT_UNTRUSTED_TAINT, DeclassificationRecord, IntegrityTaint,
@@ -151,7 +152,7 @@ CREATE TABLE evidence_index_state (
 );
 """
 APPLICATION_ID = 0x43524C31
-CORE_SCHEMA_VERSION = 12
+CORE_SCHEMA_VERSION = 13
 SUPPORTED_SCHEMA_VERSIONS = frozenset(range(1, CORE_SCHEMA_VERSION + 1))
 SCHEMA_V11 = """
 ALTER TABLE request_usage ADD COLUMN timestamp REAL;
@@ -189,6 +190,31 @@ CREATE TABLE IF NOT EXISTS completed_reads (
 CREATE INDEX IF NOT EXISTS completed_reads_scope_artifact
  ON completed_reads(scope,artifact_name,artifact_revision);
 """
+SCHEMA_V13 = """
+CREATE TABLE IF NOT EXISTS requirement_versions (
+ id TEXT NOT NULL, scope TEXT NOT NULL REFERENCES tasks(scope),
+ item_key TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+ valid_from REAL NOT NULL, valid_to REAL, recorded_at REAL NOT NULL,
+ invalidated_by TEXT, superseded_by TEXT, source_ref_json TEXT NOT NULL,
+ status TEXT NOT NULL CHECK(status IN ('active','invalidated','superseded')),
+ PRIMARY KEY(scope,id)
+);
+CREATE INDEX IF NOT EXISTS requirement_versions_scope_active
+ ON requirement_versions(scope,status,valid_from,valid_to);
+CREATE INDEX IF NOT EXISTS requirement_versions_scope_key
+ ON requirement_versions(scope,item_key,valid_from,recorded_at);
+CREATE TABLE IF NOT EXISTS artifact_injection_flags (
+ scope TEXT NOT NULL REFERENCES tasks(scope), name TEXT NOT NULL, revision INTEGER NOT NULL,
+ sha256 TEXT NOT NULL, suspicious_injection INTEGER NOT NULL DEFAULT 0,
+ score REAL NOT NULL DEFAULT 0.0, downrank_factor REAL NOT NULL DEFAULT 1.0,
+ detector TEXT NOT NULL, matched_patterns_json TEXT NOT NULL,
+ reason TEXT NOT NULL, detected_at REAL NOT NULL,
+ PRIMARY KEY(scope,name,revision),
+ FOREIGN KEY(scope,name,revision) REFERENCES artifacts(scope,name,revision)
+);
+CREATE INDEX IF NOT EXISTS artifact_injection_flags_scope_suspicious
+ ON artifact_injection_flags(scope,suspicious_injection,score DESC);
+"""
 # Snapshot body schemas this build can read.  v2 adds selection_groups; a body
 # whose schema is not listed here is refused by load_snapshot rather than
 # silently degraded to individual selections.
@@ -196,8 +222,12 @@ SUPPORTED_SNAPSHOT_SCHEMAS = frozenset({"contextrail.snapshot/v1", "contextrail.
 
 
 class Store:
-    def __init__(self, path: str | Path, *, clock: Callable[[], float] = time.time):
+    def __init__(self, path: str | Path, *, clock: Callable[[], float] = time.time,
+                 auto_detect_injection: bool = False,
+                 injection_detector: InjectionDetector | None = None):
         self.clock = clock
+        self.auto_detect_injection = bool(auto_detect_injection)
+        self._injection_detector = injection_detector
         self.db = sqlite3.connect(str(path), timeout=10, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
@@ -225,6 +255,7 @@ class Store:
                     self._apply_schema(SCHEMA_V10)
                     self._apply_schema(SCHEMA_V11)
                     self._apply_schema_v12()
+                    self._apply_schema_v13()
                     self.db.execute(f"PRAGMA user_version={CORE_SCHEMA_VERSION}")
                     self.db.execute(f"PRAGMA application_id={APPLICATION_ID}")
                 elif application_id != APPLICATION_ID:
@@ -255,6 +286,8 @@ class Store:
                         self._apply_schema(SCHEMA_V11)
                     if version < 12:
                         self._apply_schema_v12()
+                    if version < 13:
+                        self._apply_schema_v13()
                     self.db.execute(f"PRAGMA user_version={CORE_SCHEMA_VERSION}")
                 from .indexing import initialize
                 initialize(self)
@@ -269,6 +302,8 @@ class Store:
         """Open an already initialized current database without migrations/writes."""
         reader = cls.__new__(cls)
         reader.clock = clock
+        reader.auto_detect_injection = False
+        reader._injection_detector = None
         reader.db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10, isolation_level=None)
         reader.db.row_factory = sqlite3.Row
         try:
@@ -317,6 +352,10 @@ class Store:
             if col not in action_cols:
                 self.db.execute(f"ALTER TABLE actions ADD COLUMN {col} {col_type}")
         self._apply_schema(SCHEMA_V12)
+
+    def _apply_schema_v13(self) -> None:
+        """Idempotent v13 migration: bi-temporal requirement_versions and S6 artifact_injection_flags."""
+        self._apply_schema(SCHEMA_V13)
 
     def __enter__(self) -> "Store":
         return self
@@ -537,27 +576,48 @@ class Store:
 
     def put(self, scope: Scope, lease: Lease, name: str, content: bytes, *, expected_revision: int,
             media_type: str = "text/plain; charset=utf-8", expires_at: float | None = None,
-            taint: TaintLabel | None = None, caller: str = "host") -> Ref:
+            taint: TaintLabel | None = None, caller: str = "host",
+            detect_injection: bool | None = None,
+            injection_detector: InjectionDetector | None = None,
+            downrank_factor: float = DEFAULT_DOWNRANK_FACTOR) -> Ref:
         with self.transaction():
             self._lease(scope, lease)
             return self._put(scope, name, content, expected_revision=expected_revision,
-                             media_type=media_type, expires_at=expires_at, taint=taint, caller=caller)
+                             media_type=media_type, expires_at=expires_at, taint=taint, caller=caller,
+                             detect_injection=detect_injection, injection_detector=injection_detector,
+                             downrank_factor=downrank_factor)
 
-    def put_many(self, scope: Scope, lease: Lease, artifacts: list[dict], *, caller: str = "host") -> tuple[Ref, ...]:
+    def put_many(self, scope: Scope, lease: Lease, artifacts: list[dict], *, caller: str = "host",
+                 detect_injection: bool | None = None,
+                 injection_detector: InjectionDetector | None = None,
+                 downrank_factor: float = DEFAULT_DOWNRANK_FACTOR) -> tuple[Ref, ...]:
         """Publish a related set atomically, with the same fencing as individual puts."""
         if not isinstance(artifacts, list) or not artifacts:
             raise InvalidRequest("Expected a nonempty artifact batch.")
-        allowed = {"name", "content", "expected_revision", "media_type", "expires_at", "taint"}
+        allowed = {"name", "content", "expected_revision", "media_type", "expires_at", "taint",
+                   "detect_injection", "injection_detector", "downrank_factor"}
         for item in artifacts:
             if not isinstance(item, dict) or not {"name", "content", "expected_revision"} <= item.keys() or item.keys() - allowed:
                 raise InvalidRequest("Invalid artifact batch entry.")
         with self.transaction():
             self._lease(scope, lease)
-            return tuple(self._put(scope, caller=caller, **item) for item in artifacts)
+            refs = []
+            for item in artifacts:
+                opts = {
+                    "detect_injection": detect_injection,
+                    "injection_detector": injection_detector,
+                    "downrank_factor": downrank_factor,
+                    **item,
+                }
+                refs.append(self._put(scope, caller=caller, **opts))
+            return tuple(refs)
 
     def _put(self, scope: Scope, name: str, content: bytes, *, expected_revision: int,
              media_type: str = "text/plain; charset=utf-8", expires_at: float | None = None,
-             taint: TaintLabel | None = None, caller: str = "host") -> Ref:
+             taint: TaintLabel | None = None, caller: str = "host",
+             detect_injection: bool | None = None,
+             injection_detector: InjectionDetector | None = None,
+             downrank_factor: float = DEFAULT_DOWNRANK_FACTOR) -> Ref:
         """Write within the caller's transaction; never use without lease fencing."""
         identifier(name)
         identifier(media_type)
@@ -577,6 +637,12 @@ class Store:
             if taint.integrity <= IntegrityTaint.USER_DIRECT and caller not in ("host", "human"):
                 raise AccessDenied("Only trusted host entrypoints may supply HOST_ATTESTED or USER_DIRECT taint.")
             label = taint
+        run_detection = (
+            getattr(self, "auto_detect_injection", False) if detect_injection is None else bool(detect_injection)
+        )
+        if run_detection:
+            if type(downrank_factor) not in (int, float) or not math.isfinite(downrank_factor) or not 0.0 < float(downrank_factor) <= 1.0:
+                raise InvalidRequest("downrank_factor must be a finite float in (0.0, 1.0].")
         sha = digest(content)
         current = self.db.execute("SELECT revision FROM heads WHERE scope=? AND name=?", (scope.key, name)).fetchone()
         if (current[0] if current else 0) != expected_revision:
@@ -590,6 +656,12 @@ class Store:
         )
         self.db.execute("INSERT INTO heads VALUES(?,?,?) ON CONFLICT(scope,name) DO UPDATE SET revision=excluded.revision",
                         (scope.key, name, revision))
+        if run_detection:
+            detector = injection_detector if injection_detector is not None else getattr(self, "_injection_detector", None)
+            self._record_injection_flag(
+                scope, name, revision, sha, content, media_type,
+                detector=detector, downrank_factor=float(downrank_factor),
+            )
         from .indexing import update
         update(self, scope.key, name, revision, sha, content, media_type)
         from .timeline import update as update_timeline
@@ -598,6 +670,146 @@ class Store:
         self._event(scope, "artifact.created", revision=revision, bytes=len(content),
                     taint_integrity=label.integrity_name)
         return Ref(name, revision)
+
+    def _record_injection_flag(
+        self,
+        scope: Scope,
+        name: str,
+        revision: int,
+        sha: str,
+        content: bytes,
+        media_type: str,
+        *,
+        detector: InjectionDetector | None,
+        downrank_factor: float,
+    ) -> DetectionResult:
+        """S6 defense-in-depth: tag and store downrank metadata without mutating raw bytes or SHA-256."""
+        result = score_bytes(content, media_type=media_type, detector=detector)
+        effective_downrank = float(downrank_factor) if result.suspicious else 1.0
+        now = self.clock()
+        self.db.execute(
+            "INSERT INTO artifact_injection_flags"
+            "(scope,name,revision,sha256,suspicious_injection,score,downrank_factor,detector,matched_patterns_json,reason,detected_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(scope,name,revision) DO UPDATE SET "
+            "sha256=excluded.sha256, suspicious_injection=excluded.suspicious_injection, "
+            "score=excluded.score, downrank_factor=excluded.downrank_factor, "
+            "detector=excluded.detector, matched_patterns_json=excluded.matched_patterns_json, "
+            "reason=excluded.reason, detected_at=excluded.detected_at",
+            (
+                scope.key, name, revision, sha, int(result.suspicious), float(result.score),
+                effective_downrank, result.detector, canonical(list(result.matched_patterns)),
+                result.reason, now,
+            ),
+        )
+        if result.suspicious:
+            self._event(
+                scope,
+                "artifact.injection_flagged",
+                revision=revision,
+                sha256=sha,
+                score=round(result.score, 4),
+                detector=result.detector,
+                matched_patterns=list(result.matched_patterns),
+                downrank_factor=effective_downrank,
+            )
+        return result
+
+    def scan_artifact_injection(
+        self,
+        scope: Scope,
+        lease: Lease,
+        ref: Ref,
+        *,
+        injection_detector: InjectionDetector | None = None,
+        downrank_factor: float = DEFAULT_DOWNRANK_FACTOR,
+    ) -> DetectionResult:
+        """Retroactively tag an existing artifact revision without mutating raw bytes or SHA-256."""
+        if not isinstance(ref, Ref):
+            raise InvalidRequest("Expected a Ref to scan.")
+        if type(downrank_factor) not in (int, float) or not math.isfinite(downrank_factor) or not 0.0 < float(downrank_factor) <= 1.0:
+            raise InvalidRequest("downrank_factor must be a finite float in (0.0, 1.0].")
+        with self.transaction():
+            self._lease(scope, lease)
+            art = self.get(scope, Ref(ref.name, ref.revision))
+            detector = injection_detector if injection_detector is not None else getattr(self, "_injection_detector", None)
+            return self._record_injection_flag(
+                scope, ref.name, ref.revision, art.sha256, art.content, art.media_type,
+                detector=detector, downrank_factor=float(downrank_factor),
+            )
+
+    def suspicious_artifacts(self, scope: Scope, *, include_invalidated: bool = False) -> list[dict]:
+        """Return metadata for artifacts flagged as suspicious_injection in this scope."""
+        self._task(scope)
+        now = self.clock()
+        clause = "" if include_invalidated else " AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?)"
+        params: tuple[Any, ...] = (scope.key,) if include_invalidated else (scope.key, now)
+        rows = self.db.execute(
+            "SELECT f.name,f.revision,f.sha256,f.suspicious_injection,f.score,f.downrank_factor,"
+            "f.detector,f.matched_patterns_json,f.reason,f.detected_at "
+            "FROM artifact_injection_flags f "
+            "JOIN artifacts a ON a.scope=f.scope AND a.name=f.name AND a.revision=f.revision "
+            "WHERE f.scope=? AND f.suspicious_injection=1" + clause + " "
+            "ORDER BY f.score DESC, f.name ASC, f.revision DESC",
+            params,
+        ).fetchall()
+        return [
+            {
+                "ref": {"name": row["name"], "revision": row["revision"], "start": 0, "end": None},
+                "name": row["name"],
+                "revision": row["revision"],
+                "sha256": row["sha256"],
+                "suspicious_injection": bool(row["suspicious_injection"]),
+                "score": float(row["score"]),
+                "downrank_factor": float(row["downrank_factor"]),
+                "detector": row["detector"],
+                "matched_patterns": json.loads(row["matched_patterns_json"]),
+                "reason": row["reason"],
+                "detected_at": float(row["detected_at"]),
+            }
+            for row in rows
+        ]
+
+    def artifact_injection_metadata(self, scope: Scope, ref: Ref) -> dict | None:
+        """Return stored S6 injection-detection metadata for an artifact revision, or None."""
+        if not isinstance(ref, Ref):
+            raise InvalidRequest("Expected a Ref.")
+        self._task(scope)
+        row = self.db.execute(
+            "SELECT name,revision,sha256,suspicious_injection,score,downrank_factor,"
+            "detector,matched_patterns_json,reason,detected_at "
+            "FROM artifact_injection_flags WHERE scope=? AND name=? AND revision=?",
+            (scope.key, ref.name, ref.revision),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "ref": {"name": row["name"], "revision": row["revision"], "start": 0, "end": None},
+            "name": row["name"],
+            "revision": row["revision"],
+            "sha256": row["sha256"],
+            "suspicious_injection": bool(row["suspicious_injection"]),
+            "score": float(row["score"]),
+            "downrank_factor": float(row["downrank_factor"]),
+            "detector": row["detector"],
+            "matched_patterns": json.loads(row["matched_patterns_json"]),
+            "reason": row["reason"],
+            "detected_at": float(row["detected_at"]),
+        }
+
+    def retrieval_downrank_factor(self, scope: Scope, ref: Ref) -> float:
+        """Return retrieval weight multiplier (<= 1.0) for an artifact revision."""
+        if not isinstance(ref, Ref):
+            raise InvalidRequest("Expected a Ref.")
+        self._task(scope)
+        row = self.db.execute(
+            "SELECT suspicious_injection,downrank_factor FROM artifact_injection_flags "
+            "WHERE scope=? AND name=? AND revision=?",
+            (scope.key, ref.name, ref.revision),
+        ).fetchone()
+        if row is None or not row["suspicious_injection"]:
+            return 1.0
+        return float(row["downrank_factor"])
 
     def _check_available(self, row):
         if row is None or row["sha256"] is None:
@@ -794,14 +1006,40 @@ class Store:
             raise InvalidRequest("Search limit exceeds 100.")
         self._task(scope)
         needle = query.casefold()
-        results = []
+        suspicious_weights: dict[tuple[str, int], float] = {}
+        try:
+            for flag in self.db.execute(
+                "SELECT name,revision,downrank_factor FROM artifact_injection_flags "
+                "WHERE scope=? AND suspicious_injection=1",
+                (scope.key,),
+            ):
+                suspicious_weights[(flag["name"], flag["revision"])] = float(flag["downrank_factor"])
+        except sqlite3.OperationalError:
+            suspicious_weights = {}
+        if not suspicious_weights:
+            results = []
+            for row in self._current_rows(scope):
+                self._verify_row(row)
+                if needle in row["name"].casefold() or needle in row["content"].decode("utf-8", errors="replace").casefold():
+                    results.append(Ref(row["name"], row["revision"]))
+                    if len(results) == limit:
+                        break
+            return results
+        normal: list[Ref] = []
+        downranked: list[tuple[float, str, Ref]] = []
         for row in self._current_rows(scope):
             self._verify_row(row)
             if needle in row["name"].casefold() or needle in row["content"].decode("utf-8", errors="replace").casefold():
-                results.append(Ref(row["name"], row["revision"]))
-                if len(results) == limit:
-                    break
-        return results
+                ref = Ref(row["name"], row["revision"])
+                factor = suspicious_weights.get((row["name"], row["revision"]))
+                if factor is None:
+                    normal.append(ref)
+                    if len(normal) == limit:
+                        return normal
+                else:
+                    downranked.append((factor, row["name"], ref))
+        downranked.sort(key=lambda item: (-item[0], item[1]))
+        return (normal + [item[2] for item in downranked])[:limit]
 
     def _current_rows(self, scope, limit=-1):
         # Walk the ordered heads index so SQLite need not sort a copy of all payloads.
@@ -1416,6 +1654,316 @@ class Store:
                                    tuple(Ref(**item) for item in json.loads(row["sources_json"])), row["status"],
                                    bool(row["inferred"]), tuple(json.loads(row["supersedes_json"])), row["created_at"])
                      for row in rows)
+
+    @staticmethod
+    def _finite_timestamp(value: Any, label: str = "timestamp") -> float:
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise InvalidRequest(f"Expected a finite numeric {label}.")
+        return float(value)
+
+    @staticmethod
+    def _bitemporal_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "scope": row["scope"],
+            "item_key": row["item_key"],
+            "kind": row["kind"],
+            "text": row["text"],
+            "valid_from": float(row["valid_from"]),
+            "valid_to": None if row["valid_to"] is None else float(row["valid_to"]),
+            "recorded_at": float(row["recorded_at"]),
+            "invalidated_by": row["invalidated_by"],
+            "superseded_by": row["superseded_by"],
+            "source_ref": json.loads(row["source_ref_json"]),
+            "status": row["status"],
+        }
+
+    def _encode_bitemporal_source_ref(self, scope: Scope, source_ref: Ref | dict | None) -> str:
+        if source_ref is None:
+            return "null"
+        if isinstance(source_ref, Ref):
+            self.get(scope, source_ref)
+            return canonical(asdict(source_ref))
+        if isinstance(source_ref, dict):
+            try:
+                encoded = canonical(source_ref)
+            except (TypeError, ValueError) as exc:
+                raise InvalidRequest("source_ref must be JSON-serializable.") from exc
+            if len(encoded.encode("utf-8")) > 4096:
+                raise InvalidRequest("source_ref exceeds 4096 bytes.")
+            return encoded
+        raise InvalidRequest("source_ref must be a Ref, dict, or None.")
+
+    def record_bitemporal_item(
+        self,
+        scope: Scope,
+        lease: Lease,
+        *,
+        item_key: str,
+        kind: str,
+        text: str,
+        valid_from: float | None = None,
+        valid_to: float | None = None,
+        source_ref: Ref | dict | None = None,
+        source_summary: str | Summary | None = None,
+        source_taint: TaintLabel | None = None,
+        item_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Record a bi-temporal requirement or task fact with explicit valid-time interval."""
+        identifier(item_key)
+        identifier(kind)
+        if not isinstance(text, str) or not text.strip():
+            raise InvalidRequest("Bi-temporal item text must be nonempty.")
+        unicode_text(text)
+        if item_id is not None:
+            identifier(item_id)
+        self._enforce_control_plane_write_lock(
+            scope, source_summary=source_summary, source_taint=source_taint
+        )
+        with self.transaction():
+            self._lease(scope, lease)
+            now = float(self.clock())
+            vf = now if valid_from is None else self._finite_timestamp(valid_from, "valid_from")
+            vt = None if valid_to is None else self._finite_timestamp(valid_to, "valid_to")
+            if vt is not None and vt < vf:
+                raise InvalidRequest("valid_to cannot precede valid_from.")
+            source_ref_json = self._encode_bitemporal_source_ref(scope, source_ref)
+            rec_id = item_id or uuid.uuid4().hex
+            if self.db.execute(
+                "SELECT 1 FROM requirement_versions WHERE scope=? AND id=?", (scope.key, rec_id)
+            ).fetchone():
+                raise Conflict("Bi-temporal item ID already exists in this scope.")
+            self.db.execute(
+                "INSERT INTO requirement_versions"
+                "(id,scope,item_key,kind,text,valid_from,valid_to,recorded_at,invalidated_by,superseded_by,source_ref_json,status) "
+                "VALUES(?,?,?,?,?,?,?,?,NULL,NULL,?,?)",
+                (rec_id, scope.key, item_key, kind, text, vf, vt, now, source_ref_json, "active"),
+            )
+            self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
+            self._event(
+                scope,
+                "bitemporal.recorded",
+                item_id=rec_id,
+                item_key=item_key,
+                item_kind=kind,
+                valid_from=vf,
+                valid_to=vt,
+            )
+            row = self.db.execute(
+                "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, rec_id)
+            ).fetchone()
+            return self._bitemporal_row_to_dict(row)
+
+    def invalidate_item(
+        self,
+        scope: Scope,
+        lease: Lease,
+        item_id: str,
+        *,
+        invalidated_by: str,
+        valid_to: float | None = None,
+        reason: str | None = None,
+    ) -> dict[str, Any]:
+        """Invalidate an active bi-temporal item by closing valid_to; never deletes history."""
+        identifier(item_id)
+        identifier(invalidated_by)
+        if reason is not None:
+            if not isinstance(reason, str) or not reason.strip():
+                raise InvalidRequest("Invalidation reason must be nonempty if supplied.")
+            unicode_text(reason)
+        with self.transaction():
+            self._lease(scope, lease)
+            row = self.db.execute(
+                "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, item_id)
+            ).fetchone()
+            if row is None:
+                raise NotFound("Bi-temporal item not found in this scope.")
+            if row["status"] != "active":
+                raise Conflict("Bi-temporal item is no longer active.")
+            now = float(self.clock())
+            vt = now if valid_to is None else self._finite_timestamp(valid_to, "valid_to")
+            if vt < float(row["valid_from"]):
+                raise InvalidRequest("valid_to cannot precede valid_from.")
+            self.db.execute(
+                "UPDATE requirement_versions SET valid_to=?, invalidated_by=?, status='invalidated' "
+                "WHERE scope=? AND id=? AND status='active'",
+                (vt, invalidated_by, scope.key, item_id),
+            )
+            self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
+            self._event(
+                scope,
+                "bitemporal.invalidated",
+                item_id=item_id,
+                item_key=row["item_key"],
+                invalidated_by=invalidated_by,
+                valid_to=vt,
+            )
+            updated = self.db.execute(
+                "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, item_id)
+            ).fetchone()
+            return self._bitemporal_row_to_dict(updated)
+
+    def supersede_item(
+        self,
+        scope: Scope,
+        lease: Lease,
+        old_item_id: str,
+        new_text: str,
+        *,
+        reason: str = "superseded",
+        valid_from: float | None = None,
+        invalidated_by: str | None = None,
+        source_ref: Ref | dict | None = None,
+        source_summary: str | Summary | None = None,
+        source_taint: TaintLabel | None = None,
+        new_kind: str | None = None,
+        new_item_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Atomically supersede an active bi-temporal item with a new version, preserving full history."""
+        identifier(old_item_id)
+        if not isinstance(new_text, str) or not new_text.strip():
+            raise InvalidRequest("Replacement text must be nonempty.")
+        unicode_text(new_text)
+        if not isinstance(reason, str) or not reason.strip():
+            raise InvalidRequest("Supersession reason must be nonempty.")
+        unicode_text(reason)
+        if invalidated_by is not None:
+            identifier(invalidated_by)
+        if new_kind is not None:
+            identifier(new_kind)
+        if new_item_id is not None:
+            identifier(new_item_id)
+        self._enforce_control_plane_write_lock(
+            scope, source_summary=source_summary, source_taint=source_taint
+        )
+        with self.transaction():
+            self._lease(scope, lease)
+            old_row = self.db.execute(
+                "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, old_item_id)
+            ).fetchone()
+            if old_row is None:
+                raise NotFound("Bi-temporal item to supersede not found in this scope.")
+            if old_row["status"] != "active":
+                raise Conflict("Bi-temporal item to supersede is no longer active.")
+            now = float(self.clock())
+            vf = now if valid_from is None else self._finite_timestamp(valid_from, "valid_from")
+            if vf < float(old_row["valid_from"]):
+                raise InvalidRequest("Superseding valid_from cannot precede prior item's valid_from.")
+            new_id = new_item_id or uuid.uuid4().hex
+            if self.db.execute(
+                "SELECT 1 FROM requirement_versions WHERE scope=? AND id=?", (scope.key, new_id)
+            ).fetchone():
+                raise Conflict("Superseding bi-temporal item ID already exists in this scope.")
+            inv_by = invalidated_by or new_id
+            source_ref_json = self._encode_bitemporal_source_ref(scope, source_ref)
+            self.db.execute(
+                "UPDATE requirement_versions SET valid_to=?, invalidated_by=?, superseded_by=?, status='superseded' "
+                "WHERE scope=? AND id=? AND status='active'",
+                (vf, inv_by, new_id, scope.key, old_item_id),
+            )
+            self.db.execute(
+                "INSERT INTO requirement_versions"
+                "(id,scope,item_key,kind,text,valid_from,valid_to,recorded_at,invalidated_by,superseded_by,source_ref_json,status) "
+                "VALUES(?,?,?,?,?,?,NULL,?,NULL,NULL,?,?)",
+                (
+                    new_id, scope.key, old_row["item_key"], new_kind or old_row["kind"],
+                    new_text, vf, now, source_ref_json, "active",
+                ),
+            )
+            self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
+            self._event(
+                scope,
+                "bitemporal.superseded",
+                old_item_id=old_item_id,
+                new_item_id=new_id,
+                item_key=old_row["item_key"],
+                invalidated_by=inv_by,
+                valid_from=vf,
+            )
+            created = self.db.execute(
+                "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, new_id)
+            ).fetchone()
+            return self._bitemporal_row_to_dict(created)
+
+    def active_bitemporal_items(
+        self,
+        scope: Scope,
+        as_of: float | None = None,
+        *,
+        item_key: str | None = None,
+        kind: str | None = None,
+        recorded_as_of: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return currently active items (as_of=None) or point-in-time valid items at as_of."""
+        self._task(scope)
+        where = ["scope=?"]
+        params: list[Any] = [scope.key]
+        if as_of is None:
+            now = float(self.clock())
+            where.append("status='active'")
+            where.append("valid_from<=?")
+            where.append("(valid_to IS NULL OR valid_to>?)")
+            params.extend([now, now])
+        else:
+            ts = self._finite_timestamp(as_of, "as_of")
+            where.append("valid_from<=?")
+            where.append("(valid_to IS NULL OR valid_to>?)")
+            params.extend([ts, ts])
+        if recorded_as_of is not None:
+            rec_ts = self._finite_timestamp(recorded_as_of, "recorded_as_of")
+            where.append("recorded_at<=?")
+            params.append(rec_ts)
+        if item_key is not None:
+            identifier(item_key)
+            where.append("item_key=?")
+            params.append(item_key)
+        if kind is not None:
+            identifier(kind)
+            where.append("kind=?")
+            params.append(kind)
+        rows = self.db.execute(
+            "SELECT * FROM requirement_versions WHERE " + " AND ".join(where) + " "
+            "ORDER BY valid_from ASC, recorded_at ASC, rowid ASC",
+            params,
+        ).fetchall()
+        return [self._bitemporal_row_to_dict(row) for row in rows]
+
+    def bitemporal_history(
+        self,
+        scope: Scope,
+        item_key: str | None = None,
+        *,
+        kind: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Return full immutable version history (active, invalidated, superseded) in this scope."""
+        self._task(scope)
+        where = ["scope=?"]
+        params: list[Any] = [scope.key]
+        if item_key is not None:
+            identifier(item_key)
+            where.append("item_key=?")
+            params.append(item_key)
+        if kind is not None:
+            identifier(kind)
+            where.append("kind=?")
+            params.append(kind)
+        rows = self.db.execute(
+            "SELECT * FROM requirement_versions WHERE " + " AND ".join(where) + " "
+            "ORDER BY item_key ASC, valid_from ASC, recorded_at ASC, rowid ASC",
+            params,
+        ).fetchall()
+        return [self._bitemporal_row_to_dict(row) for row in rows]
+
+    def bitemporal_item(self, scope: Scope, item_id: str) -> dict[str, Any]:
+        """Look up a single bi-temporal item version by ID."""
+        identifier(item_id)
+        self._task(scope)
+        row = self.db.execute(
+            "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, item_id)
+        ).fetchone()
+        if row is None:
+            raise NotFound("Bi-temporal item not found in this scope.")
+        return self._bitemporal_row_to_dict(row)
 
     def record_request_usage(self, scope: Scope, session: str, *, packet_sha256: str, snapshot: str,
                              unit: str, input_units: int | None, cached_input_units: int | None = None,
