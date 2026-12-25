@@ -234,8 +234,9 @@ class RailLifecycle(unittest.TestCase):
         emit_lifecycle_command(reader.store, lifecycle_event_envelope('project.completed', **args))
         with self.assertRaises(Conflict):
             emit_lifecycle_command(reader.store, {**event, 'type':'project.retired'})
+        from contextrail.store import CORE_SCHEMA_VERSION
         with Store.open_readonly(self.root / 'rail.db') as reopened:
-            self.assertEqual(reopened.db.execute('PRAGMA user_version').fetchone()[0], 11)
+            self.assertEqual(reopened.db.execute('PRAGMA user_version').fetchone()[0], CORE_SCHEMA_VERSION)
             self.assertEqual([json.loads(r[0]) for r in reopened.db.execute('SELECT envelope FROM lifecycle_outbox')],
                              [event])
             self.assertEqual(reopened.task(reader.scope)['objective'], 'review')

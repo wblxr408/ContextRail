@@ -127,7 +127,8 @@ class ReaderTests(unittest.TestCase):
         scene = history.scene.read(query="FIX", category="repair_verification")
         self.assertEqual(scene["total"], 1)
         self.assertEqual(scene["entries"][0]["payload"]["attempt"], "fix")
-        self.assertEqual(self.store.db.execute("PRAGMA user_version").fetchone()[0], 11)
+        from contextrail.store import CORE_SCHEMA_VERSION
+        self.assertEqual(self.store.db.execute("PRAGMA user_version").fetchone()[0], CORE_SCHEMA_VERSION)
         for module in (error_history, workscene):
             with self.assertRaises(BudgetExceeded):
                 module.read(self.store, self.scope, budget=1)

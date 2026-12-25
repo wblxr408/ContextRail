@@ -5,6 +5,7 @@ from uuid import uuid4
 
 from .fidelity import validate
 from .models import Ref,canonical
+from .taint import IntegrityTaint, TaintLabel, detect_role_forgery, fold
 
 SCHEMA='''CREATE TABLE IF NOT EXISTS compaction_drafts(
  scope TEXT,id TEXT,compaction TEXT,snapshot TEXT,title TEXT,text TEXT,spans TEXT,status TEXT,
@@ -21,7 +22,22 @@ def sources(store,scope,spans):
     return result
 
 
-def report(store,scope,state,text,spans):
+def taint_for_spans(store, scope, spans, *, parent_summaries=(), base=IntegrityTaint.DERIVED_MIXED) -> TaintLabel:
+    """Compute monotonic taint across all cited artifact spans and parent summaries."""
+    labels = []
+    lineage = []
+    for ref in spans:
+        artifact = store.get(scope, ref)
+        labels.append(artifact.taint)
+        lineage.append(f"artifact:{ref.name}@{ref.revision}:{artifact.sha256[:16]}")
+    for summary_id in parent_summaries:
+        parent = store.summary(scope, summary_id)
+        labels.append(parent.taint)
+        lineage.append(f"summary:{parent.id[:16]}:{parent.sha256[:16]}")
+    return fold(labels, provenance="model_summary", base=base, extra_lineage=lineage)
+
+
+def report(store,scope,state,text,spans,*,parent_summaries=()):
     required=[*state['constraints'],*state['acceptance']]
     for entry in state['evidence']:
         ref=Ref(**entry['ref'])
@@ -35,7 +51,10 @@ def report(store,scope,state,text,spans):
                 if item:required.append(item['statement'])
         elif entry['required'] and isinstance(value.get('statement'),str) and value.get('status')=='active':
             required.append(value['statement'])
-    return validate(text,sources(store,scope,spans),required=required)
+    summary_taint = taint_for_spans(store, scope, spans, parent_summaries=parent_summaries)
+    laundering = detect_role_forgery(text) if summary_taint.integrity >= IntegrityTaint.EXTERNAL_UNTRUSTED else []
+    result = validate(text,sources(store,scope,spans),required=required)
+    return {**result, 'taint': summary_taint.to_dict(), 'laundering_matches': len(laundering)}
 
 
 def record(store,scope,compaction_id,*,title,text,spans,status,report,summary_id=None):
@@ -64,7 +83,7 @@ def material(store,scope,summary_id):
     else:
         from .fidelity import residue
         result={'accepted':None,'coverage':'legacy_summary_not_prevalidated','residue':residue(sources(store,scope,summary.spans))}
-    return {'summary':summary.id,'snapshot_current':store.summary_is_current(scope,summary),**result}
+    return {'summary':summary.id,'snapshot_current':store.summary_is_current(scope,summary),'taint':summary.taint.to_dict(),**result}
 
 
 def page(store,scope,summary_id,*,offset=0,limit=20,budget=8192):

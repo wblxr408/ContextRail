@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from .errors import InvalidRequest
+from .taint import DEFAULT_SUMMARY_TAINT, DEFAULT_UNTRUSTED_TAINT, TaintLabel
 
 
 _CANONICAL_ENCODER = json.JSONEncoder(ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
@@ -154,6 +155,7 @@ class Artifact:
     size: int
     media_type: str
     content: bytes
+    taint: TaintLabel = DEFAULT_UNTRUSTED_TAINT
 
 
 @dataclass(frozen=True)
@@ -311,6 +313,7 @@ class Summary:
     text: str
     spans: tuple[Ref, ...]
     sha256: str
+    taint: TaintLabel = DEFAULT_SUMMARY_TAINT
 
 
 @dataclass(frozen=True)
