@@ -133,7 +133,16 @@ def _assist(binding, query, client, payload, *, optional=False):
             if query.memory_home and not read_project_lifecycle(query.memory_home, query.workspace)['allows_current_use']:
                 return None if optional else {}
             from .file_history import hook_file_history
-            return hook_file_history(binding,query,client,payload)
+            from .packet_armor import defang_exfiltration_urls
+            hint = hook_file_history(binding,query,client,payload)
+            if isinstance(hint, dict) and isinstance(hint.get('hookSpecificOutput'), dict):
+                raw_ctx = hint['hookSpecificOutput'].get('additionalContext')
+                if isinstance(raw_ctx, str) and raw_ctx:
+                    defanged = defang_exfiltration_urls(raw_ctx)
+                    if defanged != raw_ctx:
+                        hint = dict(hint)
+                        hint['hookSpecificOutput'] = dict(hint['hookSpecificOutput'], additionalContext=defanged)
+            return hint
         # None lets UserPromptSubmit continue its independent composition.
         return None if optional else {}
 
