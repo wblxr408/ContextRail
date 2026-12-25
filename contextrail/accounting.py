@@ -26,6 +26,13 @@ def count(value):
     return value
 
 
+def cache_ratio(numerator, denominator):
+    """Return numerator / denominator when both are known ints and denominator > 0; else None."""
+    if type(numerator) is not int or type(denominator) is not int or denominator <= 0:
+        return None
+    return numerator / denominator
+
+
 def openai_usage(value):
     if value is None:return {k:None for k in ('input_tokens','output_tokens','cached_input_tokens','cache_write_tokens','reasoning_output_tokens')}
     if not isinstance(value,dict):raise InvalidRequest('Usage must be an object or null')
@@ -48,7 +55,11 @@ def _request_row(row):
     value=dict(row);raw=value.pop('observation_json',None)
     value.pop('sort_key',None)
     value.pop('sort_source',None)
-    value['observation']=json.loads(raw) if raw else None
+    obs=json.loads(raw) if raw else None
+    value['observation']=obs
+    value['transport']=obs.get('transport') if isinstance(obs,dict) else None
+    value['cache_read_ratio']=cache_ratio(value.get('cached_input_units'),value.get('input_units'))
+    value['cache_write_ratio']=cache_ratio(value.get('cache_write_units'),value.get('input_units'))
     return value
 
 
@@ -61,12 +72,14 @@ class HostAccounting:
                        usage=None,usage_format=None,token_counter=None,counter_id=None,
                        request_id=None,run_id=None,attempt=1,latency_ms=None,timestamp=None,price_version=None,
                        request_cost=None,ttft_ms=None,tool_calls=None,retries=None,error_code=None,strategy=None,
-                       model_revision=None, operation_id=None, phase=None):
+                       model_revision=None, operation_id=None, phase=None, transport=None):
         identifier(observation_id)
         if operation_id is not None:
             identifier(operation_id)
         if phase is not None and phase not in ('task','retrieval','recovery','summary'):
             raise InvalidRequest('Unsupported request phase')
+        if transport is not None:
+            identifier(transport)
         if not isinstance(packet,Packet) or packet.target.session!=self.session:raise InvalidRequest('Packet must belong to the bound accounting session')
         if final_request is not None and (not isinstance(final_request,bytes) or len(final_request)>16*1024*1024):raise InvalidRequest('Final request must be at most 16 MiB serialized bytes')
         components={} if components is None else components
@@ -106,6 +119,8 @@ class HostAccounting:
             observation['operation_id'] = operation_id
         if phase is not None:
             observation['phase'] = phase
+        if transport is not None:
+            observation['transport'] = transport
         metadata = dict(timestamp=timestamp, price_version=price_version, request_cost=request_cost,
                         ttft_ms=ttft_ms, tool_calls=tool_calls, retries=retries, error_code=error_code,
                         strategy=strategy, model_revision=model_revision)
@@ -265,6 +280,49 @@ _TOOL_TOTALS = """
 """
 
 
+def _transport_breakdown(db, scope_key):
+    """Aggregate request cache KPIs by transport/channel without coercing unknown values."""
+    fields = ('input_units', 'output_units', 'cached_input_units', 'cache_write_units')
+    measures = ', '.join(f'sum({f}) known_{f}, count({f}) n_{f}' for f in fields)
+    rows = db.execute(f"""
+        SELECT coalesce(json_extract(observation_json,'$.transport'),'unattributed') transport,
+               unit, count(*) attempts, sum(request_cost) known_cost_usd,
+               count(*) - count(request_cost) unknown_cost_attempts, {measures}
+        FROM {REQUEST_USAGE} WHERE scope=? GROUP BY transport, unit
+    """, (scope_key,)).fetchall()
+    grouped = {}
+    for row in rows:
+        t = row['transport']
+        entry = grouped.setdefault(t, {
+            'attempts': 0, 'known_cost_usd': None, 'unknown_cost_attempts': 0, 'by_unit': {},
+        })
+        entry['attempts'] += row['attempts']
+        entry['unknown_cost_attempts'] += row['unknown_cost_attempts']
+        if row['known_cost_usd'] is not None:
+            entry['known_cost_usd'] = (entry['known_cost_usd'] or 0.0) + row['known_cost_usd']
+        u = {f: row[f'known_{f}'] if row[f'n_{f}'] == row['attempts'] else None for f in fields}
+        u['attempts'] = row['attempts']
+        u['cache_read_ratio'] = cache_ratio(u['cached_input_units'], u['input_units'])
+        u['cache_write_ratio'] = cache_ratio(u['cache_write_units'], u['input_units'])
+        u['known'] = {f: row[f'known_{f}'] for f in fields}
+        entry['by_unit'][row['unit']] = u
+    for entry in grouped.values():
+        if len(entry['by_unit']) == 1:
+            sole = next(iter(entry['by_unit'].values()))
+            entry['input_units'] = sole['input_units']
+            entry['cached_input_units'] = sole['cached_input_units']
+            entry['cache_write_units'] = sole['cache_write_units']
+            entry['cache_read_ratio'] = sole['cache_read_ratio']
+            entry['cache_write_ratio'] = sole['cache_write_ratio']
+        else:
+            entry['input_units'] = None
+            entry['cached_input_units'] = None
+            entry['cache_write_units'] = None
+            entry['cache_read_ratio'] = None
+            entry['cache_write_ratio'] = None
+    return grouped
+
+
 def task_cost(store, scope):
     """Read one task's attributed costs in the caller's consistent read transaction."""
     db = store.db
@@ -296,11 +354,22 @@ def task_cost(store, scope):
     measures = ', '.join(f'sum({field}) known_{field}, count({field}) n_{field}' for field in fields)
     units = {}
     for row in db.execute(f'SELECT unit, count(*) n, {measures} FROM {REQUEST_USAGE} WHERE scope=? GROUP BY unit', params):
-        units[row['unit']] = {
+        u = {
             field: row[f'known_{field}'] if row[f'n_{field}'] == row['n'] else None for field in fields
         }
-        units[row['unit']]['known'] = {field: row[f'known_{field}'] for field in fields}
+        u['cache_read_ratio'] = cache_ratio(u['cached_input_units'], u['input_units'])
+        u['cache_write_ratio'] = cache_ratio(u['cache_write_units'], u['input_units'])
+        u['known'] = {field: row[f'known_{field}'] for field in fields}
+        units[row['unit']] = u
     requests['by_unit'] = units
+    if len(units) == 1:
+        sole = next(iter(units.values()))
+        requests['cache_read_ratio'] = sole['cache_read_ratio']
+        requests['cache_write_ratio'] = sole['cache_write_ratio']
+    else:
+        requests['cache_read_ratio'] = None
+        requests['cache_write_ratio'] = None
+    requests['by_transport'] = _transport_breakdown(db, scope.key)
     requests['by_phase'] = {
         row['phase']: {'attempts': row['attempts'], 'known_cost_usd': row['known_cost_usd'],
                        'unknown_cost_attempts': row['unknown_cost_attempts']}
@@ -368,10 +437,28 @@ def metrics(tools,*,offset=0,limit=20,budget=16384,view='observations',request_o
             FROM events WHERE scope=? AND kind='telemetry.tool'""",(scope.key,)).fetchone())
         indexed=db.execute("SELECT sum(a.size) FROM evidence_index_state s JOIN artifacts a ON a.scope=s.scope AND a.name=s.name AND a.revision=s.revision WHERE s.scope=? AND s.status='indexed' AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?)",(scope.key,tools.store.clock())).fetchone()[0]
         captures=db.execute("SELECT sum(bytes) FROM (SELECT json_extract(metadata,'$.source_call_id') id,max(json_extract(metadata,'$.raw_bytes')) bytes FROM events WHERE scope=? AND kind='telemetry.tool' AND json_extract(metadata,'$.tool')='capture-result' GROUP BY id)",(scope.key,)).fetchone()[0]
-        unit_totals=[dict(r) for r in db.execute(f'SELECT unit,count(*) requests,sum(input_units) known_input_units,sum(output_units) known_output_units,sum(cached_input_units) known_cached_input_units,sum(input_units IS NULL) unknown_input_requests,sum(output_units IS NULL) unknown_output_requests FROM {REQUEST_USAGE} WHERE scope=? GROUP BY unit',(scope.key,))]
+        unit_totals=[]
+        for r in db.execute(f'SELECT unit,count(*) requests,sum(input_units) known_input_units,sum(output_units) known_output_units,sum(cached_input_units) known_cached_input_units,sum(cache_write_units) known_cache_write_units,count(input_units) n_input,count(cached_input_units) n_cached,count(cache_write_units) n_write,sum(input_units IS NULL) unknown_input_requests,sum(output_units IS NULL) unknown_output_requests FROM {REQUEST_USAGE} WHERE scope=? GROUP BY unit',(scope.key,)):
+            row=dict(r)
+            reqs=row['requests'];n_in=row.pop('n_input');n_cached=row.pop('n_cached');n_write=row.pop('n_write')
+            row['cache_read_ratio']=cache_ratio(row['known_cached_input_units'],row['known_input_units']) if n_in==reqs and n_cached==reqs else None
+            row['cache_write_ratio']=cache_ratio(row['known_cache_write_units'],row['known_input_units']) if n_in==reqs and n_write==reqs else None
+            unit_totals.append(row)
+        by_transport={
+            name:{
+                'attempts':entry['attempts'],
+                'input_units':entry['input_units'],
+                'cached_input_units':entry['cached_input_units'],
+                'cache_write_units':entry['cache_write_units'],
+                'cache_read_ratio':entry['cache_read_ratio'],
+                'cache_write_ratio':entry['cache_write_ratio'],
+                **({'by_unit':entry['by_unit']} if len(entry['by_unit'])>1 else {}),
+            }
+            for name,entry in _transport_breakdown(db,scope.key).items()
+        }
         legacy=[dict(r) for r in db.execute('SELECT unit,count(*) aggregate_records FROM usage_records WHERE scope=? GROUP BY unit',(scope.key,))]
     result={'schema':'contextrail.metrics.v1','scope':asdict(scope),'reader_session':tools.session_id,'task_cost_view':{'view':'task_cost'},
-        'requests':{'total':total,'scope':'recorded_usage_rows_not_all_native_requests','entries':requests,'totals_by_unit':unit_totals,'legacy_aggregate_ledger':legacy,'legacy_overlap':'not_automatically_combined'},
+        'requests':{'total':total,'scope':'recorded_usage_rows_not_all_native_requests','entries':requests,'totals_by_unit':unit_totals,'by_transport':by_transport,'legacy_aggregate_ledger':legacy,'legacy_overlap':'not_automatically_combined'},
         'tools':{'total':tool_total,'entries':calls,**sums},
         'storage':{'indexed_source_bytes':indexed,'unique_captured_raw_bytes':captures,'boundary':'stored_or_processed_source_bytes_not_provider_input_savings'},
         'native_usage':native_usage(tools),'comparison':{'provider_input_savings':None,'cost_savings':None,'reason':'no_paired_final_request_baseline'},
@@ -428,12 +515,16 @@ def native_usage(tools):
             sessions={}
             for row in rows:
                 meta=json.loads(row['metadata']);data=json.loads(row['content'])['final'];key=(meta['client'],meta['native_session'])
-                value=sessions.setdefault(key,{'client':key[0],'native_session':key[1],'latest_cumulative':None,'latest_report_ref':None,'reports_in_window':0,'unknown_reports_in_window':0})
+                value=sessions.setdefault(key,{'client':key[0],'native_session':key[1],'latest_cumulative':None,'latest_report_ref':None,'reports_in_window':0,'unknown_reports_in_window':0,'cache_read_ratio':None,'cache_write_ratio':None})
                 value['reports_in_window']+=1
                 if data.get('counts') is None:value['unknown_reports_in_window']+=1
                 cumulative=data.get('cumulative')
                 if value['latest_cumulative'] is None and isinstance(cumulative,dict):
-                    value.update(latest_cumulative=cumulative,reported_model=data.get('model'),latest_report_ref={'reader':'memory.stream_get','workspace':binding.workspace,'client':key[0],'native_session':key[1],'event_id':meta['id']},occurred_at=meta['occurred_at'])
+                    in_tok=cumulative.get('input_tokens')
+                    cached_tok=cumulative.get('cached_input_tokens') if 'cached_input_tokens' in cumulative else cumulative.get('cache_read_input_tokens')
+                    write_tok=cumulative.get('cache_write_tokens') if 'cache_write_tokens' in cumulative else cumulative.get('cache_creation_input_tokens')
+                    value.update(latest_cumulative=cumulative,reported_model=data.get('model'),latest_report_ref={'reader':'memory.stream_get','workspace':binding.workspace,'client':key[0],'native_session':key[1],'event_id':meta['id']},occurred_at=meta['occurred_at'],
+                                 cache_read_ratio=cache_ratio(cached_tok,in_tok),cache_write_ratio=cache_ratio(write_tok,in_tok))
             return {'status':'observed' if total else 'no_usage_observed','sessions':list(sessions.values()),'total_reports':total,'returned_reports':len(rows),
                     'granularity':'native_session_reports_not_rail_requests','aggregation':'latest_reported_cumulative_never_sum_cumulative','coverage':'latest_200_bound_reports; predeployment_reports_not_backfilled'}
     except (sqlite3.Error,OSError,ValueError,KeyError,TypeError):return {'status':'unavailable','sessions':[],'reason':'existing_native_usage_source_unavailable'}

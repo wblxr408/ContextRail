@@ -20,6 +20,14 @@ def digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
+def ref_sort_key(ref: "Ref | dict") -> tuple[str, int, int, int]:
+    """Deterministic ordering key (name, revision, start, end) for pinned evidence refs."""
+    if isinstance(ref, Ref):
+        return (ref.name, ref.revision, ref.start, ref.end if ref.end is not None else 2**63 - 1)
+    end = ref.get("end")
+    return (ref["name"], ref["revision"], ref.get("start", 0), end if end is not None else 2**63 - 1)
+
+
 def identifier(value: str) -> None:
     if not isinstance(value, str) or not value.strip() or len(value) > 512 or any(ord(c) < 32 for c in value):
         raise InvalidRequest("Expected a nonempty identifier without control characters (max 512 characters).")
@@ -162,6 +170,7 @@ class Packet:
     reserved: int = 0
     cache_key: str | None = None
     stable_digest: str | None = None
+    prefix_digest: str | None = None
 
 
 @dataclass(frozen=True)

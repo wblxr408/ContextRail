@@ -6,7 +6,7 @@ from itertools import chain, islice
 from typing import Callable
 
 from .errors import BudgetExceeded, InvalidRequest
-from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, digest, identifier, integer
+from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, digest, identifier, integer, ref_sort_key
 from .store import Store
 from .recovery_ranges import prepare_recovery
 
@@ -102,8 +102,12 @@ class Compiler:
             pinned = set(requested)
             entries.sort(key=lambda entry: heat.entry_key(entry, pinned))
         else:
-            entries.sort(key=lambda e: (not e.get("cache_stable", False), not e["required"],
-                                        -e["priority"], canonical(e["ref"])))
+            entries.sort(key=lambda e: (
+                not e.get("cache_stable", False),
+                not e["required"],
+                0 if (e.get("cache_stable", False) or e["required"]) else -e["priority"],
+                ref_sort_key(e["ref"]),
+            ))
         if query is not None:
             entries.sort(key=lambda entry: Ref(**entry['ref']) in suppressed)
         if groups:
@@ -133,16 +137,27 @@ class Compiler:
                     optional.append((ref,))
                 omitted.append(entry)
 
+        # Keep pinned prefix strictly deterministic: cache_stable -> required -> requested,
+        # each ordered by (name, revision, start, end) regardless of priority or group order.
+        selected.sort(key=lambda e: (
+            not e.get("cache_stable", False),
+            not e["required"],
+            ref_sort_key(e["ref"]),
+        ))
         body, omitted, units = self._pack_optional(scope, snapshot, target, state, selected, omitted,
                                                    optional, layout, index, context_budget)
         stable_digest = None
+        prefix_digest = None
         if layout is not None:
-            stable_digest = digest(canonical({"scope": asdict(scope),
-                                              "stable_evidence": [entry for entry in selected
-                                                                  if entry.get("cache_stable", False)]}).encode("utf-8"))
+            stable = sorted((entry for entry in selected if entry.get("cache_stable", False)),
+                            key=lambda e: ref_sort_key(e["ref"]))
+            stable_digest = digest(canonical({"scope": asdict(scope), "stable_evidence": stable}).encode("utf-8"))
+        if layout is not None or index is not None:
+            _, prefix_bytes = self._render_v2_with_prefix(scope, snapshot, target, state, selected, omitted, layout, index)
+            prefix_digest = digest(prefix_bytes)
         return Packet(snapshot, target, body, digest(body.encode("utf-8")), units, budget,
                       self.unit, tuple(Ref(**e["ref"]) for e in selected), tuple(Ref(**e["ref"]) for e in omitted),
-                      reserve, layout.cache_key if layout else None, stable_digest)
+                      reserve, layout.cache_key if layout else None, stable_digest, prefix_digest)
 
     def _pack_optional(self, scope, snapshot, target, state, selected, omitted, candidates,
                        layout, index, budget, *, optional_bytes=None):
@@ -222,19 +237,18 @@ class Compiler:
             raise BudgetExceeded("Final packet exceeds its evidence and navigation budget.")
         return body, omitted, units
 
-    def _render(self, scope: Scope, snapshot: str, target, state: dict, selected: list[dict],
-                omitted: list[dict], layout: CacheLayout | None, index: IndexPolicy | None) -> str:
-        # Artifact content is explicitly data. Hosts must not promote it to system instructions.
-        if layout is None and index is None:
-            # Preserve the v1 packet exactly for hosts that have not opted in
-            # to cache layout or a bounded cold index.
-            return canonical({"schema": "contextrail.context/v1", "snapshot": snapshot,
-                              "scope": asdict(scope), "target": asdict(target),
-                              "task": state, "evidence": selected, "available": omitted,
-                              "read_tool": "context.get", "range_unit": "bytes"})
+    def _render_v2_with_prefix(self, scope: Scope, snapshot: str, target, state: dict, selected: list[dict],
+                               omitted: list[dict], layout: CacheLayout | None, index: IndexPolicy | None) -> tuple[str, bytes]:
         preview = omitted if index is None else omitted[:index.max_entries]
-        stable = [entry for entry in selected if entry.get("cache_stable", False)]
+        stable = sorted((entry for entry in selected if entry.get("cache_stable", False)),
+                        key=lambda e: ref_sort_key(e["ref"]))
         dynamic = [entry for entry in selected if not entry.get("cache_stable", False)]
+        req_dynamic = sorted((entry for entry in dynamic if entry.get("required", False)),
+                             key=lambda e: ref_sort_key(e["ref"]))
+        tail_dynamic = [entry for entry in dynamic if not entry.get("required", False)]
+        # Separate slow-changing L0 task metadata from volatile per-turn query diagnostics.
+        query_selection = state.get("query_selection")
+        task_l0 = {k: v for k, v in state.items() if k != "query_selection"}
         # Only bytes that precede dynamic task state belong to the stable
         # cache identity.  A task-version change must not invalidate an
         # otherwise identical approved evidence prefix.
@@ -245,18 +259,64 @@ class Compiler:
             "reserves": {"output": layout.output_reserve, "tool": layout.tool_reserve,
                          "history": layout.history_reserve},
         }
-        # json.dumps preserves insertion order. Keeping static data first is
-        # intentional: it gives a host a stable byte prefix without claiming
-        # that unrelated providers share a cache implementation.
-        pieces = [
-            ('schema', 'contextrail.context/v2'), ('cache', cache), ('scope', asdict(scope)),
-            ('stable_evidence', stable), ('task', state), ('evidence', dynamic),
-            ('available', preview), ('available_total', len(omitted)),
-            ('available_truncated', len(preview) != len(omitted)), ('read_tool', 'context.get'),
-            ('list_tool', 'context.list'), ('range_unit', 'bytes'), ('snapshot', snapshot),
-            ('target', asdict(target)),
+        # Append-only cache-stable prefix ordering:
+        # 1. System/static header (schema, tool declarations, cache config, scope)
+        # 2. Pinned cache-stable required items (sorted by ref name + revision)
+        # 3. Slow-changing L0 task metadata (without volatile query_selection)
+        # 4. Pinned non-cache-stable required items at the head of `evidence`
+        # 5. Volatile per-turn tail (optional evidence, query_selection, cold index, snapshot, target)
+        prefix_pieces = [
+            ("schema", "contextrail.context/v2"),
+            ("read_tool", "context.get"),
+            ("list_tool", "context.list"),
+            ("range_unit", "bytes"),
+            ("cache", cache),
+            ("scope", asdict(scope)),
+            ("stable_evidence", stable),
+            ("task", task_l0),
         ]
-        return "{" + ",".join(canonical(key) + ":" + canonical(value) for key, value in pieces) + "}"
+        prefix_head = (
+            "{"
+            + ",".join(canonical(key) + ":" + canonical(value) for key, value in prefix_pieces)
+            + ',"evidence":['
+            + ",".join(canonical(entry) for entry in req_dynamic)
+        )
+        evidence_tail = (
+            ("," if req_dynamic and tail_dynamic else "")
+            + ",".join(canonical(entry) for entry in tail_dynamic)
+            + "]"
+        )
+        tail_pieces: list[tuple[str, object]] = []
+        if query_selection is not None:
+            tail_pieces.append(("query_selection", query_selection))
+        tail_pieces.extend([
+            ("available", preview),
+            ("available_total", len(omitted)),
+            ("available_truncated", len(preview) != len(omitted)),
+            ("snapshot", snapshot),
+            ("target", asdict(target)),
+        ])
+        body = (
+            prefix_head
+            + evidence_tail
+            + ","
+            + ",".join(canonical(key) + ":" + canonical(value) for key, value in tail_pieces)
+            + "}"
+        )
+        return body, prefix_head.encode("utf-8")
+
+    def _render(self, scope: Scope, snapshot: str, target, state: dict, selected: list[dict],
+                omitted: list[dict], layout: CacheLayout | None, index: IndexPolicy | None) -> str:
+        # Artifact content is explicitly data. Hosts must not promote it to system instructions.
+        if layout is None and index is None:
+            # Preserve the v1 packet exactly for hosts that have not opted in
+            # to cache layout or a bounded cold index.
+            return canonical({"schema": "contextrail.context/v1", "snapshot": snapshot,
+                              "scope": asdict(scope), "target": asdict(target),
+                              "task": state, "evidence": selected, "available": omitted,
+                              "read_tool": "context.get", "range_unit": "bytes"})
+        body, _ = self._render_v2_with_prefix(scope, snapshot, target, state, selected, omitted, layout, index)
+        return body
 
     def _compile_grouped(self, scope: Scope, snapshot: str, target, state: dict, entries: list[dict],
                          groups: list[dict], *, requested: tuple[Ref, ...], budget: int, context_budget: int,
@@ -319,6 +379,13 @@ class Compiler:
                     loaded_refs.add(ref)
             else:
                 omitted.append(entry)
+        # Sort mandatory/pinned items deterministically by (name, revision, start, end)
+        # before packing optional groups so group order never breaks prefix stability.
+        selected.sort(key=lambda e: (
+            not e.get("cache_stable", False),
+            not e["required"],
+            ref_sort_key(e["ref"]),
+        ))
         # Reserve the cold references before evaluating any optional group.
         # Their navigation bytes also count toward the final packet.
         for _, members in parsed:
@@ -357,13 +424,17 @@ class Compiler:
                     f"Group {group['id']} would be partially loaded; groups load whole or stay cold.")
 
         stable_digest = None
+        prefix_digest = None
         if layout is not None:
-            stable_digest = digest(canonical({"scope": asdict(scope),
-                                              "stable_evidence": [entry for entry in selected
-                                                                  if entry.get("cache_stable", False)]}).encode("utf-8"))
+            stable = sorted((entry for entry in selected if entry.get("cache_stable", False)),
+                            key=lambda e: ref_sort_key(e["ref"]))
+            stable_digest = digest(canonical({"scope": asdict(scope), "stable_evidence": stable}).encode("utf-8"))
+        if layout is not None or index is not None:
+            _, prefix_bytes = self._render_v2_with_prefix(scope, snapshot, target, state, selected, omitted, layout, index)
+            prefix_digest = digest(prefix_bytes)
         return Packet(snapshot, target, body, digest(body.encode("utf-8")), units, budget,
                       self.unit, tuple(Ref(**e["ref"]) for e in selected), tuple(Ref(**e["ref"]) for e in omitted),
-                      reserve, layout.cache_key if layout else None, stable_digest)
+                      reserve, layout.cache_key if layout else None, stable_digest, prefix_digest)
 
     def _load(self, scope: Scope, ref: Ref, entry: dict) -> dict:
         artifact = self.store._read_page(scope, ref)

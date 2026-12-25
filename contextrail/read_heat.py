@@ -5,7 +5,7 @@ from heapq import nsmallest
 import json
 
 from .errors import BudgetExceeded, InvalidRequest
-from .models import Ref, canonical, integer
+from .models import Ref, canonical, integer, ref_sort_key
 
 
 DAY = 86400
@@ -73,9 +73,10 @@ class ReadHeat:
 
     def entry_key(self, entry, pinned=frozenset()):
         ref = Ref(**entry["ref"])
-        heat = 0 if entry["required"] or ref in pinned else self.for_ref(ref)[2]
-        return (not entry.get("cache_stable", False), not entry["required"], -entry["priority"],
-                -heat, canonical(entry["ref"]))
+        if entry.get("cache_stable", False) or entry["required"]:
+            return (not entry.get("cache_stable", False), False, 0, 0, ref_sort_key(ref))
+        heat = 0 if ref in pinned else self.for_ref(ref)[2]
+        return (True, True, -entry["priority"], -heat, ref_sort_key(ref))
 
 
 def group_components(groups):

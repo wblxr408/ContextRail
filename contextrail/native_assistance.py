@@ -303,6 +303,7 @@ def acknowledge_return(path, client, payload, result):
                 store._event(scope,'native_context.returned',client=client,native_session=session,
                     snapshot=prepared['snapshot'],base_snapshot=prepared['base_snapshot'],owner_epoch=owner.epoch,
                     generation=prepared['generation'],prepared_sequence=prepared_sequence,selected_refs=prepared['selected_refs'],
+                    prefix_sha256=prepared.get('prefix_sha256'),prefix_bytes=prepared.get('prefix_bytes'),
                     transport='stdout_flushed',model_consumption='unknown')
     except (OSError,ValueError,sqlite3.Error,RailError):
         # A sent context cannot be unsent. Prepared stays uncertain; never report it returned.

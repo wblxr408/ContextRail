@@ -41,5 +41,5 @@ def record(tools, run_id, stage, started, latency_ms, client, reply, error):
             cache_write_units=getattr(usage, 'cache_write_tokens', None),
             latency_ms=latency_ms, ttft_ms=getattr(reply, 'ttft_ms', None),
             retries=getattr(reply, 'retries', None), error_code=error,
-            observation_json={'id': observed, 'operation_id': observed, 'phase': stage, 'source': 'inquiry'},
+            observation_json={'id': observed, 'operation_id': observed, 'phase': stage, 'source': 'inquiry', 'transport': 'inquiry'},
         )
