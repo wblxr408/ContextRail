@@ -45,12 +45,21 @@ async def run_stdio(tools: ContextTools, *, tool_profile="full"):
         if org_knowledge.binding(tools.scope):definitions.append(org_knowledge.TOOL)
         result=[]
         for item in definitions:
+            schema = item['input_schema']
+            if item['name'] == 'context.get' and 'focus_bytes' in schema.get('properties', {}):
+                props = dict(schema['properties'])
+                props['focus_bytes'] = {**props['focus_bytes'], 'maximum': tools.max_read_bytes}
+                schema = {**schema, 'properties': props}
+            elif item['name'] == 'context.repo_map' and 'budget' in schema.get('properties', {}):
+                props = dict(schema['properties'])
+                props['budget'] = {**props['budget'], 'maximum': tools.max_read_bytes}
+                schema = {**schema, 'properties': props}
             inquiry = item['name'] == 'context.query'
             external = inquiry or item['name'] == 'context.organization_rule'
             annotations=types.ToolAnnotations(**({'read_only_hint':not inquiry,'destructive_hint':False,'idempotent_hint':not inquiry,'open_world_hint':external}
                 if sdk_v2 else {'readOnlyHint':not inquiry,'destructiveHint':False,'idempotentHint':not inquiry,'openWorldHint':external}))
             result.append(types.Tool(name=item['name'],description=item['description'],annotations=annotations,
-                **({'input_schema':item['input_schema']} if sdk_v2 else {'inputSchema':item['input_schema']})))
+                **({'input_schema':schema} if sdk_v2 else {'inputSchema':schema})))
         return result
 
 
