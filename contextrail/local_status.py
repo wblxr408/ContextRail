@@ -18,7 +18,10 @@ def status(tools,*,snapshot=None,budget=8192):
     binding=bound_sources(tools)
     with tools.store.read_transaction():
         task=tools.store.task(tools.scope)
+        total_checkpoints=tools.store.db.execute("SELECT COUNT(*) FROM snapshots WHERE scope=?",(tools.scope.key,)).fetchone()[0]
+        current_checkpoints=tools.store.db.execute("SELECT COUNT(*) FROM snapshots WHERE scope=? AND version=?",(tools.scope.key,task['version'])).fetchone()[0]
         result={'schema':'contextrail.local-status.v1','task':task,'scope':{'task':tools.scope.task,'reader_session':tools.session_id},
+            'checkpoints':{'total':total_checkpoints,'store_current':current_checkpoints,'source_current':'not_checked'},
             'requirements':{'objective':task['objective'],'constraints':task['constraints'],'acceptance':task['acceptance'],
                 'source':'current_stored_task','external_source_current':'not_checked'},
             'capture':{'status':'unknown','raw_events':None,'source':'not_configured'},
