@@ -1,6 +1,18 @@
-# Topic B — The Poisoned Handoff: Adversarial Non-Native Trajectories at the Model-Switch Boundary
+# Topic B — Effectiveness-First Lossless State Continuation & Secure Agent Handoffs
 
-状态：立项中（2026-09-23）。研究选题文件，不是已完成工作。
+> **当前权威入口（2026-12-25，Effectiveness-First 重构）**：
+> 战略主线已明确收敛为：**1. 有效性（任务成功与无损交接保真）[主线] -> 2. 安全与性能 [第二位] -> 3. 成本 [第三位]**。
+> - **65/72 vs 70/72 根因诊断**：[effectiveness-gap-diagnosis-2026-12-25.md](effectiveness-gap-diagnosis-2026-12-25.md)（逐例拆解 8 次失败：4/8 银行过度拒答、`$1,000` 原生 oracle 缺陷、89.6% 冗余重读，以及 `reset+replay` 在 R1–R5 必败的 5 类场景）
+> - **2025–2026 一手文献核查表**：[verified-related-work-2026-12-25.md](verified-related-work-2026-12-25.md)（45 篇一手来源核实，0 伪造 ID，4 项旧草案过宽主张明确撤回）
+> - **重构研究计划与 Batch 2 工程设计规格（E1 / E2 / P2 / S1）**：[topic-b-effectiveness-first-plan-2026-12-25.md](topic-b-effectiveness-first-plan-2026-12-25.md)
+>
+> 下文为 2026-09-23 早期立项记录，保留作历史追溯；其中 “UNCLAIMED” 及仅围绕安全丢弃的旧框架已被上述 2026-12-25 文档取代，**不得直接用于论文主张**。
+
+---
+
+## 历史立项记录（2026-09-23，已取代）
+
+状态：已取代（见上方 2026-12-25 权威入口）。
 
 ## 一句话命题
 
