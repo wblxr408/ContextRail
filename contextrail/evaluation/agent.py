@@ -22,6 +22,11 @@ from ..models import CacheLayout, IndexPolicy, Packet, Ref, Scope, Selection, Ta
 from ..policy import UsageLedger
 from ..store import Store
 from .flatfile import FlatFileWorkspace
+from .handoff_fidelity import (
+    ReceiptVerdictSource,
+    episodes_from_stress_results,
+    evaluate_handoff_fidelity,
+)
 from .models import ModelClient, ModelReply, ModelRequestError, ModelUsage
 from .oracle import facts_present, run_acceptance
 from .pricing import PriceBook
@@ -404,6 +409,8 @@ class MinimalApiAgent:
                                                               requests[-1]["observation_id"])
                     details = {"name": call.name, "ok": ok,
                                "latency_ms": round((time.perf_counter() - tool_started) * 1000)}
+                    if not ok and isinstance(result, dict) and isinstance(result.get("error"), dict):
+                        details["error_code"] = result["error"].get("code")
                     if call.name == "context.get":
                         self._observe_read(call, result, ok, details, delivered, ranges, cold_keys, read_refs)
                         cold_followup = cold_followup or bool(details.get("cold_page"))
@@ -699,7 +706,8 @@ class MinimalApiAgent:
 
 def run_stress_suite(agent: MinimalApiAgent, tasks: Iterable[StressTask], output: Path, *, repetitions: int = 1,
                      evidence_kind: str = "fixture", min_paired_runs: int = 36,
-                     noninferiority_margin: float = -0.02, strategies: tuple[str, ...] = STRATEGIES) -> list[RunResult]:
+                     noninferiority_margin: float = -0.02, strategies: tuple[str, ...] = STRATEGIES,
+                     receipt_verdict_provider: ReceiptVerdictSource = None) -> list[RunResult]:
     """Run paired A/B/C experiments and write traces plus a claim-readiness report.
 
     A result is only eligible for a scoped benefit claim when it came from a
@@ -763,7 +771,8 @@ def run_stress_suite(agent: MinimalApiAgent, tasks: Iterable[StressTask], output
         (run_dir / "usage.jsonl").write_text("".join(canonical(record) + "\n" for record in result.requests),
                                              encoding="utf-8")
     comparison = summarize_comparison(results, evidence_kind=evidence_kind, min_paired_runs=min_paired_runs,
-                                     noninferiority_margin=noninferiority_margin)
+                                     noninferiority_margin=noninferiority_margin, tasks=task_list,
+                                     receipt_verdict_provider=receipt_verdict_provider)
     (output / "comparison.json").write_text(canonical(comparison) + "\n", encoding="utf-8")
     _write_report(results, output, comparison)
     return results
@@ -783,7 +792,9 @@ def _result_dict(result: RunResult) -> dict:
 
 def summarize_comparison(results: Iterable[RunResult], *, evidence_kind: str,
                          min_paired_runs: int = 36, noninferiority_margin: float = -0.02,
-                         bootstrap_samples: int = 2_000) -> dict:
+                         bootstrap_samples: int = 2_000,
+                         tasks: Iterable[StressTask] | None = None,
+                         receipt_verdict_provider: ReceiptVerdictSource = None) -> dict:
     """Make the A-versus-C (and D-versus-C when present) decision explicit and machine-readable.
 
     Quality is deliberately strict: any paired task that baseline solves and C
@@ -824,9 +835,17 @@ def summarize_comparison(results: Iterable[RunResult], *, evidence_kind: str,
             signed_margin=signed_margin,
             bootstrap_samples=bootstrap_samples,
         )
+    strategy_rank = {name: idx for idx, name in enumerate(STRESS_STRATEGIES)}
+    ordered_rows = sorted(rows, key=lambda r: (strategy_rank.get(r.strategy, 999), r.strategy, r.task_id, r.attempt))
+    fidelity = evaluate_handoff_fidelity(
+        episodes_from_stress_results(tasks or (), ordered_rows),
+        receipt_verdict_provider=receipt_verdict_provider,
+        bootstrap_samples=bootstrap_samples,
+    )
     return {
         **primary,
         "pairwise_comparisons": pairwise,
+        "handoff_fidelity": fidelity,
         "telemetry": summarize_telemetry(rows),
     }
 

@@ -85,6 +85,14 @@ def main(argv: list[str] | None = None) -> int:
     ablation.add_argument("--budget", type=int, default=10_000,
                           help="Compiler byte budget; generous by default so completeness, not room, is measured")
     ablation.add_argument("--chart", action="store_true", help="Also render a PNG chart (requires matplotlib)")
+    fidelity_pilot = commands.add_parser(
+        "fidelity-pilot",
+        help="Compute Spec E2 handoff fidelity metrics read-only over Topic-B pilot logs",
+    )
+    fidelity_pilot.add_argument("run", type=Path, help="Pilot run directory containing checkpoints.jsonl and episodes.jsonl")
+    fidelity_pilot.add_argument("--output", type=Path, required=True, help="Output directory for fidelity-metrics.csv, fidelity-per-requirement.jsonl, and report")
+    fidelity_pilot.add_argument("--bootstrap-samples", type=int, default=2000)
+    fidelity_pilot.add_argument("--seed", type=int, default=0)
     args = parser.parse_args(argv)
     if args.command == "oracle-check":
         from .oracle import check_stdin
@@ -150,6 +158,25 @@ def main(argv: list[str] | None = None) -> int:
             "contamination_risk": manifest.contamination_risk,
             "tasks": len(manifest.tasks),
         }, ensure_ascii=False))
+        return 0
+    if args.command == "fidelity-pilot":
+        from ..models import canonical
+        from .handoff_fidelity import (
+            episodes_from_pilot_run,
+            evaluate_handoff_fidelity,
+            render_handoff_fidelity_markdown,
+            write_fidelity_artifacts,
+        )
+        episodes = episodes_from_pilot_run(args.run)
+        report = evaluate_handoff_fidelity(
+            episodes,
+            bootstrap_samples=args.bootstrap_samples,
+            seed=args.seed,
+        )
+        write_fidelity_artifacts(report, args.output)
+        (args.output / "fidelity-summary.json").write_text(canonical(report) + "\n", encoding="utf-8")
+        (args.output / "fidelity-report.md").write_text(render_handoff_fidelity_markdown(report) + "\n", encoding="utf-8")
+        print(f"Wrote E2 fidelity artifacts for {len(episodes)} episodes to {args.output}")
         return 0
     if args.command == "interrupt-resume":
         chosen_strategies = tuple(part.strip() for part in args.strategies.split(",") if part.strip())

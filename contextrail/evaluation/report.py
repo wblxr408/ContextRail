@@ -7,6 +7,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Iterable
 
+from .handoff_fidelity import render_handoff_fidelity_markdown, write_fidelity_artifacts
+
 
 STRATEGY_ORDER = ("A", "B", "C", "D", "B-summary")
 STRATEGY_LABELS = {
@@ -150,6 +152,11 @@ def write_stress_report(results: Iterable, output: Path, comparison: dict) -> No
                 f"{tokens} | {_fmt_pct(metrics['input_token_reduction_ratio'])} | {metrics['decision']} |"
             )
 
+    fidelity = comparison.get("handoff_fidelity")
+    if isinstance(fidelity, dict):
+        write_fidelity_artifacts(fidelity, output)
+        rows.extend(["", render_handoff_fidelity_markdown(fidelity)])
+
     rows.extend([
         "",
         "## Request latency by observed cache state",
@@ -170,6 +177,6 @@ def write_stress_report(results: Iterable, output: Path, comparison: dict) -> No
 
     rows.extend([
         "",
-        "`comparison.json` also records per-task breakdowns, clustered bootstrap intervals, McNemar tests, power analysis, cache coverage, token ratios and cold-page round trips.",
+        "`comparison.json` also records per-task breakdowns, clustered bootstrap intervals, McNemar tests, power analysis, handoff fidelity metrics (`fidelity-metrics.csv`, `fidelity-per-requirement.jsonl`), cache coverage, token ratios and cold-page round trips.",
     ])
     (output / "report.md").write_text("\n".join(rows) + "\n", encoding="utf-8")
