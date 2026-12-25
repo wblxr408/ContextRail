@@ -13,12 +13,14 @@ from pathlib import Path
 from uuid import uuid4
 
 from .errors import InvalidRequest, Conflict, BudgetExceeded
-from .models import canonical, integer
+from .models import Ref, canonical, digest, integer
 from .source_events import workspace_key
 from .sanitization import sanitize_capture, require_safe_identity, CaptureError
 from .event_stream import normalize_record
 from .capture_rules import project_item
 from .learning_origin import project_text
+from .timeline_index import native_outcome
+from .trajectory_mask import MaskBatchState, MaskPolicy, TrajectoryMasker, TrajectoryObservation
 
 MAX_ROW=4*1024*1024
 MAX_SCAN=256*1024*1024
@@ -79,7 +81,7 @@ class NativeHistory:
         for field in ('offset','watermark','mtime_ns'):integer(cursor.get(field))
         if cursor['offset']>cursor['watermark'] or cursor.get('identity')!=identity(stat) or stat.st_size<cursor['watermark'] or stat.st_size==cursor['watermark'] and stat.st_mtime_ns!=cursor['mtime_ns']:raise Conflict('History source changed generation; explicitly select it again')
 
-    def _scan(self,path,watermark,stat,max_scan,body_start=0,*,resume_offset=None):
+    def _scan(self,path,watermark,stat,max_scan,body_start=0,*,resume_offset=None,collect_call_meta=None):
         """Replay real prefix to rebuild scope and capture decisions, never cursor state."""
         state={};offset=0;matched=False;count=0
         with path.open('rb') as stream:
@@ -124,6 +126,17 @@ class NativeHistory:
                         projected=project_text(data.get('text',''),native_meta=bool(row.get('isMeta') or row.get('isCompactSummary')))
                         if not projected['text'].strip():continue
                         data={**data,'text':projected['text']}
+                    if (collect_call_meta is not None and item['type']=='tool.call' and item['call_id']
+                            and decision['mode']=='full' and len(collect_call_meta)<2048):
+                        try:
+                            meta_val=sanitize_capture({
+                                'tool':data.get('tool'),
+                                'original_tool':data.get('original_tool'),
+                                'arguments':data.get('arguments'),
+                            },'tool').value
+                            collect_call_meta[item['call_id']]=meta_val
+                        except CaptureError:
+                            pass
                     # Prefix tool results rebuild pending/policy state but their bodies
                     # are not requested. Do not repeatedly sanitize an entire archive.
                     if item['type']=='tool.call' or offset<=body_start and item['type']=='tool.result':data={'omitted_prefix_body':True}
@@ -142,9 +155,90 @@ class NativeHistory:
         if len(canonical(value['data']).encode())<=maximum:return value
         return {**value,'data':{'preview':canonical(value['data'])[:maximum//4]},'omitted_body':True,'read_tool':'context.native_history_get'}
 
-    def read(self,*,cursor=None,limit=20,budget=16384,tail_bytes=1024*1024,max_scan=MAX_SCAN,follow=False):
+    def _mask_native_entries(self, raw_entries, call_meta, mask_policy, mask_state, *, at_handoff=False):
+        observations = []
+        ref_by_pos = {}
+        for pos, item in enumerate(raw_entries):
+            synth_ref = Ref(f"native/{self.session}/{item['ref']['offset']}-{item['ref']['index']}", 1)
+            ref_by_pos[pos] = synth_ref
+            payload_bytes = canonical(item['data']).encode('utf-8')
+            typ = item['type']
+            if typ == 'user.message':
+                observations.append(TrajectoryObservation(
+                    index=pos, ref=synth_ref, content_bytes=len(payload_bytes), content_sha256=digest(payload_bytes),
+                    text=str(item['data'].get('text', '')), role='user', kind='user_turn',
+                    protected=True, read_tool='context.native_history_get',
+                ))
+            elif typ == 'assistant.final':
+                observations.append(TrajectoryObservation(
+                    index=pos, ref=synth_ref, content_bytes=len(payload_bytes), content_sha256=digest(payload_bytes),
+                    text=str(item['data'].get('text', '')), role='assistant', kind='resume_intent',
+                    protected=True, read_tool='context.native_history_get',
+                ))
+            else:
+                meta = call_meta.get(item.get('call_id') or '', {})
+                tool_name = meta.get('tool') or meta.get('original_tool')
+                arguments = meta.get('arguments')
+                _, codes, _, _ = native_outcome(item['data'], self.client)
+                exit_code = codes[-1] if codes else None
+                raw_out = item['data'].get('output')
+                text_out = ''
+                if isinstance(raw_out, str):
+                    text_out = raw_out
+                    try:
+                        parsed_out = json.loads(raw_out)
+                        if isinstance(parsed_out, dict):
+                            if isinstance(parsed_out.get('output'), str):
+                                text_out = parsed_out['output']
+                            elif isinstance(parsed_out.get('stdout'), str):
+                                text_out = parsed_out['stdout']
+                    except ValueError:
+                        pass
+                elif isinstance(raw_out, dict):
+                    text_out = str(raw_out.get('output') or raw_out.get('stdout') or canonical(raw_out))
+                elif raw_out is not None:
+                    text_out = canonical(raw_out)
+                observations.append(TrajectoryObservation(
+                    index=pos, ref=synth_ref, content_bytes=len(payload_bytes), content_sha256=digest(payload_bytes),
+                    text=text_out, role='tool', kind='observation',
+                    tool_name=tool_name, arguments=arguments, exit_code=exit_code,
+                    read_tool='context.native_history_get',
+                ))
+        state = mask_state if mask_state is not None else MaskBatchState()
+        evaluation = TrajectoryMasker(mask_policy).evaluate(observations, state, at_handoff=at_handoff)
+        rendered = []
+        for pos, item in enumerate(raw_entries):
+            stub = evaluation.materialized_masks.get(ref_by_pos[pos])
+            if stub is not None and item['type'] == 'tool.result':
+                rendered.append({
+                    **item,
+                    'data': {
+                        'masked_stub': stub.stub_text,
+                        'rule': stub.rule,
+                        'original_bytes': stub.original_bytes,
+                        'original_sha256': stub.original_sha256,
+                    },
+                    'masked': True,
+                    'read_tool': 'context.native_history_get',
+                })
+            else:
+                rendered.append(self._preview(item))
+        summary = {
+            'prefix_epoch': state.prefix_epoch,
+            'flushed': evaluation.flushed,
+            'masked_count': len(evaluation.materialized_masks),
+            'pending_count': len(evaluation.pending_candidates),
+            'pending_reclaimable_bytes': evaluation.pending_reclaimable_bytes,
+        }
+        return rendered, summary
+
+    def read(self,*,cursor=None,limit=20,budget=16384,tail_bytes=1024*1024,max_scan=MAX_SCAN,follow=False,
+             mask_policy=None,mask_state=None,at_handoff=False):
         integer(limit,1);integer(budget,1);integer(tail_bytes);integer(max_scan,1)
-        if limit>100 or max_scan>1024*1024*1024 or type(follow) is not bool:raise InvalidRequest('Invalid history bounds')
+        if limit>100 or max_scan>1024*1024*1024 or type(follow) is not bool or type(at_handoff) is not bool:raise InvalidRequest('Invalid history bounds')
+        if mask_policy is not None and not isinstance(mask_policy,MaskPolicy):raise InvalidRequest('Invalid trajectory mask policy')
+        if mask_state is not None and not isinstance(mask_state,MaskBatchState):raise InvalidRequest('Invalid trajectory mask state')
+        use_mask=mask_policy is not None and mask_policy.enabled
         path=self.locate(cursor.get('path') if isinstance(cursor,dict) else None);stat=path.stat()
         if cursor is not None:self._validate(cursor,path,stat)
         watermark=stat.st_size if cursor is None or follow else cursor['watermark']
@@ -154,8 +248,11 @@ class NativeHistory:
             'coverage':{'watermark':watermark,'tail_start':start,'max_scan':max_scan,'prefix_integrity':'physical_identity_size_mtime_only_not_content_verified'}}
         item_index=cursor.get('item_index',0) if cursor else 0;integer(item_index)
         gaps={};pending={};more_ref=None;scanned_end=0
+        call_meta={} if use_mask else None
+        raw_entries=[]
         for item,gap in self._scan(path,watermark,stat,max_scan,body_start=start,
-                                   resume_offset=start if cursor is not None else None):
+                                   resume_offset=start if cursor is not None else None,
+                                   collect_call_meta=call_meta):
             if gap:
                 reason=gap['reason'];entry=gaps.setdefault(reason,{**gap,'count':0});entry['count']+=1;entry['end']=gap['end'];continue
             end=item['ref']['end'];scanned_end=max(scanned_end,end)
@@ -167,10 +264,14 @@ class NativeHistory:
                 pending[item['call_id']]={'call_id':item['call_id'],'ref':item['ref'],'status':'outcome_unknown_no_automatic_retry'}
             elif item['type']=='tool.result':pending.pop(item['call_id'],None)
             if end<=start or item['ref']['offset']==start and item['ref']['index']<item_index or item['type'] not in {'user.message','assistant.final','tool.result'}:continue
-            if len(result['entries'])>=limit:
+            if len(raw_entries if use_mask else result['entries'])>=limit:
                 if more_ref is None:more_ref=item['ref']
                 continue
-            result['entries'].append(self._preview(item))
+            if use_mask:raw_entries.append(item)
+            else:result['entries'].append(self._preview(item))
+        if use_mask:
+            result['entries'],result['trajectory_mask']=self._mask_native_entries(
+                raw_entries,call_meta,mask_policy,mask_state,at_handoff=at_handoff)
         result['gaps']=list(gaps.values());result['pending_calls']=list(pending.values())
         if start>0:result['coverage']['earlier_body_omitted']=True
         if not result['last_final']:result['gaps'].append({'reason':'no_visible_final','count':1})
