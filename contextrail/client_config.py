@@ -11,8 +11,87 @@ from .errors import AccessDenied, Conflict, InvalidRequest, RailError
 from .claude_mem import replace_files
 
 RECEIPT = '.context-rail/client-install.json'
+USER_RECEIPT = '.context-rail/user-client-install.json'
 MARKER = '\n# ContextRail project MCP; Hook trust remains native.\n'
 LIMIT = 2 * 1024 * 1024
+FORBIDDEN_ATTESTERS = frozenset({'agent', 'mcp', 'tool', 'llm', 'assistant', 'model', 'bot', 'auto', 'system'})
+
+
+def validate_trust_attestation(trust_attestation, workspace) -> dict:
+    """Validate an explicit human trust attestation required for repo-local host config access."""
+    if not isinstance(trust_attestation, dict):
+        raise AccessDenied(
+            'Repo-local .claude/.codex/.mcp.json access requires an explicit trust_attestation dict '
+            '(CVE-2025-59536 / CVE-2025-61260).'
+        )
+    attester = trust_attestation.get('attested_by')
+    reason = trust_attestation.get('reason')
+    if not isinstance(attester, str) or not attester.strip():
+        raise AccessDenied('trust_attestation requires a nonempty human attested_by field.')
+    attester_clean = attester.strip()
+    attester_prefix = attester_clean.split(':', 1)[0].strip().casefold()
+    if attester_clean.casefold() in FORBIDDEN_ATTESTERS or attester_prefix in FORBIDDEN_ATTESTERS:
+        raise AccessDenied('Agents or MCP tools cannot self-attest repository trust.')
+    if not isinstance(reason, str) or not reason.strip():
+        raise AccessDenied('trust_attestation requires a nonempty reason.')
+    root = Path(workspace).resolve()
+    declared_ws = trust_attestation.get('workspace')
+    if declared_ws is not None:
+        if not isinstance(declared_ws, str) or Path(declared_ws).resolve() != root:
+            raise AccessDenied('trust_attestation workspace does not match the target workspace.')
+    return {
+        'attested_by': attester_clean,
+        'reason': reason.strip(),
+        'workspace': str(root),
+    }
+
+
+def is_repo_local_host_config_path(workspace, path) -> bool:
+    """Return True when `path` targets repo-local `.claude/`, `.codex/`, or `.mcp.json`."""
+    root = Path(workspace).resolve()
+    candidate = Path(path).resolve()
+    try:
+        rel = candidate.relative_to(root)
+    except ValueError:
+        return False
+    lowered = tuple(part.lower() for part in rel.parts)
+    if not lowered:
+        return False
+    return lowered[0] in {'.claude', '.codex', '.mcp.json'} or any(
+        part in {'.claude', '.codex'} for part in lowered
+    )
+
+
+def load_repo_client_config(workspace, *, allow_repo_local=False, trust_attestation=None) -> dict:
+    """Refuse auto-loading repo-local writable host configs unless explicitly attested."""
+    root = Path(workspace).resolve()
+    if not allow_repo_local:
+        raise AccessDenied(
+            'Refusing to auto-load repo-local .claude/.codex/.mcp.json without explicit '
+            'allow_repo_local=True and human trust_attestation (CVE-2025-59536 / CVE-2025-61260).'
+        )
+    attestation = validate_trust_attestation(trust_attestation, root)
+    candidates = (
+        '.codex/config.toml',
+        '.codex/hooks.json',
+        '.mcp.json',
+        '.claude/settings.local.json',
+        '.claude/settings.json',
+    )
+    loaded = {}
+    for rel in candidates:
+        path = target(root, rel)
+        raw = read(path)
+        if raw is None:
+            continue
+        if rel.endswith('.toml'):
+            try:
+                loaded[rel] = tomllib.loads(raw.decode('utf-8'))
+            except (ValueError, UnicodeError):
+                raise InvalidRequest(f'Invalid TOML in {rel}.') from None
+        else:
+            loaded[rel] = object_json(raw)
+    return {'workspace': str(root), 'attestation': attestation, 'files': loaded}
 
 
 def read(path):
@@ -163,7 +242,19 @@ def update_hook_groups(groups, owned, desired):
     return updated, additions
 
 
-def change_clients(workspace, clients, *, layout=None, adopt_layout=None):
+def change_clients(
+    workspace,
+    clients,
+    *,
+    layout=None,
+    adopt_layout=None,
+    target_scope=None,
+    user_home=None,
+    allow_repo_local=None,
+    trust_attestation=None,
+    claude_version=None,
+    codex_version=None,
+):
     from .native_clients import CLIENTS, read_registry, _read_json
     root = Path(workspace).resolve()
     clients = tuple(clients)
@@ -172,19 +263,81 @@ def change_clients(workspace, clients, *, layout=None, adopt_layout=None):
     registry = read_registry(Path(layout) / 'registry.json') if layout else None
     if adopt_layout is not None and registry is None:
         raise InvalidRequest('Legacy adoption requires an explicit desired layout.')
-    with locked(root):
-        receipt_path = target(root, RECEIPT)
+    if target_scope is not None and target_scope not in ('user', 'repo'):
+        raise InvalidRequest("target_scope must be 'user' or 'repo'.")
+
+    # S4: `install_clients` defaults to `target_scope='user'` (user-level config) and
+    # refuses repo-local writes unless `allow_repo_local=True` + human trust_attestation.
+    # Direct legacy `change_clients(workspace, clients, layout=...)` calls without S4
+    # scope parameters preserve backward compatibility for unmodified CLI callers.
+    legacy_project_call = (
+        target_scope is None
+        and user_home is None
+        and allow_repo_local is None
+        and trust_attestation is None
+    )
+    if target_scope is not None:
+        effective_scope = target_scope
+    elif user_home is not None:
+        effective_scope = 'user'
+    elif allow_repo_local is not None or trust_attestation is not None:
+        effective_scope = 'repo'
+    else:
+        effective_scope = 'repo'
+
+    validated_attestation = None
+    if effective_scope == 'repo' and registry is not None and adopt_layout is None and not legacy_project_call:
+        if allow_repo_local is not True:
+            raise AccessDenied(
+                'Refusing to write repo-local .claude/.codex/.mcp.json without explicit '
+                'allow_repo_local=True and human trust_attestation (CVE-2025-59536 / CVE-2025-61260).'
+            )
+        validated_attestation = validate_trust_attestation(trust_attestation, root)
+
+    version_audit = None
+    if claude_version is not None or codex_version is not None:
+        from .distribution_audit import check_host_client_versions
+        version_audit = check_host_client_versions(
+            claude_version=claude_version,
+            codex_version=codex_version,
+        )
+
+    if effective_scope == 'user':
+        config_root = Path(user_home).resolve() if user_home is not None else Path.home().resolve()
+        config_root.mkdir(parents=True, exist_ok=True)
+        receipt_rel = USER_RECEIPT
+        server_rel = {'codex': '.codex/config.toml', 'claude': '.claude.json'}
+        hook_rel = {'codex': '.codex/hooks.json', 'claude': '.claude/settings.json'}
+    else:
+        config_root = root
+        receipt_rel = RECEIPT
+        server_rel = {'codex': '.codex/config.toml', 'claude': '.mcp.json'}
+        hook_rel = {'codex': '.codex/hooks.json', 'claude': '.claude/settings.local.json'}
+
+    with locked(config_root):
+        receipt_path = target(config_root, receipt_rel)
         original_receipt = read(receipt_path)
-        receipt = object_json(original_receipt) if original_receipt else {'schema':1,'workspace':str(root),'clients':{}}
-        if receipt.get('schema') != 1 or receipt.get('workspace') != str(root) or not isinstance(receipt.get('clients'), dict):
-            raise Conflict('Client ownership receipt does not match this workspace.')
+        expected_receipt_root = str(config_root)
+        receipt = (
+            object_json(original_receipt)
+            if original_receipt
+            else {'schema': 1, 'workspace': expected_receipt_root, 'config_scope': effective_scope, 'clients': {}}
+        )
+        if (
+            receipt.get('schema') != 1
+            or receipt.get('workspace') != expected_receipt_root
+            or not isinstance(receipt.get('clients'), dict)
+        ):
+            raise Conflict('Client ownership receipt does not match this configuration root.')
+        if validated_attestation is not None:
+            receipt['trust_attestation'] = validated_attestation
         plans = []
         for client in clients:
             owned = receipt['clients'].get(client, {})
             if not isinstance(owned, dict):
                 raise Conflict('Client ownership receipt was modified.')
-            if adopt_layout is not None and not owned:
-                owned = legacy_ownership(root,adopt_layout,client)
+            if adopt_layout is not None and not owned and effective_scope == 'repo':
+                owned = legacy_ownership(root, adopt_layout, client)
             if registry:
                 matches = [b for b in registry['bindings'] if b['client'] == client and Path(b['workspace']).resolve() == root]
                 if len(matches) != 1:
@@ -208,7 +361,7 @@ def change_clients(workspace, clients, *, layout=None, adopt_layout=None):
             else:
                 server = block = None
                 desired_groups = []
-            path = target(root, '.codex/config.toml' if client == 'codex' else '.mcp.json')
+            path = target(config_root, server_rel[client])
             before = read(path)
             try:
                 current = tomllib.loads(before.decode('utf-8')) if before is not None and client == 'codex' else object_json(before)
@@ -222,6 +375,7 @@ def change_clients(workspace, clients, *, layout=None, adopt_layout=None):
             new_owned = {}
             if registry:
                 new_owned['layout'] = str(layout)
+                new_owned['bound_workspace'] = str(root)
             if block and before and b'\r\n' in before:
                 block = block.replace('\r\n', '\n').replace('\n', '\r\n')
             after = before
@@ -261,7 +415,7 @@ def change_clients(workspace, clients, *, layout=None, adopt_layout=None):
                 raise Conflict('An unowned contextrail MCP entry differs; no user entry was overwritten.')
             # Matching pre-existing entries are not silently claimed as ours.
             plans.append((path, before, after))
-            hook_path = target(root, '.codex/hooks.json' if client == 'codex' else '.claude/settings.local.json')
+            hook_path = target(config_root, hook_rel[client])
             before = read(hook_path)
             current = object_json(before)
             hooks = current.get('hooks', {})
@@ -306,21 +460,74 @@ def change_clients(workspace, clients, *, layout=None, adopt_layout=None):
         if original_receipt is not None or registry:
             plans.append((receipt_path, original_receipt, receipt_bytes))
         changed = [(p,b,a) for p,b,a in plans if b != a]
-        backups = target(root, '.context-rail/client-config-backups/' + uuid.uuid4().hex)
+        backups = target(config_root, '.context-rail/client-config-backups/' + uuid.uuid4().hex)
         if changed:
             backups.mkdir(parents=True)
             for path, before, _ in changed:
                 if before is not None:
-                    backup = backups / path.relative_to(root)
+                    backup = backups / path.relative_to(config_root)
                     backup.parent.mkdir(parents=True, exist_ok=True)
                     backup.write_bytes(before)
-            (backups/'restore-plan.json').write_bytes(encoded({'workspace':str(root),'files':[
-                {'path':str(p.relative_to(root)),'previously_present':b is not None} for p,b,_ in changed]}))
+            (backups/'restore-plan.json').write_bytes(encoded({'workspace':str(config_root),'files':[
+                {'path':str(p.relative_to(config_root)),'previously_present':b is not None} for p,b,_ in changed]}))
             try:
-                replace_files(root, changed)
+                replace_files(config_root, changed)
             except RailError as exc:
                 raise type(exc)(str(exc)+' Existing configuration backups and restore plan: '+str(backups)) from None
-        return {'workspace':str(root), 'applied':[str(p) for p,_,_ in changed],
-            'unchanged':[str(p) for p,b,a in plans if b == a], 'backup_dir':str(backups) if changed else None,
-            'receipt':str(receipt_path), 'operation':'apply' if registry else 'remove',
-            'activation':{c:'native_hook_review_required' if c == 'codex' else 'new_session_or_native_project_approval_required' for c in clients}}
+        result = {
+            'workspace': str(root),
+            'config_root': str(config_root),
+            'config_scope': effective_scope,
+            'applied': [str(p) for p,_,_ in changed],
+            'unchanged': [str(p) for p,b,a in plans if b == a],
+            'backup_dir': str(backups) if changed else None,
+            'receipt': str(receipt_path),
+            'operation': 'apply' if registry else 'remove',
+            'activation': {c:'native_hook_review_required' if c == 'codex' else 'new_session_or_native_project_approval_required' for c in clients},
+        }
+        if validated_attestation is not None:
+            result['trust_attestation'] = validated_attestation
+        if version_audit is not None:
+            result['version_audit'] = version_audit
+        return result
+
+
+def install_clients(
+    layout,
+    workspace,
+    *,
+    clients=('codex', 'claude'),
+    target_scope='user',
+    user_home=None,
+    allow_repo_local=False,
+    trust_attestation=None,
+    claude_version=None,
+    codex_version=None,
+):
+    """S4 safe installer: writes Hook & MCP wiring to user-level config by default.
+
+    Refuses writing repo-local `.claude/`, `.codex/`, or `.mcp.json` unless
+    `allow_repo_local=True` and a valid human `trust_attestation` are supplied.
+    """
+    return change_clients(
+        workspace,
+        clients,
+        layout=layout,
+        target_scope=target_scope,
+        user_home=user_home,
+        allow_repo_local=allow_repo_local,
+        trust_attestation=trust_attestation,
+        claude_version=claude_version,
+        codex_version=codex_version,
+    )
+
+
+def uninstall_clients(
+    workspace,
+    *,
+    clients=('codex', 'claude'),
+    target_scope='user',
+    user_home=None,
+):
+    """Remove ContextRail-owned Hook & MCP wiring from user-level (default) or repo-local config."""
+    return change_clients(workspace, clients, target_scope=target_scope, user_home=user_home)

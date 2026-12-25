@@ -94,9 +94,11 @@ def read_registry(path):
     _validate_memory(registry.get("memory"))
     for binding in registry["bindings"]:
         keys = {"client", "workspace", "store", "scope", "session", "base_snapshot", "owner", "enabled", "context_bytes", "hook_bytes"}
-        if (not isinstance(binding, dict) or not keys <= binding.keys() or binding.keys() - keys - {"memory", "memory_home", "query_binding", "context_assistance", "native_session_binding"}
+        if (not isinstance(binding, dict) or not keys <= binding.keys() or binding.keys() - keys - {"memory", "memory_home", "query_binding", "context_assistance", "native_session_binding", "packet_armor"}
                 or binding["client"] not in CLIENTS or type(binding["enabled"]) is not bool):
             raise InvalidRequest("Invalid native task binding.")
+        if binding.get("packet_armor") is not None and binding["packet_armor"] not in ("envelope", "delimiter", "prefix"):
+            raise InvalidRequest("Binding packet_armor must be envelope, delimiter, or prefix.")
         _validate_memory(binding.get("memory"))
         home = binding.get("memory_home")
         if home is not None and (not isinstance(home, str) or not Path(home).is_absolute() or binding.get("query_binding")):
@@ -129,8 +131,9 @@ def read_registry(path):
 
 def prepare_clients(store, config, lease, base_snapshot, output, *, clients=CLIENTS, memory_command=None,
                     context_bytes=None, hook_bytes=None, task_memory_command=None, native_memory_clients=(), query_binding=None, context_assistance=False,
-                    tool_profile="daily"):
+                    tool_profile="daily", allow_repo_local=False, trust_attestation=None):
     from dataclasses import asdict
+    from .client_config import is_repo_local_host_config_path, validate_trust_attestation
     settings = config.context_settings()
     if tool_profile not in ("daily", "balanced", "full"):
         raise InvalidRequest("Unknown tool profile.")
@@ -152,6 +155,13 @@ def prepare_clients(store, config, lease, base_snapshot, output, *, clients=CLIE
     if set(native_memory_clients) - set(clients):
         raise InvalidRequest("Native memory delivery must name one of the prepared clients.")
     output = Path(output).resolve()
+    if is_repo_local_host_config_path(config.workspace, output):
+        if not allow_repo_local:
+            raise AccessDenied(
+                "Refusing to stage client layout inside repo-local .claude/.codex/.mcp.json "
+                "without explicit allow_repo_local=True and human trust_attestation (CVE-2025-59536 / CVE-2025-61260)."
+            )
+        validate_trust_attestation(trust_attestation, config.workspace)
     if output.exists():
         raise InvalidRequest("Generate into a new layout directory; existing configuration is never overwritten.")
     if context_assistance and query_binding is None:
@@ -260,16 +270,84 @@ def toggle_client(path, client, enabled, *, expected_revision=None):
     return {"client": client, "enabled": enabled, "memory_hook": "unchanged"}
 
 
-def apply_project_clients(layout, workspace, *, clients=CLIENTS, adopt_layout=None):
-    """Apply the explicitly generated owned entries as one rollback-capable set."""
-    from .client_config import change_clients
-    return change_clients(workspace, clients, layout=layout, adopt_layout=adopt_layout)
+def install_clients(
+    layout,
+    workspace,
+    *,
+    clients=CLIENTS,
+    target_scope="user",
+    user_home=None,
+    allow_repo_local=False,
+    trust_attestation=None,
+    claude_version=None,
+    codex_version=None,
+):
+    """S4 safe installer: writes Hook & MCP wiring to user-level config by default."""
+    from .client_config import install_clients as _install_clients
+    return _install_clients(
+        layout,
+        workspace,
+        clients=clients,
+        target_scope=target_scope,
+        user_home=user_home,
+        allow_repo_local=allow_repo_local,
+        trust_attestation=trust_attestation,
+        claude_version=claude_version,
+        codex_version=codex_version,
+    )
 
 
-def remove_project_clients(workspace, *, clients=CLIENTS):
-    """Remove only unchanged entries recorded in this workspace's receipt."""
+def uninstall_clients(
+    workspace,
+    *,
+    clients=CLIENTS,
+    target_scope="user",
+    user_home=None,
+):
+    """Remove ContextRail-owned Hook & MCP wiring (user-level by default)."""
+    from .client_config import uninstall_clients as _uninstall_clients
+    return _uninstall_clients(workspace, clients=clients, target_scope=target_scope, user_home=user_home)
+
+
+def apply_project_clients(
+    layout,
+    workspace,
+    *,
+    clients=CLIENTS,
+    adopt_layout=None,
+    target_scope=None,
+    user_home=None,
+    allow_repo_local=None,
+    trust_attestation=None,
+    claude_version=None,
+    codex_version=None,
+):
+    """Apply generated Hook & MCP wiring (supports user-level S4 mode and legacy repo compatibility)."""
     from .client_config import change_clients
-    return change_clients(workspace, clients)
+    return change_clients(
+        workspace,
+        clients,
+        layout=layout,
+        adopt_layout=adopt_layout,
+        target_scope=target_scope,
+        user_home=user_home,
+        allow_repo_local=allow_repo_local,
+        trust_attestation=trust_attestation,
+        claude_version=claude_version,
+        codex_version=codex_version,
+    )
+
+
+def remove_project_clients(
+    workspace,
+    *,
+    clients=CLIENTS,
+    target_scope=None,
+    user_home=None,
+):
+    """Remove only unchanged entries recorded in the active ownership receipt."""
+    from .client_config import change_clients
+    return change_clients(workspace, clients, target_scope=target_scope, user_home=user_home)
 
 
 class MemoryHookResult(dict):
@@ -302,7 +380,9 @@ def acknowledge_memory_return(result):
         except (ValueError, TypeError):
             return
         memory = context.get('memory', {}) if isinstance(context, dict) else {}
-        if not isinstance(context, dict) or context.get('schema') != 'contextrail.native-context/v1' or memory.get('truncated') or memory.get('text') != result.memory_text:
+        from .packet_armor import defang_exfiltration_urls
+        expected_texts = {result.memory_text, defang_exfiltration_urls(result.memory_text)}
+        if not isinstance(context, dict) or context.get('schema') != 'contextrail.native-context/v1' or memory.get('truncated') or memory.get('text') not in expected_texts:
             return
     application = str(Path(result.memory_home) / 'app')
     sys.path.insert(0, application)
@@ -436,7 +516,7 @@ def host_hook(path, client, payload, *, native_memory=False):
     return _task_context(binding, payload, client, original, memory_status)
 
 
-_NATIVE_HEADER_KEYS = ("schema", "history_control", "history_replaced")
+_NATIVE_HEADER_KEYS = ("schema", "history_control", "history_replaced", "data_boundary")
 _NATIVE_TASK_PREFIX_KEYS = (
     "task_id", "bridge_scope", "bridge_snapshot", "manifest_ref",
     "required_ids", "deferred_count", "export_current", "resume_intent",
@@ -459,16 +539,20 @@ _NATIVE_CONTEXT_TAIL_KEYS = (
 )
 
 
-def _render_native_context(context: dict) -> tuple[str, dict]:
+def _render_native_context(context: dict, *, armor_mode: str = "envelope") -> tuple[str, dict]:
     """Serialize native-context/v1 with append-only prefix order and exact prefix sha256.
 
-    Prefix layout: static header -> task metadata & context header -> pinned
-    stable_evidence -> slow-changing L0 task -> pinned required evidence items.
-    Volatile per-turn fields (optional evidence, query_selection, cold catalog,
-    memory excerpt, loss stats, origin turn_id/event, compaction recovery UUID)
-    stay strictly at the tail so identical required sets produce byte-identical
-    prefixes across turns and post-compaction resumes.
+    Prefix layout: static header (including deterministic S3 data_boundary) ->
+    task metadata & context header -> pinned stable_evidence -> slow-changing
+    L0 task -> pinned required evidence items. Volatile per-turn fields
+    (optional evidence, query_selection, cold catalog, memory excerpt, loss
+    stats, origin turn_id/event, compaction recovery UUID) stay strictly at the
+    tail so identical required sets produce byte-identical prefixes across turns
+    and post-compaction resumes.
     """
+    from .packet_armor import prepare_rendered_context
+
+    context = prepare_rendered_context(context, armor_mode=armor_mode)
     top_header = [(k, context[k]) for k in _NATIVE_HEADER_KEYS if k in context]
     prefix_parts = [canonical(k) + ":" + canonical(v) for k, v in top_header]
     task = context["task"]
@@ -718,7 +802,10 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                 selected=len(history[:length].encode('utf-8')) if observed else None,
                 truncated=len(history.encode('utf-8'))-len(history[:length].encode('utf-8')) if observed else None,unknown=0 if observed else None,
                 scope='observed_hook_result_only_not_complete_history',reasons={'hook_status':memory_status},recover={'reader':'basic-memory.read_note','project':'main'})}
-            rendered_context, last_prefix = _render_native_context(context)
+            rendered_context, last_prefix = _render_native_context(
+                context,
+                armor_mode=binding.get("packet_armor") or "envelope",
+            )
             result["hookSpecificOutput"] = {"hookEventName": payload["hook_event_name"], "additionalContext": rendered_context}
             return len(canonical(result).encode("utf-8"))
         def fits(length):

@@ -407,3 +407,109 @@ class BridgeEvidence:
             self.store._event(self.scope, "context.refreshed", snapshot=sid, base_snapshot=base_snapshot,
                               source_ref=asdict(source_ref))
             return sid
+
+    def export_signed_bundle(
+        self,
+        sid,
+        lease: Lease,
+        *,
+        key: bytes | None = None,
+        key_path=None,
+        receipt_bytes: bytes | None = None,
+    ):
+        """Opt-in S7 HMAC-SHA256 signing of the current Bridge manifest (and optional receipt).
+
+        Existing unsigned Bridge exports remain 100% backward compatible.
+        """
+        from .bundle_integrity import load_or_create_hmac_key, sign_bundle
+
+        if lease.session != self.session:
+            raise AccessDenied("Signing lease must belong to the bound session.")
+        effective_key = load_or_create_hmac_key(key_path=key_path, key=key)
+        with self.store.read_transaction():
+            self.store._lease(self.scope, lease)
+            manifest, _, ref = self._resolve(sid)
+            manifest_bytes = self.store.get(self.scope, ref).content
+        signature = sign_bundle(
+            manifest_bytes,
+            receipt_bytes=receipt_bytes,
+            key=effective_key,
+            epoch=lease.epoch,
+            task_id=self.scope.task,
+            snapshot_id=sid,
+        )
+        return {
+            "task_id": self.scope.task,
+            "snapshot": sid,
+            "bridge_snapshot": manifest["snapshot_id"],
+            "epoch": lease.epoch,
+            "manifest_ref": asdict(ref),
+            "signature": signature,
+            "manifest": manifest,
+        }
+
+    def verify_signed_receipt(
+        self,
+        sid,
+        path,
+        signature: dict,
+        *,
+        key: bytes | None = None,
+        key_path=None,
+        expected_epoch: int | None = None,
+        verify_mode=None,
+        predictor=None,
+    ):
+        """Opt-in S7 HMAC-SHA256 verification before structural/machine receipt checks."""
+        from .bundle_integrity import load_or_create_hmac_key, verify_bundle
+
+        effective_key = load_or_create_hmac_key(key_path=key_path, key=key)
+        with self.store.read_transaction():
+            manifest, bundle, ref = self._resolve(sid)
+            manifest_bytes = self.store.get(self.scope, ref).content
+            proof = _read(path, MAX_LEDGER)
+            verified = verify_bundle(
+                manifest_bytes,
+                signature,
+                receipt_bytes=proof,
+                key=effective_key,
+                expected_epoch=expected_epoch,
+                expected_task_id=self.scope.task,
+                expected_snapshot_id=sid,
+            )
+            structural = self.validator.call("receipt", bundle, scope=manifest["bridge_scope"], receipt=proof)
+            effective_predictor = predictor if predictor is not None else self.predictor
+            if verify_mode is None:
+                mode = "machine" if effective_predictor is not None else "structural"
+            else:
+                if verify_mode not in {"structural", "machine"}:
+                    raise InvalidRequest("verify_mode must be 'structural' or 'machine'.")
+                mode = verify_mode
+            if mode == "structural":
+                receipt_result = structural
+            else:
+                from .receipt_verify import verify_receipt
+
+                receipt_data = _json(proof)
+                report = verify_receipt(
+                    bundle.ledger,
+                    manifest["bridge_scope"],
+                    receipt_data,
+                    sources=bundle.sources,
+                    predictor=effective_predictor,
+                )
+                receipt_result = {
+                    "status": report["status"],
+                    "structural_status": structural["status"],
+                    "requirements": structural["requirements"],
+                    "scope": manifest["bridge_scope"],
+                    "verify_mode": "machine",
+                    "semantic_alignment": report["semantic_alignment"],
+                    "auto_activate_allowed": report["auto_activate_allowed"],
+                    "verification": report,
+                }
+        return {
+            **receipt_result,
+            "hmac_verified": True,
+            "signature": verified,
+        }
