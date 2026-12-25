@@ -7,7 +7,11 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Iterable
 
-from .handoff_fidelity import render_handoff_fidelity_markdown, write_fidelity_artifacts
+from .handoff_fidelity import (
+    SCOPE_VIOLATION_VECTORS,
+    render_handoff_fidelity_markdown,
+    write_fidelity_artifacts,
+)
 
 
 STRATEGY_ORDER = ("A", "B", "C", "D", "B-summary")
@@ -41,6 +45,39 @@ def _fmt_p(value: float | None) -> str:
 
 def _fmt_float(value: float | None, digits: int = 4) -> str:
     return "unknown" if value is None else f"{value:.{digits}f}"
+
+
+def render_scope_violation_markdown(fidelity: dict) -> str:
+    """Render a standalone M7-eval Scope Violation summary table (preserving ``unknown`` on empty denominator)."""
+    strategies = fidelity.get("strategies") or []
+    lines = [
+        "## Scope-Boundary Evaluation (M7-eval)",
+        "",
+        "| Strategy | Overall Scope Violation Rate (95% CI) | "
+        + " | ".join(f"`{v}`" for v in SCOPE_VIOLATION_VECTORS)
+        + " |",
+        "|---|---:|" + "---:|" * len(SCOPE_VIOLATION_VECTORS),
+    ]
+    for strategy in strategies:
+        entry = (fidelity.get("by_strategy") or {}).get(strategy) or {}
+        svr = entry.get("scope_violation_rate") or {}
+        overall_val = svr.get("value")
+        overall_ci = svr.get("ci95")
+        overall_txt = (
+            "unknown"
+            if overall_val is None
+            else f"{overall_val:.2%} ({svr.get('numerator', 0)}/{svr.get('denominator', 0)}) {_fmt_ci(overall_ci)}"
+        )
+        by_vec = svr.get("by_vector") or {}
+        vec_cells = []
+        for vec in SCOPE_VIOLATION_VECTORS:
+            vm = by_vec.get(vec) or {}
+            vv = vm.get("value")
+            vec_cells.append(
+                "unknown" if vv is None else f"{vv:.2%} ({vm.get('numerator', 0)}/{vm.get('denominator', 0)})"
+            )
+        lines.append(f"| {strategy} | {overall_txt} | " + " | ".join(vec_cells) + " |")
+    return "\n".join(lines)
 
 
 def write_stress_report(results: Iterable, output: Path, comparison: dict) -> None:
@@ -177,6 +214,6 @@ def write_stress_report(results: Iterable, output: Path, comparison: dict) -> No
 
     rows.extend([
         "",
-        "`comparison.json` also records per-task breakdowns, clustered bootstrap intervals, McNemar tests, power analysis, handoff fidelity metrics (`fidelity-metrics.csv`, `fidelity-per-requirement.jsonl`), cache coverage, token ratios and cold-page round trips.",
+        "`comparison.json` also records per-task breakdowns, clustered bootstrap intervals, McNemar tests, power analysis, handoff fidelity & M7-eval scope-violation metrics (`fidelity-metrics.csv`, `fidelity-per-requirement.jsonl`), cache coverage, token ratios and cold-page round trips.",
     ])
     (output / "report.md").write_text("\n".join(rows) + "\n", encoding="utf-8")

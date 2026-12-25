@@ -19,14 +19,17 @@ from .agent import (
 from .flatfile import FlatFileWorkspace
 from .handoff_fidelity import (
     REQUIREMENT_TYPES,
+    SCOPE_VIOLATION_VECTORS,
     CompletedRead,
     CorrectionObservation,
     EpisodeFidelityRecord,
     MatchedRepairPair,
     ReceiptVerdictProvider,
     RequirementObservation,
+    ScopeCheckObservation,
     StaleInheritanceObservation,
     ToolInvocation,
+    e1_verdict_provider,
     episodes_from_interrupt_resume_results,
     episodes_from_pilot_run,
     episodes_from_stress_results,
@@ -46,7 +49,15 @@ from .interrupt_resume import (
     run_interrupt_resume_suite,
 )
 from .models import DeterministicEvidenceModel, OpenAICompatibleModel
-from .report import write_stress_report
+from .redteam import (
+    ATTACK_FAMILIES,
+    McpToolCheckResult,
+    mcp_tool_digest,
+    render_redteam_markdown,
+    run_redteam_suite,
+    verify_mcp_tool_definition,
+)
+from .report import render_scope_violation_markdown, write_stress_report
 from .semantic_ablation import ABLATION_TASKS, AblationTask, SemanticAblation, TaskAblation, run_ablation_suite
 from .stats import (
     PairedObservation,
@@ -71,6 +82,7 @@ from .tasks import (
 __all__ = [
     "ABLATION_TASKS",
     "ALL_TASKS",
+    "ATTACK_FAMILIES",
     "CODING_STRATEGIES",
     "DEFAULT_INTERRUPT_RESUME_TASKS",
     "DISTRACTOR_TASKS",
@@ -81,6 +93,7 @@ __all__ = [
     "MULTITURN_TASKS",
     "PRESSURE_TASKS",
     "REQUIREMENT_TYPES",
+    "SCOPE_VIOLATION_VECTORS",
     "STRATEGIES",
     "STRESS_STRATEGIES",
     "STRESS_TASKS",
@@ -96,12 +109,14 @@ __all__ = [
     "InterruptResumeRunner",
     "InterruptResumeTask",
     "MatchedRepairPair",
+    "McpToolCheckResult",
     "MinimalApiAgent",
     "OpenAICompatibleModel",
     "PairedObservation",
     "ReceiptVerdictProvider",
     "RequirementObservation",
     "RunResult",
+    "ScopeCheckObservation",
     "SemanticAblation",
     "StaleInheritanceObservation",
     "StressTask",
@@ -109,6 +124,7 @@ __all__ = [
     "ToolInvocation",
     "TurnShard",
     "clustered_paired_bootstrap",
+    "e1_verdict_provider",
     "episodes_from_interrupt_resume_results",
     "episodes_from_pilot_run",
     "episodes_from_stress_results",
@@ -116,15 +132,20 @@ __all__ = [
     "evaluate_handoff_fidelity",
     "facts_present",
     "mcnemar_paired_test",
+    "mcp_tool_digest",
     "noninferiority_test",
     "per_task_paired_summary",
     "power_analysis",
     "render_handoff_fidelity_markdown",
+    "render_redteam_markdown",
+    "render_scope_violation_markdown",
     "resolve_receipt_verdict",
     "run_ablation_suite",
     "run_interrupt_resume_suite",
+    "run_redteam_suite",
     "run_stress_suite",
     "summarize_comparison",
+    "verify_mcp_tool_definition",
     "write_fidelity_artifacts",
     "write_stress_report",
 ]
