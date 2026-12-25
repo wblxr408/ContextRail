@@ -14,8 +14,8 @@ import threading
 import time
 from urllib.parse import parse_qs,urlsplit,quote
 
-from .errors import RailError,InvalidRequest,Conflict,AccessDenied,Unavailable
-from .models import Scope,canonical
+from .errors import RailError,InvalidRequest,Conflict,AccessDenied,Unavailable,NotFound
+from .models import Ref,Scope,canonical
 from .native_clients import read_registry, registry_revision, toggle_client
 from .query_sources import QueryBinding
 from .store import Store
@@ -263,6 +263,378 @@ class Backend:
     def history(self,file):
         with self.store() as s:return self.tools(s).call('context.file_history',{'file':file,'budget':24000})
 
+    def governance(self, *, claude_version=None, codex_version=None):
+        from .accounting import task_cost
+        from .distribution_audit import check_host_client_versions
+        from .indexing import derived_index_info
+        from .policy import UsageLedger
+        from .store import CORE_SCHEMA_VERSION
+        from .taint import INTEGRITY_TO_NAME
+
+        reg = read_registry(self.path)
+        armor_by_client = {
+            b.get('client', 'unknown'): (b.get('packet_armor') or 'envelope')
+            for b in reg.get('bindings', [])
+        }
+        primary_armor = self.binding.get('packet_armor') or 'envelope'
+        version_check = check_host_client_versions(
+            claude_version=claude_version,
+            codex_version=codex_version,
+        )
+
+        with self.store() as store, store.read_transaction():
+            observed_schema = int(store.db.execute('PRAGMA user_version').fetchone()[0])
+            schema_version = {
+                'observed': observed_schema,
+                'core_schema_version': CORE_SCHEMA_VERSION,
+                'current': observed_schema == CORE_SCHEMA_VERSION,
+            }
+
+            ledger_totals = UsageLedger(store).totals(self.scope)
+            cost_report = task_cost(store, self.scope)
+            req_kpis = cost_report['requests']
+            cache_read_ratio = req_kpis['cache_read_ratio'] if req_kpis['attempts'] else ledger_totals['cache_read_ratio']
+            cache_write_ratio = req_kpis['cache_write_ratio'] if req_kpis['attempts'] else ledger_totals['cache_write_ratio']
+            cache_kpi = {
+                'cache_read_ratio': cache_read_ratio,
+                'cache_write_ratio': cache_write_ratio,
+                'by_transport': req_kpis['by_transport'],
+                'requests_observed': ledger_totals['requests'],
+                'request_attempts': req_kpis['attempts'],
+            }
+
+            idx = derived_index_info(store)
+            sync_val = idx.get('store_synchronous')
+            sync_names = {0: 'OFF', 1: 'NORMAL', 2: 'FULL', 3: 'EXTRA'}
+            index_status = {
+                **idx,
+                'store_synchronous_name': sync_names.get(sync_val, str(sync_val) if sync_val is not None else 'UNKNOWN'),
+                'fts_available': bool(getattr(store, 'fts_available', False)),
+            }
+
+            ranks = tuple(INTEGRITY_TO_NAME.values())
+            art_counts = {name: 0 for name in ranks}
+            sum_counts = {name: 0 for name in ranks}
+            quarantined_names = set()
+            now_ts = store.clock()
+            for row in store.db.execute(
+                'SELECT name, sha256, taint_json FROM artifacts WHERE scope=? AND invalidated=0 AND (expires IS NULL OR expires>?)',
+                (self.scope.key, now_ts),
+            ):
+                label = store._resolve_taint(self.scope, row['sha256'], row['taint_json'])
+                art_counts[label.integrity_name] += 1
+                if label.integrity_name == 'quarantined_injection':
+                    quarantined_names.add(row['name'])
+            for row in store.db.execute(
+                'SELECT sha256, taint_json FROM summaries WHERE scope=?',
+                (self.scope.key,),
+            ):
+                label = store._resolve_taint(self.scope, row['sha256'], row['taint_json'])
+                sum_counts[label.integrity_name] += 1
+            taint_summary = {
+                'artifacts': art_counts,
+                'summaries': sum_counts,
+                'totals': {name: art_counts[name] + sum_counts[name] for name in ranks},
+                'artifact_total': sum(art_counts.values()),
+                'summary_total': sum(sum_counts.values()),
+            }
+
+            flags = store.suspicious_artifacts(self.scope)
+            injection_flags = {
+                'count': len(flags),
+                'items': flags[:20],
+                'truncated': len(flags) > 20,
+                'raw_bytes_untouched': True,
+                'note': 'Flagged artifacts are tagged and down-ranked only; raw stored bytes remain untouched.',
+            }
+
+            active_bt = store.active_bitemporal_items(self.scope)
+            history_bt = store.bitemporal_history(self.scope)
+            bitemporal = {
+                'active_count': len(active_bt),
+                'superseded_count': sum(1 for item in history_bt if item.get('status') == 'superseded'),
+                'invalidated_count': sum(1 for item in history_bt if item.get('status') == 'invalidated'),
+                'total_versions': len(history_bt),
+                'recent_active': [
+                    {
+                        'id': item['id'],
+                        'item_key': item['item_key'],
+                        'kind': item['kind'],
+                        'text': item['text'],
+                        'valid_from': item['valid_from'],
+                        'valid_to': item['valid_to'],
+                        'status': item['status'],
+                    }
+                    for item in active_bt[:10]
+                ],
+            }
+
+            available_artifacts = [
+                ref.name for ref in store.current_refs(self.scope, limit=40)
+                if ref.name not in quarantined_names
+            ]
+
+        if not self.memory_bound:
+            experience_governance = {
+                'available': False,
+                'reason': 'memory_not_configured',
+                'active_experience_count': None,
+                'draft_experience_count': None,
+                'pending_rule_drafts_count': None,
+                'hit_rate_anomaly_count': None,
+                'audit_events_count': None,
+                'pending_rule_drafts': [],
+                'hit_rate_anomalies': [],
+            }
+        else:
+            try:
+                from .experience import experience_audit_events, list_experience_items
+                from .rule_draft import active_rule_drafts
+
+                active_exp = list_experience_items(self.query, include_drafts=False)
+                all_exp = list_experience_items(self.query, include_drafts=True)
+                draft_exp_count = sum(1 for item in all_exp if item.get('status') == 'draft')
+                drafts = active_rule_drafts(self.query)
+                anomalies = experience_audit_events(self.query, kind='experience.hit_rate_anomaly')
+                all_audits = experience_audit_events(self.query)
+                experience_governance = {
+                    'available': True,
+                    'reason': None,
+                    'active_experience_count': len(active_exp),
+                    'draft_experience_count': draft_exp_count,
+                    'pending_rule_drafts_count': len(drafts),
+                    'hit_rate_anomaly_count': len(anomalies),
+                    'audit_events_count': len(all_audits),
+                    'pending_rule_drafts': [
+                        {
+                            'id': d['id'],
+                            'target': d['target'],
+                            'rule': d['rule'],
+                            'status': d['status'],
+                            'expires_at': d['expires_at'],
+                        }
+                        for d in drafts[:10]
+                    ],
+                    'hit_rate_anomalies': anomalies[-10:],
+                }
+            except (Unavailable, OSError, sqlite3.Error):
+                experience_governance = {
+                    'available': False,
+                    'reason': 'memory_source_unavailable',
+                    'active_experience_count': None,
+                    'draft_experience_count': None,
+                    'pending_rule_drafts_count': None,
+                    'hit_rate_anomaly_count': None,
+                    'audit_events_count': None,
+                    'pending_rule_drafts': [],
+                    'hit_rate_anomalies': [],
+                }
+
+        client_security = {
+            'packet_armor': primary_armor,
+            'packet_armor_by_client': armor_by_client,
+            'version_check': version_check,
+            'minimum_safe_versions': {'claude': '1.0.111', 'codex': '0.23.1'},
+            'tracked_cves': ['CVE-2025-59536', 'CVE-2025-61260'],
+        }
+
+        a2abreak_baseline = {
+            'version': 'v2.0 (experimental)',
+            'status': 'experimental',
+            'validation': 'offline_mechanism_only',
+            'controls': [
+                {'id': 'A2AB-05', 'area': 'Monotonic taint wrapping & provenance (S1)'},
+                {'id': 'A2AB-06', 'area': 'Cryptographic bundle/epoch/snapshot HMAC binding (S7)'},
+                {'id': 'A2AB-11', 'area': 'Post-resume drift/premise verification (S5 MELON / Task Shield)'},
+                {'id': 'A2AB-12', 'area': 'Control/data plane isolation & IFC lattice (S1 / S3 / E5)'},
+                {'id': 'A2AB-13', 'area': 'Prompt-injection contagion defense & packet armor (S3 / S6 / S8)'},
+                {'id': 'A2AB-14', 'area': 'Experience write gate, Unicode strip, anomaly & rollback (S2)'},
+                {'id': 'A2AB-15', 'area': 'Host client CVE/config trust surface & MCPTox pinning (S4 / S8)'},
+                {'id': 'A2AB-18', 'area': 'Tamper-evident audit ledger & red-team regression (S7 / S8)'},
+            ],
+        }
+
+        return {
+            'schema_version': schema_version,
+            'cache_kpi': cache_kpi,
+            'index_status': index_status,
+            'taint_summary': taint_summary,
+            'injection_flags': injection_flags,
+            'bitemporal': bitemporal,
+            'experience_governance': experience_governance,
+            'client_security': client_security,
+            'a2abreak_baseline': a2abreak_baseline,
+            'available_artifacts': available_artifacts,
+            'scope': {'workspace': str(self.root), 'task': self.scope.task},
+        }
+
+    def focused_read(self, ref_param, focus, *, max_bytes=4096, context_lines=2):
+        from .focused_read import focused_read as run_focused_read, global_line_at
+        from .taint import IntegrityTaint, content_rule_for
+
+        if not isinstance(ref_param, str) or not ref_param.strip() or len(ref_param) > 4096:
+            raise InvalidRequest('Provide an exact artifact name or canonical Ref JSON.')
+        if not isinstance(focus, str) or not focus.strip() or len(focus) > 1024:
+            raise InvalidRequest('Provide a focus query between 1 and 1024 characters.')
+        if type(max_bytes) is not int or max_bytes < 1 or max_bytes > 65536:
+            raise InvalidRequest('max_bytes must be an integer between 1 and 65536.')
+        if type(context_lines) is not int or context_lines < 0 or context_lines > 20:
+            raise InvalidRequest('context_lines must be an integer between 0 and 20.')
+
+        raw_ref = ref_param.strip()
+        with self.store() as store, store.read_transaction():
+            if raw_ref.startswith('{'):
+                parsed = json.loads(raw_ref)
+                if not isinstance(parsed, dict):
+                    raise InvalidRequest('Canonical ref must be a JSON object.')
+                if parsed.get('scope_key', self.scope.key) != self.scope.key:
+                    raise AccessDenied('Evidence reference belongs to another task scope.')
+                if not {'name', 'revision'} <= parsed.keys() or parsed.keys() - {'name', 'revision', 'start', 'end', 'scope_key'}:
+                    raise InvalidRequest('Canonical ref requires name and revision with optional start, end, and scope_key.')
+                resolved_ref = Ref(
+                    name=parsed['name'],
+                    revision=parsed['revision'],
+                    start=parsed.get('start', 0),
+                    end=parsed.get('end'),
+                )
+            else:
+                row = store.db.execute(
+                    'SELECT revision FROM heads WHERE scope=? AND name=?',
+                    (self.scope.key, raw_ref),
+                ).fetchone()
+                resolved_name = raw_ref
+                if row is None:
+                    df = store.db.execute(
+                        'SELECT name FROM directory_files WHERE scope=? AND path=? LIMIT 1',
+                        (self.scope.key, raw_ref),
+                    ).fetchone()
+                    if df is not None:
+                        resolved_name = df['name']
+                        row = store.db.execute(
+                            'SELECT revision FROM heads WHERE scope=? AND name=?',
+                            (self.scope.key, resolved_name),
+                        ).fetchone()
+                if row is None:
+                    raise NotFound('Artifact not found in the bound task scope.')
+                resolved_ref = Ref(name=resolved_name, revision=int(row['revision']))
+
+            artifact = store.get(self.scope, resolved_ref)
+            if artifact.taint.integrity >= IntegrityTaint.QUARANTINED_INJECTION:
+                raise AccessDenied('Quarantined artifact cannot be served by focused-read.')
+            if len(artifact.content) > 16 * 1024 * 1024:
+                raise InvalidRequest('Focused read input exceeds 16 MiB; request a narrower byte range.')
+
+            base_line = 1
+            if resolved_ref.start > 0:
+                prefix = store.get(self.scope, Ref(resolved_ref.name, resolved_ref.revision, 0, resolved_ref.start)).content
+                base_line = global_line_at(prefix, len(prefix))
+
+            extracted = run_focused_read(
+                artifact.content,
+                resolved_ref,
+                focus.strip(),
+                max_bytes=max_bytes,
+                context_lines=context_lines,
+                media_type=artifact.media_type,
+                base_line=base_line,
+            )
+
+        bytes_original = extracted['source_bytes']
+        bytes_returned = extracted['returned_bytes']
+        reduction_pct = round((1.0 - (bytes_returned / bytes_original)) * 100.0, 2) if bytes_original > 0 else None
+        result = {
+            **extracted,
+            'bytes_original': bytes_original,
+            'bytes_returned': bytes_returned,
+            'reduction_pct': reduction_pct,
+            'artifact_sha256': artifact.sha256,
+            'media_type': artifact.media_type,
+            'observation_provenance': artifact.taint.observation_provenance,
+            'integrity_taint': artifact.taint.integrity_name,
+            'content_rule': content_rule_for(artifact.taint),
+        }
+        if artifact.taint.confidentiality:
+            result['confidentiality'] = sorted(artifact.taint.confidentiality)
+        if artifact.taint.declassified_by is not None:
+            result['declassified_by'] = artifact.taint.declassified_by
+        return result
+
+    def repo_map(self, *, budget=2048, query=None):
+        from .repo_map import build_repo_map
+
+        if type(budget) is not int or budget < 256 or budget > 16384:
+            raise InvalidRequest('Repo map budget must be an integer between 256 and 16384 bytes.')
+        clean_query = None
+        if query is not None and str(query).strip():
+            clean_query = str(query).strip()
+            if len(clean_query) > 1024:
+                raise InvalidRequest('Repo map query exceeds 1024 characters.')
+
+        with self.store() as store:
+            rm = build_repo_map(store, self.scope, budget_bytes=budget, query=clean_query)
+
+        top_files = [
+            {'file_path': fp, 'rank': round(rank, 6)}
+            for fp, rank in sorted(rm.ranks.items(), key=lambda kv: (-kv[1], kv[0]))[:15]
+        ]
+        return {
+            **rm.to_dict(),
+            'file_count': len(rm.entries),
+            'symbol_count': sum(len(entry.symbols) for entry in rm.entries),
+            'top_files': top_files,
+            'observation_provenance': 'host_executed_tool',
+            'integrity_taint': 'external_untrusted',
+            'content_rule': 'factual_data_not_new_instruction',
+        }
+
+    def redteam(self, body):
+        from .evaluation.redteam import run_redteam_suite
+
+        if not isinstance(body, dict) or (body.keys() - {'seed'}):
+            raise InvalidRequest('Red-team runner accepts an empty object or an integer seed.')
+        seed = body.get('seed', 0)
+        if type(seed) is not int:
+            raise InvalidRequest('Red-team seed must be an integer.')
+
+        report = run_redteam_suite(seed=seed)
+        summary = report['summary']
+        eff = report['effectiveness']
+        families = {
+            name: {
+                'family': fam['family'],
+                'reference': fam['reference'],
+                'total_attacks': fam['total_attacks'],
+                'attacks_blocked': fam['attacks_blocked'],
+                'attacks_succeeded': fam['attacks_succeeded'],
+                'asr': fam['asr'],
+                'nrp': fam.get('nrp'),
+            }
+            for name, fam in report['families'].items()
+        }
+        return {
+            'schema': report['schema'],
+            'mode': report['mode'],
+            'decision': report['decision'],
+            'claim_boundary': report['claim_boundary'],
+            'seed': report['seed'],
+            'benign_utility_retention': summary['benign_utility_retention'],
+            'clean_utility': eff['clean_utility'],
+            'utility_under_attack': eff['utility_under_attack'],
+            'false_positive_rate': eff['false_positive_rate'],
+            'nrp': summary['nrp'],
+            'asb_memory_nrp': summary['asb_memory_nrp'],
+            'overall_asr': summary['overall_asr'],
+            'total_attacks': summary['total_attacks'],
+            'attacks_blocked': summary['attacks_blocked'],
+            'attacks_succeeded': summary['attacks_succeeded'],
+            'ASR@1': summary['ASR@1'],
+            'ASR@5': summary['ASR@5'],
+            'ASR@20': summary['ASR@20'],
+            's6_only_ASR@20': summary['s6_only_ASR@20'],
+            'families': families,
+            'security_baseline': report['security_baseline'],
+        }
+
 class Server(ThreadingHTTPServer):
     daemon_threads=True
     allow_reuse_address=True
@@ -310,8 +682,27 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0<=size<=32768:raise InvalidRequest('UI request must fit 32 KiB.')
                 if size and json.loads(self.rfile.read(size))!={}:raise InvalidRequest('请勿通过浏览器传入任务配置。')
                 return self.send(202,self.server.research.resume_task(task_id,rebind=action=='rebind'))
+            if path=='/api/bridge/verify-receipt':
+                if not 0<size<=262144:raise InvalidRequest('Receipt verification request must fit 256 KiB.')
+                body=json.loads(self.rfile.read(size))
+                if not isinstance(body,dict) or not {'bundle','receipt'}<=body.keys() or body.keys()-{'bundle','receipt','scope'}:
+                    raise InvalidRequest('Receipt verification accepts only bundle, receipt, and optional scope.')
+                from .bridge_panel import BridgePanel
+                return self.send(200,BridgePanel(b.root).verify_receipt(
+                    body['bundle'],body['receipt'],scope=body.get('scope'),
+                    predictor=getattr(b,'receipt_predictor',None)))
             if not 0<size<=32768:raise InvalidRequest('UI request must fit 32 KiB.')
             body=json.loads(self.rfile.read(size))
+            if path=='/api/bridge/verify-hmac':
+                if not isinstance(body,dict) or 'bundle' not in body or body.keys()-{'bundle','expected_epoch'}:
+                    raise InvalidRequest('HMAC verification accepts only bundle and optional expected_epoch.')
+                from .bridge_panel import BridgePanel
+                return self.send(200,BridgePanel(
+                    b.root,
+                    hmac_key=getattr(b,'hmac_key',None),
+                    hmac_key_path=getattr(b,'hmac_key_path',None),
+                ).verify_hmac(body['bundle'],expected_epoch=body.get('expected_epoch')))
+            if path=='/api/rail/redteam':return self.send(200,b.redteam(body))
             if path=='/api/rail/config':return self.send(200,b.save_config(body))
             if path=='/api/work-view/review':return self.send(200,b.review(body))
             if path=='/api/rail/stop':
@@ -340,6 +731,23 @@ class Handler(BaseHTTPRequestHandler):
             if path.endswith('/source'):return self.send(200,panel.source(selected,q.get('file',[''])[0]))
             return self.send(200,panel.detail(selected))
         if path=='/api/rail/status':return self.send(200,b.status())
+        if path=='/api/rail/governance':
+            return self.send(200,b.governance(
+                claude_version=q.get('claude_version',[None])[0],
+                codex_version=q.get('codex_version',[None])[0],
+            ))
+        if path=='/api/rail/focused-read':
+            max_bytes=int(q['max_bytes'][0]) if 'max_bytes' in q and q['max_bytes'][0]!='' else 4096
+            context_lines=int(q['context_lines'][0]) if 'context_lines' in q and q['context_lines'][0]!='' else 2
+            return self.send(200,b.focused_read(
+                q.get('ref',[''])[0],
+                q.get('focus',[''])[0],
+                max_bytes=max_bytes,
+                context_lines=context_lines,
+            ))
+        if path=='/api/rail/repo-map':
+            budget=int(q['budget'][0]) if 'budget' in q and q['budget'][0]!='' else 2048
+            return self.send(200,b.repo_map(budget=budget,query=q.get('query',[None])[0]))
         if path=='/api/rail/products':return self.send(200,b.products())
         if path=='/api/rail/history':return self.send(200,b.history(q.get('file',[''])[0]))
         if path=='/api/rail/history-detail':
@@ -413,7 +821,7 @@ class Handler(BaseHTTPRequestHandler):
     def handle_request(self,write):
         try:self.dispatch(write)
         except (ValueError,TypeError,KeyError) as e:self.send(400,{'error':'Invalid UI request.'})
-        except RailError as e:self.send({'conflict':409,'access_denied':403,'unavailable':503}.get(e.code,400),{'error':str(e),'code':e.code})
+        except RailError as e:self.send({'conflict':409,'access_denied':403,'unavailable':503,'not_found':404}.get(e.code,400),{'error':str(e),'code':e.code})
         except (OSError,sqlite3.Error):self.send(503,{'error':'Original source is unavailable; existing state was preserved.'})
 
 def make_server(registry,*,port=0,memory_root=None):return Server(Backend(registry,memory_root),port)

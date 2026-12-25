@@ -3,13 +3,25 @@ const $ = id => document.getElementById(id);
 let config = null;
 function message(id, text) { $(id).textContent = text; $(id).hidden = !text; }
 async function api(path, body) {
-  const response = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const response = await fetch(path, body === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
   return data;
 }
 function failed(error) { message('error', String(error) + '。此前显示内容保留，仅代表上次成功读取；请刷新后再操作。'); }
 function pre(target, data) { $(target).textContent = JSON.stringify(data, null, 2); }
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  if (className) node.className = className;
+  return node;
+}
+function fmtPct(value) {
+  return (typeof value === 'number' && Number.isFinite(value)) ? (value * 100).toFixed(1) + '%' : '未知';
+}
+function fmtNum(value, fallback = '未知') {
+  return (typeof value === 'number' && Number.isFinite(value)) ? String(value) : fallback;
+}
 function row(title, detail, action) {
   const div = document.createElement('div'); div.className = 'row';
   const copy = document.createElement('div'), strong = document.createElement('strong'), p = document.createElement('p');
@@ -71,9 +83,197 @@ async function status() {
 async function products() {
   const data = await api('/api/rail/products'); pre('product-data', data);
   $('metric-products').textContent = data.items.length; $('product-count').textContent = data.items.length + ' ITEMS';
-  $('product-list').replaceChildren(...data.items.map((item, index) => row(item.title, `${({metadata_matches:'登记元数据吻合',changed:'当前文件已改变',missing:'原文件缺失',not_checked_remote:'原登记地址'})[item.availability.state] || item.availability.state} · ${item.registered_path || item.open_url || ''}`, item.open_path ? link('打开文件 ↗', '/api/rail/product?ref=' + encodeURIComponent(JSON.stringify(item.ref))) : item.open_url ? link('打开地址 ↗', item.open_url) : document.createTextNode('原文件当前不可读'))));
+  $('product-list').replaceChildren(...data.items.map((item) => row(item.title, `${({metadata_matches:'登记元数据吻合',changed:'当前文件已改变',missing:'原文件缺失',not_checked_remote:'原登记地址'})[item.availability.state] || item.availability.state} · ${item.registered_path || item.open_url || ''}`, item.open_path ? link('打开文件 ↗', '/api/rail/product?ref=' + encodeURIComponent(JSON.stringify(item.ref))) : item.open_url ? link('打开地址 ↗', item.open_url) : document.createTextNode('原文件当前不可读'))));
   if (!data.items.length) $('product-list').textContent = '当前任务尚未登记交付物。';
 }
+function kpiTile(label, value, sub) {
+  const tile = el('div', '', 'gov-kpi-tile');
+  tile.append(el('span', label), el('strong', value), el('small', sub));
+  return tile;
+}
+async function governance() {
+  const data = await api('/api/rail/governance');
+  pre('governance-data', data);
+
+  // Header KPI pills (never coerce null -> 0)
+  $('metric-cache-read').textContent = fmtPct(data.cache_kpi?.cache_read_ratio);
+  const ver = data.schema_version?.observed;
+  const journal = data.index_status?.journal_mode ? String(data.index_status.journal_mode).toUpperCase() : null;
+  $('metric-schema').textContent = (typeof ver === 'number' ? 'v' + ver : '—') + (journal ? ' · ' + journal : '');
+  $('governance-baseline').textContent = data.a2abreak_baseline?.version || 'A2AB v2.0';
+
+  // S1 taint pills
+  const totals = data.taint_summary?.totals || {};
+  const specs = [
+    ['host_attested', '宿主签认', 'host'],
+    ['user_direct', '用户直达', 'user'],
+    ['derived_mixed', '派生摘要', 'derived'],
+    ['external_untrusted', '外部数据', 'external'],
+    ['quarantined_injection', '已隔离', 'quarantined']
+  ];
+  $('gov-taint-pills').replaceChildren(...specs.map(([key, label, cls]) => {
+    const pill = el('span', '', 'taint-pill ' + cls);
+    pill.append(el('span', label), el('strong', fmtNum(totals[key], '—')));
+    return pill;
+  }));
+
+  // KPI grid: S6, E5, S2, P6, Cache
+  const flags = data.injection_flags || {};
+  const bt = data.bitemporal || {};
+  const exp = data.experience_governance || {};
+  const idx = data.index_status || {};
+  const expVal = exp.available
+    ? `${fmtNum(exp.pending_rule_drafts_count)} 草案 · ${fmtNum(exp.hit_rate_anomaly_count)} 异常`
+    : '未绑定记忆库';
+  const expSub = exp.available
+    ? `有效经验 ${fmtNum(exp.active_experience_count)} · 草案经验 ${fmtNum(exp.draft_experience_count)}`
+    : 'S2 经验与规则草案来源未配置或不可读';
+  const idxVal = `${idx.journal_mode ? String(idx.journal_mode).toUpperCase() : '未知'} · ${idx.trigram_available ? 'Trigram' : '无 Trigram'}`;
+  const idxSub = `主库 synchronous=${idx.store_synchronous_name || '未知'} · FTS5=${idx.fts_available ? '可用' : '不可用'}`;
+
+  const flagNames = (flags.items || []).slice(0, 3).map(item => item.name).join(', ');
+  const flagSub = flagNames ? `已标记: ${flagNames} · 原字节只读未改` : '仅标签降权 · 原字节只读未改动';
+
+  $('gov-kpi-grid').replaceChildren(
+    kpiTile('S6 疑似注入标记', `${fmtNum(flags.count, '—')} 条`, flagSub),
+    kpiTile('E5 双时态要求', `有效 ${fmtNum(bt.active_count, '—')} / 已替代 ${fmtNum(bt.superseded_count, '—')}`, `总版本 ${fmtNum(bt.total_versions, '—')} · 已失效 ${fmtNum(bt.invalidated_count, '—')}`),
+    kpiTile('S2 经验与规则草案', expVal, expSub),
+    kpiTile('P6 派生索引', idxVal, idxSub)
+  );
+
+  // S3 packet armor & S4 client CVE helper status
+  const sec = data.client_security || {};
+  const warnCount = sec.version_check?.warnings?.length || 0;
+  $('gov-client-security').textContent = `S3 装甲: ${sec.packet_armor || 'envelope'} · S4 版本核查${warnCount ? `（${warnCount} 项告警）` : '就绪'}`;
+
+  // Populate artifact datalist for Focused Read
+  const list = $('artifact-suggestions');
+  if (list && Array.isArray(data.available_artifacts)) {
+    list.replaceChildren(...data.available_artifacts.map(name => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      return opt;
+    }));
+  }
+}
+function renderRedteam(data) {
+  const box = $('redteam-results');
+  box.hidden = false;
+  const head = el('div', '', 'redteam-head');
+  head.append(
+    el('strong', '离线红队复核结果 (S8)'),
+    el('span', `${data.decision || 'mechanism_only'} · ${data.mode || 'offline'}`, 'redteam-mode-pill')
+  );
+  const caption = el('p', '说明：mechanism_only 仅验证本地防线确定性不变量，不构成在线大模型零 ASR 保证。', 'panel-caption');
+  const metrics = el('div', '', 'redteam-metrics');
+  const cards = [
+    ['良性效用保留', fmtPct(data.benign_utility_retention)],
+    ['综合 NRP', fmtPct(data.nrp)],
+    ['Full-Stack ASR@20', fmtPct(data['ASR@20'])],
+    ['S6-Only ASR@20', fmtPct(data.s6_only_ASR_20 ?? data['s6_only_ASR@20'])]
+  ];
+  for (const [label, value] of cards) {
+    const item = el('div', '', 'redteam-metric');
+    item.append(el('span', label), el('strong', value));
+    metrics.append(item);
+  }
+  const subline = el('p', `总攻击 ${fmtNum(data.total_attacks)} · 已阻断 ${fmtNum(data.attacks_blocked)} · Overall ASR ${fmtPct(data.overall_asr)} · ASR@1 ${fmtPct(data['ASR@1'])} · ASR@5 ${fmtPct(data['ASR@5'])}`, 'small');
+  const families = el('div', '', 'redteam-families');
+  for (const [name, fam] of Object.entries(data.families || {})) {
+    families.append(el('span', `${name}: ${fam.attacks_blocked}/${fam.total_attacks} (ASR ${fmtPct(fam.asr)})`, 'redteam-family-chip'));
+  }
+  box.replaceChildren(head, caption, metrics, subline, families);
+}
+$('run-redteam').onclick = async () => {
+  const btn = $('run-redteam');
+  btn.disabled = true;
+  message('error', '');
+  try {
+    const data = await api('/api/rail/redteam', {});
+    renderRedteam(data);
+    message('notice', 'S8 离线确定性红队复核完成（mechanism_only）。');
+  } catch (error) {
+    failed(error);
+  } finally {
+    btn.disabled = false;
+  }
+};
+$('focus-form').onsubmit = async event => {
+  event.preventDefault();
+  message('error', '');
+  const btn = $('run-focus');
+  const target = $('focus-results');
+  btn.disabled = true;
+  try {
+    const params = new URLSearchParams({
+      ref: $('focus-ref').value.trim(),
+      focus: $('focus-query').value.trim(),
+      max_bytes: String(parseInt($('focus-budget').value, 10) || 2048)
+    });
+    const data = await api('/api/rail/focused-read?' + params.toString());
+    target.hidden = false;
+    const meta = el('div', '', 'workbench-meta');
+    const pctText = (typeof data.reduction_pct === 'number' && Number.isFinite(data.reduction_pct))
+      ? `削减 ${data.reduction_pct.toFixed(1)}%` : '削减 未知';
+    meta.append(
+      el('span', data.matched ? `命中 ${data.matched_lines} 行` : '显式弃权 (abstained)', 'calm-chip ' + (data.matched ? 'ok' : 'warn')),
+      el('span', `${pctText} (${data.bytes_returned}/${data.bytes_original} B)`, 'calm-chip'),
+      el('span', `provenance: ${data.observation_provenance || '未知'}`, 'calm-chip'),
+      el('span', `taint: ${data.integrity_taint || '未知'}`, 'calm-chip'),
+      el('span', `rule: ${data.content_rule || '未知'}`, 'calm-chip')
+    );
+    const nodes = [meta];
+    if (!data.excerpts || !data.excerpts.length) {
+      nodes.push(el('p', '当前关注词在目标工件中无匹配，已按 RECOMP 边界显式弃权。', 'panel-caption'));
+    } else {
+      for (const ex of data.excerpts) {
+        const card = el('div', '', 'excerpt-card');
+        const head = el('div', '', 'excerpt-head');
+        const syms = ex.enclosing_symbols && ex.enclosing_symbols.length ? ' · ' + ex.enclosing_symbols.join(' / ') : '';
+        head.append(
+          el('span', `L${ex.line_start}–L${ex.line_end}${syms}`),
+          el('span', `bytes [${ex.byte_start}, ${ex.byte_end})`)
+        );
+        const code = el('pre', ex.text);
+        card.append(head, code);
+        nodes.push(card);
+      }
+    }
+    target.replaceChildren(...nodes);
+  } catch (error) {
+    failed(error);
+  } finally {
+    btn.disabled = false;
+  }
+};
+$('run-repo-map').onclick = async () => {
+  const btn = $('run-repo-map');
+  const target = $('repo-map-results');
+  btn.disabled = true;
+  message('error', '');
+  try {
+    const budget = parseInt($('repo-map-budget').value, 10) || 2048;
+    const data = await api('/api/rail/repo-map?budget=' + encodeURIComponent(String(budget)));
+    target.hidden = false;
+    const meta = el('div', '', 'workbench-meta');
+    meta.append(
+      el('span', `L0 骨架 ${data.used_bytes}/${data.budget_bytes} B`, 'calm-chip ok'),
+      el('span', `${data.file_count} 文件 · ${data.symbol_count} 符号`, 'calm-chip'),
+      el('span', `省略 ${data.omitted_files} 文件`, 'calm-chip'),
+      el('span', `rule: ${data.content_rule || 'factual_data_not_new_instruction'}`, 'calm-chip')
+    );
+    const topWrap = el('div', '', 'redteam-families');
+    for (const item of (data.top_files || []).slice(0, 8)) {
+      topWrap.append(el('span', `${item.file_path} (${item.rank})`, 'redteam-family-chip'));
+    }
+    const body = el('pre', data.text || '当前任务库暂无可解析的代码或文档符号。');
+    target.replaceChildren(meta, topWrap, body);
+  } catch (error) {
+    failed(error);
+  } finally {
+    btn.disabled = false;
+  }
+};
 $('history-form').onsubmit = async event => {
   event.preventDefault(); message('error', ''); const target = $('history-results');
   try {
@@ -93,7 +293,7 @@ $('history-form').onsubmit = async event => {
 };
 async function refresh() {
   message('error', '');
-  const results = await Promise.allSettled([settings(), status(), products()]);
+  const results = await Promise.allSettled([settings(), status(), products(), governance()]);
   const errors = results.filter(result => result.status === 'rejected').map(result => result.reason);
   if (errors.length) failed(errors.join('\n'));
 }
