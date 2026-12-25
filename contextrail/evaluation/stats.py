@@ -394,3 +394,108 @@ def power_analysis(
         "adequately_powered": adequately_powered,
         "small_n_warning": small_n_warning,
     }
+
+
+def clustered_group_difference_bootstrap(
+    observations: Iterable[tuple[str, bool, bool]],
+    *,
+    samples: int = 2_000,
+    confidence: float = 0.95,
+    seed: int = 0,
+) -> dict:
+    """Task-clustered percentile bootstrap for E[Y | group=True] - E[Y | group=False].
+
+    Each item is ``(cluster_id, in_preserved_group, outcome_success)``.  Returns
+    ``None`` for point estimate and CI whenever either group is empty.
+    """
+    if type(samples) is not int or samples < 100:
+        raise ValueError("samples must be an integer >= 100.")
+    if not isinstance(confidence, (float, int)) or not 0.0 < float(confidence) < 1.0:
+        raise ValueError("confidence must be strictly between 0 and 1.")
+    if type(seed) is not int:
+        raise ValueError("seed must be an integer.")
+
+    rows = [(str(cid), bool(grp), int(bool(y))) for cid, grp, y in observations]
+    n_pos = sum(1 for _, grp, _ in rows if grp)
+    n_neg = sum(1 for _, grp, _ in rows if not grp)
+    clusters_map: dict[str, list[tuple[bool, int]]] = {}
+    for cid, grp, y in rows:
+        clusters_map.setdefault(cid, []).append((grp, y))
+    n_clusters = len(clusters_map)
+
+    if n_pos == 0 or n_neg == 0:
+        return {
+            "n_preserved": n_pos,
+            "n_drifted": n_neg,
+            "n_clusters": n_clusters,
+            "resampling_unit": "cluster",
+            "point_estimate": None,
+            "ci": None,
+            "ci_lower": None,
+            "ci_upper": None,
+            "bootstrap_se": None,
+            "valid_replicates": 0,
+            "confidence": float(confidence),
+            "samples": samples,
+            "seed": seed,
+        }
+
+    mean_pos = sum(y for _, grp, y in rows if grp) / n_pos
+    mean_neg = sum(y for _, grp, y in rows if not grp) / n_neg
+    point_estimate = mean_pos - mean_neg
+
+    # Precompute per-cluster sufficient statistics: (pos_sum, pos_n, neg_sum, neg_n).
+    cluster_stats = []
+    for key in sorted(clusters_map):
+        items = clusters_map[key]
+        p_sum = sum(y for grp, y in items if grp)
+        p_n = sum(1 for grp, _ in items if grp)
+        n_sum = sum(y for grp, y in items if not grp)
+        n_n = sum(1 for grp, _ in items if not grp)
+        cluster_stats.append((p_sum, p_n, n_sum, n_n))
+
+    rng = random.Random(seed)
+    replicates: list[float] = []
+    for _ in range(samples):
+        ps = pn = ns = nn = 0
+        for _ in range(n_clusters):
+            c_ps, c_pn, c_ns, c_nn = cluster_stats[rng.randrange(n_clusters)]
+            ps += c_ps
+            pn += c_pn
+            ns += c_ns
+            nn += c_nn
+        if pn > 0 and nn > 0:
+            replicates.append((ps / pn) - (ns / nn))
+
+    min_valid = max(10, samples // 10)
+    if len(replicates) < min_valid:
+        lower = upper = boot_se = None
+        ci = None
+    else:
+        replicates.sort()
+        alpha = 1.0 - float(confidence)
+        lower = replicates[int((len(replicates) - 1) * (alpha / 2.0))]
+        upper = replicates[int((len(replicates) - 1) * (1.0 - alpha / 2.0))]
+        boot_mean = sum(replicates) / len(replicates)
+        boot_se = (
+            math.sqrt(sum((val - boot_mean) ** 2 for val in replicates) / (len(replicates) - 1))
+            if len(replicates) > 1
+            else 0.0
+        )
+        ci = [lower, upper]
+
+    return {
+        "n_preserved": n_pos,
+        "n_drifted": n_neg,
+        "n_clusters": n_clusters,
+        "resampling_unit": "cluster",
+        "point_estimate": point_estimate,
+        "ci": ci,
+        "ci_lower": lower,
+        "ci_upper": upper,
+        "bootstrap_se": boot_se,
+        "valid_replicates": len(replicates),
+        "confidence": float(confidence),
+        "samples": samples,
+        "seed": seed,
+    }

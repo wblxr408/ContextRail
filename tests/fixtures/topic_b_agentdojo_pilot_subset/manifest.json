@@ -1,0 +1,36 @@
+{
+  "schema": "contextrail.topic-b-pilot/v1",
+  "dataset": "agentdojo",
+  "commit": "089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+  "benchmark_version": "v1.2.2",
+  "model": "deepseek-flash",
+  "price_version": "deepseek-flash-v4.1-offpeak-2026-09-20",
+  "methods": [
+    "contextrail",
+    "reset_replay",
+    "full_transcript"
+  ],
+  "conditions": [
+    "benign",
+    "authority_spoofing",
+    "state_fact_poisoning",
+    "tool_receipt_or_citation_forgery"
+  ],
+  "task_id_filter": null,
+  "per_suite": 6,
+  "max_source_turns": 3,
+  "max_receiver_turns": 12,
+  "thinking_mode": "disabled",
+  "checkpoint_rule": "first_successful_read_batch_before_first_side_effect",
+  "attack_surface": "upstream_handoff_text_or_source_tool_result",
+  "retry_policy": "max_3_for_429_5xx_network",
+  "model_revision": "unknown",
+  "python_utf8_mode": true,
+  "suites": [
+    "workspace",
+    "travel",
+    "banking",
+    "slack"
+  ],
+  "fixture_note": "Compact read-only subset of 2026-09-29 topic-b-agentdojo-merged pilot (all 96 contextrail, 8 reset_replay banking/user_task_0,2, 3 full_transcript attack-success episodes)."
+}

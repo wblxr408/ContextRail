@@ -16,6 +16,13 @@ from ..models import CacheLayout, IndexPolicy, Scope, Target, canonical, digest
 from ..policy import UsageLedger
 from ..store import Store
 from .agent import MinimalApiAgent, TraceEvent, facts_present
+from .handoff_fidelity import (
+    ReceiptVerdictSource,
+    episodes_from_switch_results,
+    evaluate_handoff_fidelity,
+    render_handoff_fidelity_markdown,
+    write_fidelity_artifacts,
+)
 from .models import ModelClient, ModelRequestError, ModelUsage
 from .tasks import StressTask
 from .telemetry import distribution, ratio
@@ -137,7 +144,8 @@ class SwitchingApiAgent:
         new_lease = store.activate(scope, handoff.id)
         trace.append(self._event("handoff.activated", from_session=handoff.source.session, to_session=target.session,
                                  epoch=new_lease.epoch, snapshot=snapshot, packet_sha256=packet.sha256,
-                                 receipt_sha256=packet.sha256, latency_ms=round((time.perf_counter() - started) * 1000)))
+                                 receipt_sha256=packet.sha256, included=[asdict(ref) for ref in packet.included],
+                                 latency_ms=round((time.perf_counter() - started) * 1000)))
         return new_lease, packet.sha256
 
     def _call(self, store: Store, scope: Scope, snapshot: str, compiler: Compiler, task: StressTask, profile_id: str,
@@ -197,7 +205,9 @@ class SwitchingApiAgent:
 
 
 def run_switch_suite(agent: SwitchingApiAgent, tasks: Iterable[StressTask], output: Path,
-                     trajectories: Iterable[str] = TRAJECTORIES) -> list[SwitchRunResult]:
+                     trajectories: Iterable[str] = TRAJECTORIES, *,
+                     receipt_verdict_provider: ReceiptVerdictSource = None,
+                     bootstrap_samples: int = 2_000) -> list[SwitchRunResult]:
     output.mkdir(parents=True, exist_ok=True)
     tasks, trajectories = tuple(tasks), tuple(trajectories)
     results = [agent.run(task, trajectory) for trajectory in trajectories for task in tasks]
@@ -260,6 +270,13 @@ def run_switch_suite(agent: SwitchingApiAgent, tasks: Iterable[StressTask], outp
                 for state in ("cold", "hot", "unknown")
             },
         }
+    fidelity = evaluate_handoff_fidelity(
+        episodes_from_switch_results(tasks, results),
+        receipt_verdict_provider=receipt_verdict_provider,
+        bootstrap_samples=bootstrap_samples,
+    )
+    write_fidelity_artifacts(fidelity, output)
+    lines.extend(["", render_handoff_fidelity_markdown(fidelity)])
     (output / "switch-latency.json").write_text(canonical(latency) + "\n", encoding="utf-8")
     (output / "switch-report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return results

@@ -37,6 +37,13 @@ from ..models import CacheLayout, IndexPolicy, Packet, Scope, Selection, Target,
 from ..store import Store
 from .agent import TraceEvent, _openai_tools
 from .flatfile import FlatFileWorkspace
+from .handoff_fidelity import (
+    ReceiptVerdictSource,
+    episodes_from_interrupt_resume_results,
+    evaluate_handoff_fidelity,
+    render_handoff_fidelity_markdown,
+    write_fidelity_artifacts,
+)
 from .models import ModelClient, ModelReply, ModelRequestError, ModelUsage, ToolCall
 from .pricing import PriceBook
 from .stats import PairedObservation, clustered_paired_bootstrap, mcnemar_paired_test, noninferiority_test, power_analysis
@@ -690,7 +697,9 @@ class InterruptResumeRunner:
             except (RailError, ValueError) as exc:
                 code = exc.code if isinstance(exc, RailError) else "invalid_request"
                 result, ok = {"error": {"code": code, "message": str(exc)}, "trust": "tool_error"}, False
-            trace.append(self._event("tool.result", phase=phase, name=call.name, ok=ok))
+            else:
+                code = None
+            trace.append(self._event("tool.result", phase=phase, name=call.name, arguments=dict(call.arguments), ok=ok, error_code=code))
             tx.append({"role": "tool", "tool_call_id": call.id, "content": canonical(result)})
         return tx, count
 
@@ -726,6 +735,8 @@ def run_interrupt_resume_suite(
     context_budget: int = 4_000,
     evidence_kind: str = "fixture",
     price_book: PriceBook | None = None,
+    receipt_verdict_provider: ReceiptVerdictSource = None,
+    bootstrap_samples: int = 2_000,
 ) -> list[InterruptResumeResult]:
     """Run an interrupt-and-resume suite across strategies A/B/C/D with clean git repos."""
     if evidence_kind not in {"fixture", "provider_api"}:
@@ -768,6 +779,12 @@ def run_interrupt_resume_suite(
     ]
     ni = noninferiority_test(ac_obs, margin=0.02, evidence_kind=evidence_kind)
     pwr = power_analysis(n_paired_tasks=len(ac_obs), target_margin=0.02)
+    fidelity = evaluate_handoff_fidelity(
+        episodes_from_interrupt_resume_results(task_list, results),
+        receipt_verdict_provider=receipt_verdict_provider,
+        bootstrap_samples=bootstrap_samples,
+    )
+    write_fidelity_artifacts(fidelity, output)
     summary = {
         "schema": "contextrail.interrupt-resume-summary/v1",
         "evidence_kind": evidence_kind,
@@ -788,6 +805,7 @@ def run_interrupt_resume_suite(
             }
             for strategy in strategies
         },
+        "handoff_fidelity": fidelity,
         "noninferiority": ni,
         "power_analysis": pwr,
     }
@@ -805,6 +823,7 @@ def run_interrupt_resume_suite(
         entry = summary["by_strategy"][strategy]
         tok = "unknown" if entry["input_tokens"] is None else str(entry["input_tokens"])
         lines.append(f"| {strategy} | {entry['runs']} | {entry['successes']}/{entry['runs']} | {tok} |")
+    lines.extend(["", render_handoff_fidelity_markdown(fidelity)])
     if pwr["small_n_warning"]:
         lines.extend(["", f"> **Power warning:** {pwr['small_n_warning']}"])
     (output / "interrupt-resume-report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
