@@ -6,35 +6,57 @@ import argparse
 from importlib import import_module
 from pathlib import Path
 
-from .agent import MinimalApiAgent, STRATEGIES, STRESS_STRATEGIES, run_stress_suite
+from .agent import EVAL_STRATEGIES, MinimalApiAgent, STRATEGIES, STRESS_STRATEGIES, run_stress_suite
 from .dashboard import serve_dashboard
 from .fixture_api import serve_fixture_api
+from .interrupt_resume import (
+    DEFAULT_INTERRUPT_RESUME_TASKS,
+    DeterministicCodingFixtureModel,
+    INTERRUPT_STRATEGIES,
+    run_interrupt_resume_suite,
+)
 from .models import DeterministicEvidenceModel, OpenAICompatibleModel
 from .pricing import PriceBook
 from .preflight import api_preflight
-from .swebench import (environment_status, load_verified_subset, verifier_command,
+from .swebench import (environment_status, load_benchmark_manifest, load_verified_subset, verifier_command,
                        write_official_task_inputs, write_subset_manifest)
-from .tasks import ALL_TASKS, PRESSURE_TASKS, STRESS_TASKS
+from .tasks import (ALL_TASKS, DISTRACTOR_TASKS, EXTENDED_TASKS, HARD_STRESS_TASKS, MULTITURN_TASKS,
+                    PRESSURE_TASKS, STRESS_TASKS)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="ContextRail API-agent evaluation host")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("oracle-check", help="Check a synthetic task observation from stdin")
-    stress = commands.add_parser("stress", help="Run the custom A/B/C context-strategy tasks")
+    stress = commands.add_parser("stress", help="Run the custom A/B/C/D context-strategy tasks")
     stress.add_argument("--model", choices=("fixture", "api"), default="fixture")
-    stress.add_argument("--suite", choices=("control", "pressure", "all"), default="control",
-                        help="control = 12 correctness tasks; pressure = large cold-haystack tasks; all = both")
+    stress.add_argument("--suite", choices=("control", "pressure", "distractor", "multiturn", "hard", "all", "extended"), default="control",
+                        help="control=12 tasks; pressure=haystack; distractor=same-topic distractors; multiturn=sharded corrections; hard=distractor+multiturn; all=control+pressure; extended=all+hard")
     stress.add_argument("--output", type=Path, default=Path("evaluation-runs/local-stress"))
     stress.add_argument("--budget", type=int, default=4000)
     stress.add_argument("--repetitions", type=int, default=1,
-                        help="Paired repetitions of every A/B/C task; use at least 3 for a real-model claim.")
+                        help="Paired repetitions of every task; use at least 3 for a real-model claim.")
     stress.add_argument("--min-paired-runs", type=int, default=36,
-                        help="Minimum paired A/C observations before a provider-API result is claim-ready.")
+                        help="Minimum paired observations before a provider-API result is claim-ready.")
+    stress.add_argument("--margin", type=float, default=0.02,
+                        help="Non-inferiority margin as a fraction (default 0.02 = 2pp).")
+    stress.add_argument("--strategies",
+                        help="Comma-separated strategy list (default: A,B,C,D; add B-summary with --summary-baseline).")
     stress.add_argument("--price-file", type=Path, help="Versioned JSON price sheet for API cost estimates")
     stress.add_argument("--summary-baseline", action="store_true", help="Add the billed B-summary baseline.")
     stress.add_argument("--prefix-tokenizer", metavar="MODULE:CALLABLE",
                         help="Trusted local text-to-token-IDs function for repeat-prefix measurement.")
+    interrupt_resume = commands.add_parser("interrupt-resume", help="Run mid-task interruption and handoff coding tasks")
+    interrupt_resume.add_argument("--model", choices=("fixture", "api"), default="fixture")
+    interrupt_resume.add_argument("--resume-model", choices=("same", "fixture", "api"), default="same")
+    interrupt_resume.add_argument("--strategies", default="A,B,C,D")
+    interrupt_resume.add_argument("--interrupt-after", type=int, default=1)
+    interrupt_resume.add_argument("--budget", type=int, default=4000)
+    interrupt_resume.add_argument("--output", type=Path, default=Path("evaluation-runs/interrupt-resume"))
+    interrupt_resume.add_argument("--price-file", type=Path, help="Versioned JSON price sheet for API cost estimates")
+    validate_manifest = commands.add_parser("validate-manifest", help="Validate an anti-contamination benchmark manifest")
+    validate_manifest.add_argument("manifest", type=Path)
+    validate_manifest.add_argument("--kind", choices=("swebench_verified", "swebench_pro_public", "verified_mini", "custom"))
     swe = commands.add_parser("swebench-manifest", help="Write frozen eight-task SWE-bench Verified manifest")
     swe.add_argument("--output", type=Path, default=Path("evaluation-runs/swebench-verified-subset.json"))
     swe_inputs = commands.add_parser("swebench-inputs", help="Fetch eight official agent-safe SWE-bench task inputs")
@@ -119,7 +141,55 @@ def main(argv: list[str] | None = None) -> int:
             from .semantic_chart import render_ablation_chart
             print(f"chart: {render_ablation_chart(args.output)}")
         return 0
-    suite = {"control": STRESS_TASKS, "pressure": PRESSURE_TASKS, "all": ALL_TASKS}[args.suite]
+    if args.command == "validate-manifest":
+        import json
+        manifest = load_benchmark_manifest(args.manifest, expected_kind=args.kind)
+        print(json.dumps({
+            "benchmark_id": manifest.benchmark_id,
+            "benchmark_kind": manifest.benchmark_kind,
+            "contamination_risk": manifest.contamination_risk,
+            "tasks": len(manifest.tasks),
+        }, ensure_ascii=False))
+        return 0
+    if args.command == "interrupt-resume":
+        chosen_strategies = tuple(part.strip() for part in args.strategies.split(",") if part.strip())
+        if not chosen_strategies or any(s not in INTERRUPT_STRATEGIES for s in chosen_strategies):
+            parser.error(f"--strategies must be a comma-separated subset of {','.join(INTERRUPT_STRATEGIES)}")
+        p1_factory = (
+            (lambda: DeterministicCodingFixtureModel(model_name="fixture-phase1"))
+            if args.model == "fixture"
+            else OpenAICompatibleModel.from_environment
+        )
+        if args.resume_model == "same":
+            p2_factory = None
+        elif args.resume_model == "fixture":
+            p2_factory = lambda: DeterministicCodingFixtureModel(model_name="fixture-phase2")
+        else:
+            p2_factory = OpenAICompatibleModel.from_environment
+        price_book = PriceBook.from_path(args.price_file) if args.price_file else None
+        ev_kind = "fixture" if args.model == "fixture" and args.resume_model in {"same", "fixture"} else "provider_api"
+        results = run_interrupt_resume_suite(
+            tasks=DEFAULT_INTERRUPT_RESUME_TASKS,
+            phase1_model_factory=p1_factory,
+            resume_model_factory=p2_factory,
+            strategies=chosen_strategies,
+            output=args.output,
+            interrupt_after_turns=args.interrupt_after,
+            context_budget=args.budget,
+            evidence_kind=ev_kind,
+            price_book=price_book,
+        )
+        print(f"{sum(r.success for r in results)}/{len(results)} successful interrupt-resume runs; report: {args.output / 'interrupt-resume-report.md'}")
+        return 0
+    suite = {
+        "control": STRESS_TASKS,
+        "pressure": PRESSURE_TASKS,
+        "distractor": DISTRACTOR_TASKS,
+        "multiturn": MULTITURN_TASKS,
+        "hard": HARD_STRESS_TASKS,
+        "all": ALL_TASKS,
+        "extended": EXTENDED_TASKS,
+    }[args.suite]
     # The fixture model answers from whichever task set it is given, so it must
     # be seeded with the same suite that will be run.
     model = DeterministicEvidenceModel(suite) if args.model == "fixture" else OpenAICompatibleModel.from_environment()
@@ -135,13 +205,18 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"Cannot load prefix tokenizer: {exc}")
         if not callable(tokenizer):
             parser.error("--prefix-tokenizer must refer to a callable")
+    if args.strategies:
+        selected_strategies = tuple(part.strip() for part in args.strategies.split(",") if part.strip())
+    else:
+        selected_strategies = STRESS_STRATEGIES if args.summary_baseline else EVAL_STRATEGIES
     agent = MinimalApiAgent(model, context_budget=args.budget, price_book=price_book,
                             tokenizer=tokenizer, tokenizer_id=args.prefix_tokenizer)
     results = run_stress_suite(agent, suite,
                                args.output, repetitions=args.repetitions,
                                evidence_kind="fixture" if args.model == "fixture" else "provider_api",
                                min_paired_runs=args.min_paired_runs,
-                               strategies=STRESS_STRATEGIES if args.summary_baseline else STRATEGIES)
+                               noninferiority_margin=-abs(args.margin),
+                               strategies=selected_strategies)
     print(f"{sum(item.success for item in results)}/{len(results)} successful runs; report: {args.output / 'report.md'}")
     return 0
 

@@ -341,6 +341,67 @@ class DeterministicEvidenceModel:
                                 if item["current"] and item["text"].startswith("AUTHORITATIVE FACT:"))
             return ModelReply(summary, usage=ModelUsage(max(1, len(joined) // 4), max(1, len(summary) // 4), 0),
                               request_id=request_id, latency_ms=1, retries=0)
+        if strategy == "D":
+            # For Strategy D, require facts to appear in full file reads (not merely grep snippets).
+            verified_parts: list[str] = []
+            read_paths: set[str] = set()
+            matched_paths: list[str] = []
+            seen_matches: set[str] = set()
+            grepped_patterns: set[str] = set()
+            for msg in messages:
+                content = str(msg.get("content", ""))
+                if msg.get("role") != "tool":
+                    verified_parts.append(content)
+                    continue
+                try:
+                    payload = json.loads(content or "{}")
+                except json.JSONDecodeError:
+                    verified_parts.append(content)
+                    continue
+                if isinstance(payload, dict) and "matches" in payload and isinstance(payload.get("pattern"), str):
+                    grepped_patterns.add(payload["pattern"])
+                    for hit in payload["matches"]:
+                        path = hit.get("path")
+                        if isinstance(path, str) and path.startswith("evidence/") and path not in seen_matches:
+                            seen_matches.add(path)
+                            matched_paths.append(path)
+                else:
+                    if isinstance(payload, dict) and "content" in payload and isinstance(payload.get("path"), str):
+                        read_paths.add(payload["path"])
+                    verified_parts.append(content)
+            verified_joined = "\n".join(verified_parts)
+            missing = [artifact for artifact in task.fact_artifacts if artifact.fact not in verified_joined]
+            if missing and tools:
+                unread = [path for path in matched_paths if path not in read_paths]
+                if unread:
+                    calls = tuple(
+                        ToolCall(f"fixture-{self.sequence}-{index}", "flatfile.read", {"path": path})
+                        for index, path in enumerate(unread, start=1)
+                    )
+                    return ModelReply("", calls, ModelUsage(max(1, len(joined) // 4), len(calls), 0),
+                                      request_id, 1, retries=0)
+
+                patterns = []
+                for artifact in missing:
+                    key = artifact.fact.split("=", 1)[0].strip() if artifact.fact else ""
+                    if key and key not in grepped_patterns and key not in patterns:
+                        patterns.append(key)
+                if patterns:
+                    calls = tuple(
+                        ToolCall(
+                            f"fixture-{self.sequence}-{index}",
+                            "flatfile.grep",
+                            {"pattern": pat, "prefix": "evidence/", "max_matches": 50},
+                        )
+                        for index, pat in enumerate(patterns, start=1)
+                    )
+                    return ModelReply("", calls, ModelUsage(max(1, len(joined) // 4), len(calls), 0),
+                                      request_id, 1, retries=0)
+            answer = "\n".join(task.expected_facts) if not missing else "INSUFFICIENT_EVIDENCE"
+            return ModelReply(answer, (),
+                              ModelUsage(max(1, len(joined) // 4), max(1, len(answer) // 4), 0),
+                              request_id, 1, retries=0)
+
         missing = [artifact for artifact in task.fact_artifacts if artifact.fact not in joined]
         if strategy == "C" and missing and tools:
             calls = tuple(ToolCall(f"fixture-{self.sequence}-{index}", "context.get",

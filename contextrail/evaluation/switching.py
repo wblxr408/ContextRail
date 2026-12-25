@@ -18,7 +18,7 @@ from ..store import Store
 from .agent import MinimalApiAgent, TraceEvent, facts_present
 from .models import ModelClient, ModelRequestError, ModelUsage
 from .tasks import StressTask
-from .telemetry import distribution
+from .telemetry import distribution, ratio
 
 
 TRAJECTORIES = ("A->B", "A->B->A", "A->B->C", "A->B-failover")
@@ -48,6 +48,8 @@ class SwitchRunResult:
     duplicate_action_blocked: bool
     trace: tuple[TraceEvent, ...]
     cache_write_tokens: int | None = None
+    usage_complete: bool = False
+    cache_read_ratio: float | None = None
 
 
 class SwitchingApiAgent:
@@ -69,7 +71,7 @@ class SwitchingApiAgent:
     def _run(self, task: StressTask, trajectory: str, path: Path) -> SwitchRunResult:
         started = time.perf_counter()
         scope = Scope("evaluation", "switch-suite", "main", f"{task.id.lower()}-{trajectory.lower().replace('->', '-')}")
-        targets = {profile_id: Target(f"switch-{profile_id.lower()}", getattr(profile.client, "provider", "api"), profile.model)
+        targets = {profile_id: Target(f"switch-{profile_id.lower()}", getattr(profile.client, "provider", None) or "api", profile.model)
                    for profile_id, profile in self.profiles.items()}
         trace: list[TraceEvent] = []
         observations: list[ModelUsage] = []
@@ -116,10 +118,12 @@ class SwitchingApiAgent:
             trace.append(self._event("action.ledger.checked", duplicate_blocked=duplicate_action_blocked))
             success = facts_present(answer, task.expected_facts) and receipt_verified and epoch_verified and duplicate_action_blocked
             trace.append(self._event("switch.scored", success=success, final_profile=current, handoffs=handoffs))
+            usage_complete = usage.input_tokens is not None and usage.output_tokens is not None
+            cache_read_ratio = ratio(usage.cached_input_tokens, usage.input_tokens)
             return SwitchRunResult(task.id, trajectory, success, current, answer, usage.input_tokens,
                                    usage.output_tokens, usage.cached_input_tokens, elapsed, handoffs,
                                    receipt_verified, epoch_verified, duplicate_action_blocked, tuple(trace),
-                                   usage.cache_write_tokens)
+                                   usage.cache_write_tokens, usage_complete, cache_read_ratio)
 
     def _handoff(self, store: Store, scope: Scope, lease, snapshot: str, compiler: Compiler, target: Target,
                  trace: list[TraceEvent]):
@@ -209,16 +213,45 @@ def run_switch_suite(agent: SwitchingApiAgent, tasks: Iterable[StressTask], outp
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows({key: value for key, value in asdict(result).items() if key != "trace"} for result in results)
-    lines = ["# ContextRail multi-profile switch report", "", "| Trajectory | Runs | Success | Handoffs |", "|---|---:|---:|---:|"]
+    lines = [
+        "# ContextRail multi-profile switch report",
+        "",
+        "| Trajectory | Runs | Success | Handoffs | Input tokens | Cached tokens | Cache read ratio |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
     latency = {}
     for trajectory in trajectories:
         rows = [row for row in results if row.trajectory == trajectory]
-        lines.append(f"| {trajectory} | {len(rows)} | {sum(row.success for row in rows)}/{len(rows)} | {sum(row.handoffs for row in rows)} |")
+        def _sum_known(values):
+            items = list(values)
+            return sum(items) if items and all(v is not None for v in items) else None
+
+        input_total = _sum_known(row.input_tokens for row in rows)
+        output_total = _sum_known(row.output_tokens for row in rows)
+        cached_total = _sum_known(row.cached_input_tokens for row in rows)
+        cache_write_total = _sum_known(row.cache_write_tokens for row in rows)
+        traj_cache_ratio = ratio(cached_total, input_total)
+        input_text = "unknown" if input_total is None else str(input_total)
+        cached_text = "unknown" if cached_total is None else str(cached_total)
+        ratio_text = "unknown" if traj_cache_ratio is None else f"{traj_cache_ratio:.2%}"
+        lines.append(
+            f"| {trajectory} | {len(rows)} | {sum(row.success for row in rows)}/{len(rows)} | "
+            f"{sum(row.handoffs for row in rows)} | {input_text} | {cached_text} | {ratio_text} |"
+        )
         handoffs = [event.details["latency_ms"] for row in rows for event in row.trace if event.event == "handoff.activated"]
         requests = [event.details for row in rows for event in row.trace if event.event == "model.reply"]
         latency[trajectory] = {
             "run_ms": distribution(row.latency_ms for row in rows),
             "handoff_ms": distribution(handoffs),
+            "usage": {
+                "input_tokens": input_total,
+                "output_tokens": output_total,
+                "cached_input_tokens": cached_total,
+                "cache_write_tokens": cache_write_total,
+                "cache_read_ratio": traj_cache_ratio,
+                "complete_runs": sum(1 for row in rows if row.usage_complete),
+                "unknown_runs": sum(1 for row in rows if not row.usage_complete),
+            },
             "requests_by_cache": {
                 state: {field: distribution(r[field] for r in requests
                                             if ("unknown" if r["cached_input_units"] is None else
