@@ -12,11 +12,38 @@ from .store import Store
 
 
 class ContextTools:
-    def __init__(self, store: Store, scope: Scope, session: str, *, max_read_bytes: int = 65536, query_binding=None):
+    """Read-only tool surface for a host-authenticated session.
+
+    Metadata framing on ``context.get``:
+    - Default (``calm_metadata=False``): plain ``context.get`` preserves the exact
+      8 legacy keys (including ``trust="untrusted_evidence"``) for callers and
+      history tests expecting the original schema; ``context.get(..., focus=...)``
+      emits calm S1 metadata alongside backward-compatible ``trust``; ``context.repo_map``
+      always emits calm S1 metadata without ``trust``.
+    - Opt-in (``calm_metadata=True``): plain and focused ``context.get`` emit calm S1
+      metadata (``observation_provenance``, ``integrity_taint``, ``content_rule``,
+      and optional ``confidentiality`` / ``declassified_by``) without the legacy
+      ``trust="untrusted_evidence"`` label, compatible with
+      ``ContextController.mask_history``.
+    """
+
+    def __init__(
+        self,
+        store: Store,
+        scope: Scope,
+        session: str,
+        *,
+        max_read_bytes: int = 65536,
+        query_binding=None,
+        calm_metadata: bool = False,
+    ):
         integer(max_read_bytes, 1)
+        if type(calm_metadata) is not bool:
+            raise InvalidRequest("calm_metadata must be a boolean.")
         self.store, self.scope, self.session_id = store, scope, session
         self.max_read_bytes = max_read_bytes
-        self.query_binding=query_binding
+        self.query_binding = query_binding
+        self.calm_metadata = calm_metadata
         self.store.session(scope, session)
 
     def call(self, name: str, arguments: dict) -> dict:
@@ -267,7 +294,7 @@ class ContextTools:
                     media_type=artifact.media_type,
                     base_line=base_line,
                 )
-                return {
+                focused_result = {
                     **extracted,
                     "ref": asdict(ref),
                     "scope_key": self.scope.key,
@@ -278,8 +305,15 @@ class ContextTools:
                     "observation_provenance": artifact.taint.observation_provenance,
                     "integrity_taint": artifact.taint.integrity_name,
                     "content_rule": content_rule_for(artifact.taint),
-                    "trust": "untrusted_evidence",
                 }
+                if self.calm_metadata:
+                    if artifact.taint.confidentiality:
+                        focused_result["confidentiality"] = sorted(artifact.taint.confidentiality)
+                    if artifact.taint.declassified_by is not None:
+                        focused_result["declassified_by"] = artifact.taint.declassified_by
+                else:
+                    focused_result["trust"] = "untrusted_evidence"
+                return focused_result
             if len(artifact.content) > self.max_read_bytes:
                 raise InvalidRequest("Read exceeds the tool response limit; request a narrower byte range.")
             try:
@@ -288,6 +322,25 @@ class ContextTools:
             except UnicodeDecodeError:
                 content = base64.b64encode(artifact.content).decode("ascii")
                 encoding = "base64"
+            if self.calm_metadata:
+                from .taint import content_rule_for
+                calm_result = {
+                    "ref": asdict(ref),
+                    "scope_key": self.scope.key,
+                    "artifact_sha256": artifact.sha256,
+                    "artifact_bytes": artifact.size,
+                    "media_type": artifact.media_type,
+                    "encoding": encoding,
+                    "content": content,
+                    "observation_provenance": artifact.taint.observation_provenance,
+                    "integrity_taint": artifact.taint.integrity_name,
+                    "content_rule": content_rule_for(artifact.taint),
+                }
+                if artifact.taint.confidentiality:
+                    calm_result["confidentiality"] = sorted(artifact.taint.confidentiality)
+                if artifact.taint.declassified_by is not None:
+                    calm_result["declassified_by"] = artifact.taint.declassified_by
+                return calm_result
             return {"ref": asdict(ref), "scope_key": self.scope.key,
                     "artifact_sha256": artifact.sha256, "artifact_bytes": artifact.size,
                     "media_type": artifact.media_type, "encoding": encoding,

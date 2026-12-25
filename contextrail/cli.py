@@ -122,6 +122,28 @@ def parser() -> argparse.ArgumentParser:
     restore = commands.add_parser("backup-restore", help="Restore a local backup to a new review directory")
     restore.add_argument("--backup", type=Path, required=True)
     restore.add_argument("--output", type=Path, required=True)
+    audit_dist = commands.add_parser(
+        "audit-distribution",
+        help="S4 distribution audit rejecting repo-local host configs, .env, and secret artifacts",
+    )
+    audit_dist.add_argument("--root", type=Path, required=True, help="Directory tree to audit")
+    audit_dist.add_argument(
+        "--extra-forbidden",
+        action="append",
+        default=[],
+        help="Additional forbidden filename or relative path (repeatable)",
+    )
+    check_versions = commands.add_parser(
+        "check-client-versions",
+        help="S4 SemVer check for Claude Code (CVE-2025-59536) and Codex CLI (CVE-2025-61260)",
+    )
+    check_versions.add_argument("--claude-version", help="Claude Code version string to check")
+    check_versions.add_argument("--codex-version", help="Codex CLI version string to check")
+    check_versions.add_argument(
+        "--strict",
+        action="store_true",
+        help="Exit non-zero if any vulnerable host client version is detected",
+    )
     for command in PROJECT_COMMANDS:
         sub = commands.add_parser(command)
         sub.add_argument("--workspace", type=Path, default=Path.cwd())
@@ -467,6 +489,13 @@ def parser() -> argparse.ArgumentParser:
             if command == "client-apply":
                 sub.add_argument("--layout", type=Path, required=True)
                 sub.add_argument("--adopt-layout", type=Path, help="Explicit old generated layout; claim only exact matching legacy entries")
+                sub.add_argument("--allow-repo-local", action="store_true", help="Explicitly permit repo-local .claude/.codex/.mcp.json installation (requires human attestation)")
+                sub.add_argument("--trust-attestation-actor", help="Human actor attesting repository trust for repo-local host config")
+                sub.add_argument("--trust-attestation-reason", help="Explicit reason for attesting repository trust")
+                sub.add_argument("--claude-version", help="Optional Claude Code SemVer to check against CVE-2025-59536")
+                sub.add_argument("--codex-version", help="Optional Codex CLI SemVer to check against CVE-2025-61260")
+            sub.add_argument("--target-scope", choices=("user", "repo"), default=None, help="Host config scope: user-level (S4 safe default) or repo-local")
+            sub.add_argument("--user-home", type=Path, default=None, help="Explicit user home directory when applying/removing user-level host configs")
             sub.add_argument("--client", choices=("codex", "claude"), action="append")
         if command in ("search-indexed", "result-search"):
             sub.add_argument("--context-chars", type=int, default=80)
@@ -1086,12 +1115,77 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "host-hook":
                 from .native_assistance import acknowledge_return
                 acknowledge_return(args.registry, args.client, payload, result)
+        elif args.command == "audit-distribution":
+            from .distribution_audit import audit_distribution_tree
+            report = audit_distribution_tree(args.root, extra_forbidden=tuple(args.extra_forbidden))
+            print(canonical(report))
+            return 0 if report["ok"] else 1
+        elif args.command == "check-client-versions":
+            from .distribution_audit import check_host_client_versions
+            report = check_host_client_versions(
+                claude_version=args.claude_version,
+                codex_version=args.codex_version,
+            )
+            print(canonical(report))
+            return 1 if args.strict and not report["safe"] else 0
         elif args.command == "client-apply":
-            from .native_clients import apply_project_clients
-            print(canonical(apply_project_clients(args.layout, args.workspace, clients=args.client or ("codex", "claude"), adopt_layout=args.adopt_layout)))
+            from .native_clients import apply_project_clients, install_clients
+            clients = args.client or ("codex", "claude")
+            trust_attestation = None
+            if args.trust_attestation_actor is not None or args.trust_attestation_reason is not None:
+                trust_attestation = {
+                    "attested_by": args.trust_attestation_actor,
+                    "reason": args.trust_attestation_reason,
+                    "workspace": str(args.workspace.resolve()),
+                }
+            s4_scoped = (
+                args.target_scope is not None
+                or args.user_home is not None
+                or args.allow_repo_local
+                or trust_attestation is not None
+            )
+            if s4_scoped and args.adopt_layout is None:
+                effective_scope = args.target_scope or (
+                    "repo" if (args.allow_repo_local or trust_attestation is not None) else "user"
+                )
+                output = install_clients(
+                    args.layout,
+                    args.workspace,
+                    clients=clients,
+                    target_scope=effective_scope,
+                    user_home=args.user_home,
+                    allow_repo_local=args.allow_repo_local,
+                    trust_attestation=trust_attestation,
+                    claude_version=args.claude_version,
+                    codex_version=args.codex_version,
+                )
+            else:
+                output = apply_project_clients(
+                    args.layout,
+                    args.workspace,
+                    clients=clients,
+                    adopt_layout=args.adopt_layout,
+                    target_scope=args.target_scope,
+                    user_home=args.user_home,
+                    allow_repo_local=True if args.allow_repo_local else None,
+                    trust_attestation=trust_attestation,
+                    claude_version=args.claude_version,
+                    codex_version=args.codex_version,
+                )
+            print(canonical(output))
         elif args.command == "client-remove":
-            from .native_clients import remove_project_clients
-            print(canonical(remove_project_clients(args.workspace, clients=args.client or ("codex", "claude"))))
+            from .native_clients import remove_project_clients, uninstall_clients
+            clients = args.client or ("codex", "claude")
+            if args.target_scope is not None or args.user_home is not None:
+                output = uninstall_clients(
+                    args.workspace,
+                    clients=clients,
+                    target_scope=args.target_scope or "user",
+                    user_home=args.user_home,
+                )
+            else:
+                output = remove_project_clients(args.workspace, clients=clients)
+            print(canonical(output))
         elif args.command == "memory-save":
             from .explicit_memory import save, read_record
             print(canonical(save(args.home, args.workspace, read_record(args.input))))
