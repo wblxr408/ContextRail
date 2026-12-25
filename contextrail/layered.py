@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from .errors import AccessDenied,BudgetExceeded,InvalidRequest,Unavailable
-from .models import Packet,Ref,canonical,digest,integer
+from .models import Packet,Ref,canonical,digest,integer,ref_sort_key
 from .loss import report
 from ._vendor.ai_memory_brief import excerpt_from_page,assign_tiers
 from .recovery_ranges import prepare_recovery
@@ -67,7 +67,7 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         pinned = set(requested)
         entries.sort(key=lambda entry: heat.entry_key(entry, pinned))
     else:
-        entries.sort(key=lambda e:(not e['required'],-e['priority'],canonical(e['ref'])))
+        entries.sort(key=lambda e:(not e['required'],0 if e['required'] else -e['priority'],ref_sort_key(e['ref'])))
     if query is not None:entries.sort(key=lambda entry:Ref(**entry['ref']) in suppressed)
     refs=[Ref(**e['ref']) for e in entries];by_ref=dict(zip(refs,entries))
     if any(r not in by_ref for r in requested):raise AccessDenied('Requested evidence is outside this exact snapshot')

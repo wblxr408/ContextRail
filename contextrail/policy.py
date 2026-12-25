@@ -22,18 +22,20 @@ class CacheLayoutPolicy:
         self.index = index
 
     def compile(self, compiler: Compiler, scope: Scope, snapshot: str, session: str, *, budget: int,
-                requested: tuple = ()) -> Packet:
+                requested: tuple = (), prefer_frequent_reads: bool = False,
+                cold: tuple = (), query: str | None = None) -> Packet:
         if not isinstance(compiler, Compiler):
             raise InvalidRequest("Cache layout policy requires a ContextRail compiler.")
         return compiler.compile(scope, snapshot, session, budget=budget, requested=requested,
-                                layout=self.layout, index=self.index)
+                                layout=self.layout, index=self.index,
+                                prefer_frequent_reads=prefer_frequent_reads, cold=cold, query=query)
 
-    def compile_if_efficient(self,compiler: Compiler,scope: Scope,snapshot: str,session: str,*,budget: int,proposal: dict,requested: tuple=()) -> dict:
+    def compile_if_efficient(self,compiler: Compiler,scope: Scope,snapshot: str,session: str,*,budget: int,proposal: dict,requested: tuple=(),prefer_frequent_reads: bool=False,cold: tuple=(),query: str|None=None) -> dict:
         """Opt-in host layout choice; provider cache behavior remains unknown."""
         from .accounting import efficiency
         if not isinstance(proposal,dict) or proposal.get('action')!='cache':raise InvalidRequest('Cache layout requires a cache proposal')
         advice=efficiency(**proposal);apply=advice['decision']=='consider'
-        packet=self.compile(compiler,scope,snapshot,session,budget=budget,requested=requested) if apply else compiler.compile(scope,snapshot,session,budget=budget,requested=requested,index=self.index)
+        packet=self.compile(compiler,scope,snapshot,session,budget=budget,requested=requested,prefer_frequent_reads=prefer_frequent_reads,cold=cold,query=query) if apply else compiler.compile(scope,snapshot,session,budget=budget,requested=requested,index=self.index,prefer_frequent_reads=prefer_frequent_reads,cold=cold,query=query)
         return {'packet':packet,'advice':advice,'cache_layout_applied':apply,'provider_cache_hit':'unknown'}
 
 

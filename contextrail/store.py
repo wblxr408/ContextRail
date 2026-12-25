@@ -916,18 +916,24 @@ class Store:
                      {sums}
               FROM ledger GROUP BY unit""", (*values, *values),
         ).fetchall()
+        from .accounting import cache_ratio
         by_unit = {}
         for row in rows:
             observed = {field: row[field] for field in measures}
             coverage = {field: row[f"n_{field}"] for field in measures}
-            by_unit[row["unit"]] = {
+            unit_row = {
                 "requests": row["requests"], "observed": observed, "observations": coverage,
                 **{field: observed[field] if coverage[field] == row["requests"] else None for field in measures},
             }
+            unit_row["cache_read_ratio"] = cache_ratio(unit_row["cached_input_units"], unit_row["input_units"])
+            unit_row["cache_write_ratio"] = cache_ratio(unit_row["cache_write_units"], unit_row["input_units"])
+            by_unit[row["unit"]] = unit_row
         counts = sum(row["requests"] for row in rows)
         legacy = sum(row["legacy"] for row in rows)
         totals = {field: (0 if not rows else rows[0][field] if len(rows) == 1
                           and rows[0][f"n_{field}"] == counts else None) for field in units}
+        totals["cache_read_ratio"] = cache_ratio(totals["cached_input_units"], totals["input_units"])
+        totals["cache_write_ratio"] = cache_ratio(totals["cache_write_units"], totals["input_units"])
         for field in ("latency_ms", "request_cost"):
             totals[field] = (sum(row[field] for row in rows) if rows and
                              all(row[f"n_{field}"] == row["requests"] for row in rows)

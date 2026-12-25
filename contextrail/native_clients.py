@@ -19,7 +19,7 @@ import uuid
 
 from .bridge import BridgeEvidence
 from .errors import AccessDenied, BudgetExceeded, Conflict, InvalidRequest, RailError, Unavailable
-from .models import Lease, Scope, Target, canonical, identifier, integer, unicode_text
+from .models import Lease, Scope, Target, canonical, digest, identifier, integer, ref_sort_key, unicode_text
 from .local_process import run_local
 from .native_paths import native_path
 from .project_lifecycle import read_project_lifecycle
@@ -436,6 +436,141 @@ def host_hook(path, client, payload, *, native_memory=False):
     return _task_context(binding, payload, client, original, memory_status)
 
 
+_NATIVE_HEADER_KEYS = ("schema", "history_control", "history_replaced")
+_NATIVE_TASK_PREFIX_KEYS = (
+    "task_id", "bridge_scope", "bridge_snapshot", "manifest_ref",
+    "required_ids", "deferred_count", "export_current", "resume_intent",
+    "trust", "unit", "origin",
+)
+_NATIVE_TASK_TAIL_KEYS = (
+    "units", "budget", "loss", "transport_view", "portable",
+    "snapshot", "delivery", "recover",
+)
+_V2_CONTEXT_PREFIX_KEYS = (
+    "schema", "read_tool", "list_tool", "range_unit", "cache", "scope",
+    "stable_evidence", "task",
+)
+_V2_CONTEXT_TAIL_KEYS = (
+    "query_selection", "available", "available_total", "available_truncated",
+    "snapshot", "target",
+)
+_NATIVE_CONTEXT_TAIL_KEYS = (
+    "cache_prefix", "personal_profile", "memory", "loss", "origin", "recovery",
+)
+
+
+def _render_native_context(context: dict) -> tuple[str, dict]:
+    """Serialize native-context/v1 with append-only prefix order and exact prefix sha256.
+
+    Prefix layout: static header -> task metadata & context header -> pinned
+    stable_evidence -> slow-changing L0 task -> pinned required evidence items.
+    Volatile per-turn fields (optional evidence, query_selection, cold catalog,
+    memory excerpt, loss stats, origin turn_id/event, compaction recovery UUID)
+    stay strictly at the tail so identical required sets produce byte-identical
+    prefixes across turns and post-compaction resumes.
+    """
+    top_header = [(k, context[k]) for k in _NATIVE_HEADER_KEYS if k in context]
+    prefix_parts = [canonical(k) + ":" + canonical(v) for k, v in top_header]
+    task = context["task"]
+
+    task_prefix_items = []
+    for k in _NATIVE_TASK_PREFIX_KEYS:
+        if k in task:
+            task_prefix_items.append(canonical(k) + ":" + canonical(task[k]))
+
+    ctx = task.get("context", {})
+    ctx_prefix_items = []
+    stable_ev = []
+    extracted_query_selection = None
+    for k in _V2_CONTEXT_PREFIX_KEYS:
+        if k not in ctx:
+            continue
+        val = ctx[k]
+        if k == "stable_evidence" and isinstance(val, list):
+            stable_ev = sorted(val, key=lambda row: ref_sort_key(row["ref"]))
+            val = stable_ev
+        elif k == "task" and isinstance(val, dict) and "query_selection" in val:
+            extracted_query_selection = val["query_selection"]
+            val = {tk: tv for tk, tv in val.items() if tk != "query_selection"}
+        ctx_prefix_items.append(canonical(k) + ":" + canonical(val))
+
+    evidence_rows = ctx.get("evidence", [])
+    req_ev = sorted((row for row in evidence_rows if row.get("required")), key=lambda row: ref_sort_key(row["ref"]))
+    opt_ev = [row for row in evidence_rows if not row.get("required")]
+
+    prefix_head = (
+        "{"
+        + ",".join(prefix_parts)
+        + ("," if prefix_parts else "")
+        + '"task":{'
+        + ",".join(task_prefix_items)
+        + ("," if task_prefix_items else "")
+        + '"context":{'
+        + ",".join(ctx_prefix_items)
+        + ("," if ctx_prefix_items else "")
+        + '"evidence":['
+        + ",".join(canonical(row) for row in req_ev)
+    )
+    prefix_bytes = prefix_head.encode("utf-8")
+    cache_prefix = {
+        "bytes": len(prefix_bytes),
+        "required_refs": len(stable_ev) + len(req_ev),
+        "sha256": digest(prefix_bytes),
+    }
+
+    evidence_tail = (
+        ("," if req_ev and opt_ev else "")
+        + ",".join(canonical(row) for row in opt_ev)
+        + "]"
+    )
+    ctx_seen = set(_V2_CONTEXT_PREFIX_KEYS) | {"evidence"}
+    ctx_tail_items = []
+    for k in _V2_CONTEXT_TAIL_KEYS:
+        if k == "query_selection":
+            if "query_selection" in ctx:
+                ctx_tail_items.append(canonical(k) + ":" + canonical(ctx[k]))
+                ctx_seen.add(k)
+            elif extracted_query_selection is not None:
+                ctx_tail_items.append(canonical(k) + ":" + canonical(extracted_query_selection))
+                ctx_seen.add(k)
+        elif k in ctx:
+            ctx_tail_items.append(canonical(k) + ":" + canonical(ctx[k]))
+            ctx_seen.add(k)
+    for k in sorted(ctx.keys() - ctx_seen):
+        ctx_tail_items.append(canonical(k) + ":" + canonical(ctx[k]))
+
+    task_seen = set(_NATIVE_TASK_PREFIX_KEYS) | {"context"}
+    task_tail_items = []
+    for k in _NATIVE_TASK_TAIL_KEYS:
+        if k in task:
+            task_tail_items.append(canonical(k) + ":" + canonical(task[k]))
+            task_seen.add(k)
+    for k in sorted(task.keys() - task_seen):
+        task_tail_items.append(canonical(k) + ":" + canonical(task[k]))
+
+    tail_source = {**context, "cache_prefix": cache_prefix}
+    top_seen = set(_NATIVE_HEADER_KEYS) | {"task"}
+    top_tail_items = []
+    for k in _NATIVE_CONTEXT_TAIL_KEYS:
+        if k in tail_source:
+            top_tail_items.append(canonical(k) + ":" + canonical(tail_source[k]))
+            top_seen.add(k)
+    for k in sorted(tail_source.keys() - top_seen):
+        top_tail_items.append(canonical(k) + ":" + canonical(tail_source[k]))
+
+    rendered = (
+        prefix_head
+        + evidence_tail
+        + (("," + ",".join(ctx_tail_items)) if ctx_tail_items else "")
+        + "}"
+        + (("," + ",".join(task_tail_items)) if task_tail_items else "")
+        + "}"
+        + (("," + ",".join(top_tail_items)) if top_tail_items else "")
+        + "}"
+    )
+    return rendered, cache_prefix
+
+
 class _TaskOutput(dict):
     """Private delivery identity never crosses the native JSON boundary."""
 
@@ -574,14 +709,17 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
         if not isinstance(result, MemoryHookResult):
             result = _TaskOutput(result)
         inline_characters = 10000 if client == "claude" else None
+        last_prefix = {}
         def render(length):
+            nonlocal last_prefix
             context["memory"].update(text=history[:length], truncated=length < len(history))
             observed=memory_status=='returned'
             context['loss']={'memory':report('native_memory_hook','utf8_bytes',total=len(history.encode('utf-8')) if observed else None,
                 selected=len(history[:length].encode('utf-8')) if observed else None,
                 truncated=len(history.encode('utf-8'))-len(history[:length].encode('utf-8')) if observed else None,unknown=0 if observed else None,
                 scope='observed_hook_result_only_not_complete_history',reasons={'hook_status':memory_status},recover={'reader':'basic-memory.read_note','project':'main'})}
-            result["hookSpecificOutput"] = {"hookEventName": payload["hook_event_name"], "additionalContext": canonical(context)}
+            rendered_context, last_prefix = _render_native_context(context)
+            result["hookSpecificOutput"] = {"hookEventName": payload["hook_event_name"], "additionalContext": rendered_context}
             return len(canonical(result).encode("utf-8"))
         def fits(length):
             size = render(length)
@@ -676,6 +814,7 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                               task_version=task['context']['task']['version'],
                               memory_status=memory_status, memory_chars=len(context["memory"]["text"]),
                               memory_truncated=context["memory"]["truncated"], returned_bytes=prepared_bytes,
+                              prefix_sha256=last_prefix.get("sha256"), prefix_bytes=last_prefix.get("bytes"),
                               selected_refs=[row['ref'] for row in task['context'].get('stable_evidence',[])+task['context'].get('evidence',[])],
                               loss={'task':task.get('loss'),'memory':context['loss']['memory']})
                 result.delivery = (binding, store.db.execute("SELECT last_insert_rowid()").fetchone()[0])

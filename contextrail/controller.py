@@ -16,7 +16,7 @@ import json
 
 from .context import Compiler
 from .errors import BudgetExceeded, InvalidRequest, RailError
-from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, integer,identifier
+from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, integer, identifier, ref_sort_key
 from .recovery_ranges import contains, merge_windows
 
 
@@ -115,15 +115,15 @@ class ContextController:
                 # Bound cold state by snapshot membership, not the number of reads.
                 self._cold.update(parent for parent in self._snapshot_refs if contains(parent, ref))
                 self.clear_recovery(ref)
-        requested = tuple(sorted(self._requested, key=lambda ref: (ref.name, ref.revision, ref.start,
-                                                                     ref.end if ref.end is not None else 2**63 - 1)))
+        requested = tuple(sorted(self._requested, key=ref_sort_key))
+        cold = tuple(sorted(self._cold, key=ref_sort_key))
         layout = CacheLayout(self.cache_key, output_reserve=self.budget.output_reserve,
                              tool_reserve=self.budget.tool_reserve)
         try:
             packet = self.compiler.compile(self.scope, self.snapshot, self.session,
                                            budget=self.budget.compiler_budget, requested=requested,
                                            layout=layout, index=self.index,
-                                           prefer_frequent_reads=prefer_frequent_reads, cold=tuple(self._cold),query=query)
+                                           prefer_frequent_reads=prefer_frequent_reads, cold=cold, query=query)
         except BudgetExceeded as exc:
             raise BudgetExceeded("Required task state or recovered evidence cannot fit the final request budget.") from exc
         self._turn += 1
