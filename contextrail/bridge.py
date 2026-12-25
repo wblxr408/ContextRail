@@ -130,9 +130,10 @@ class BridgeValidator:
 
 
 class BridgeEvidence:
-    def __init__(self, store: Store, scope: Scope, session: str, *, validator=None):
+    def __init__(self, store: Store, scope: Scope, session: str, *, validator=None, predictor=None):
         self.store, self.scope, self.session = store, scope, session
         self.validator = BridgeValidator(validator)
+        self.predictor = predictor
         store.session(scope, session)
         self.prefix = "bridge/" + uuid.uuid5(uuid.NAMESPACE_URL, scope.task).hex
 
@@ -343,11 +344,40 @@ class BridgeEvidence:
                 working_budget-=max(1,size-budget)
                 if working_budget<=0:raise BudgetExceeded('Required intent envelope exceeds the context budget')
 
-    def receipt(self, sid, path):
+    def receipt(self, sid, path, *, verify_mode=None, predictor=None):
         with self.store.read_transaction():
             manifest, bundle, _ = self._resolve(sid)
             proof = _read(path, MAX_LEDGER)
-            return self.validator.call("receipt", bundle, scope=manifest["bridge_scope"], receipt=proof)
+            structural = self.validator.call("receipt", bundle, scope=manifest["bridge_scope"], receipt=proof)
+            effective_predictor = predictor if predictor is not None else self.predictor
+            if verify_mode is None:
+                mode = "machine" if effective_predictor is not None else "structural"
+            else:
+                if verify_mode not in {"structural", "machine"}:
+                    raise InvalidRequest("verify_mode must be 'structural' or 'machine'.")
+                mode = verify_mode
+            if mode == "structural":
+                return structural
+            from .receipt_verify import verify_receipt
+
+            receipt_data = _json(proof)
+            report = verify_receipt(
+                bundle.ledger,
+                manifest["bridge_scope"],
+                receipt_data,
+                sources=bundle.sources,
+                predictor=effective_predictor,
+            )
+            return {
+                "status": report["status"],
+                "structural_status": structural["status"],
+                "requirements": structural["requirements"],
+                "scope": manifest["bridge_scope"],
+                "verify_mode": "machine",
+                "semantic_alignment": report["semantic_alignment"],
+                "auto_activate_allowed": report["auto_activate_allowed"],
+                "verification": report,
+            }
 
     def refresh(self, base_snapshot, owner: Lease):
         """Trusted host derives a current view from this exact, still-valid source.
