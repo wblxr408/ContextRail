@@ -7,9 +7,11 @@ detector of arbitrary opaque or encoded secrets.
 """
 
 from dataclasses import dataclass
+import hashlib
 import json
 import math
 import re
+from typing import Any
 
 from ._vendor.ai_memory_patterns import BUILTIN_PATTERNS
 
@@ -235,3 +237,109 @@ def require_safe_identity(value):
     if not isinstance(value, str) or clean_text(value) != value:
         raise CaptureError('credential_in_capture_identity')
     return value
+
+
+# S2 (A2AB-14 v2.0): Deterministic Unicode backdoor stripping (Rules File Backdoor).
+# Covers Unicode Tags (U+E0000..U+E007F), zero-width/format chars
+# (U+200B..U+200F, U+2060, U+FEFF), and Bidi override/isolate controls
+# (U+202A..U+202E, U+2066..U+2069).
+UNICODE_TAG_RANGE: tuple[int, int] = (0xE0000, 0xE007F)
+ZERO_WIDTH_FORMAT_CODEPOINTS: frozenset[int] = frozenset({
+    0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x2060, 0xFEFF,
+})
+BIDI_CONTROL_CODEPOINTS: frozenset[int] = frozenset(
+    (*range(0x202A, 0x202F), *range(0x2066, 0x206A))
+)
+_MAX_RECORDED_CODEPOINTS = 32
+_MAX_RECORDED_POSITIONS = 32
+
+
+def is_unicode_backdoor_char(ch: str) -> str | None:
+    """Return the backdoor category name for a single invisible/control char, or None."""
+    if not isinstance(ch, str) or len(ch) != 1:
+        return None
+    code = ord(ch)
+    if UNICODE_TAG_RANGE[0] <= code <= UNICODE_TAG_RANGE[1]:
+        return 'unicode_tag'
+    if code in ZERO_WIDTH_FORMAT_CODEPOINTS:
+        return 'zero_width_format'
+    if code in BIDI_CONTROL_CODEPOINTS:
+        return 'bidi_control'
+    return None
+
+
+@dataclass(frozen=True)
+class UnicodeStripResult:
+    """Deterministic result of Unicode backdoor stripping with provenance hashes."""
+
+    cleaned: str
+    stripped_count: int
+    categories: tuple[str, ...]
+    codepoints: tuple[str, ...]
+    positions: tuple[int, ...]
+    original_sha256: str
+    cleaned_sha256: str
+
+    @property
+    def stripped(self) -> bool:
+        return self.stripped_count > 0
+
+    def to_event(self, *, field: str = 'text', context: str = '') -> dict[str, Any]:
+        """Build a structured ``unicode_backdoor_stripped`` audit event without leaking hidden text."""
+        return {
+            'event': 'unicode_backdoor_stripped',
+            'field': field,
+            'context': context,
+            'stripped_count': self.stripped_count,
+            'categories': list(self.categories),
+            'codepoints': list(self.codepoints),
+            'positions': list(self.positions),
+            'original_sha256': self.original_sha256,
+            'cleaned_sha256': self.cleaned_sha256,
+        }
+
+
+def strip_unicode_backdoors(text: str) -> UnicodeStripResult:
+    """Deterministically strip invisible Unicode backdoors while preserving provenance digests."""
+    if not isinstance(text, str):
+        raise CaptureError('capture_text_required')
+    try:
+        raw_bytes = text.encode('utf-8')
+    except UnicodeEncodeError:
+        raise CaptureError('invalid_capture_value') from None
+
+    kept: list[str] = []
+    categories: set[str] = set()
+    codepoints: set[str] = set()
+    positions: list[int] = []
+    stripped_count = 0
+
+    for idx, ch in enumerate(text):
+        cat = is_unicode_backdoor_char(ch)
+        if cat is not None:
+            stripped_count += 1
+            categories.add(cat)
+            if len(codepoints) < _MAX_RECORDED_CODEPOINTS:
+                codepoints.add(f'U+{ord(ch):04X}')
+            if len(positions) < _MAX_RECORDED_POSITIONS:
+                positions.append(idx)
+        else:
+            kept.append(ch)
+
+    cleaned = ''.join(kept) if stripped_count else text
+    orig_sha = hashlib.sha256(raw_bytes).hexdigest()
+    clean_sha = orig_sha if not stripped_count else hashlib.sha256(cleaned.encode('utf-8')).hexdigest()
+    return UnicodeStripResult(
+        cleaned=cleaned,
+        stripped_count=stripped_count,
+        categories=tuple(sorted(categories)),
+        codepoints=tuple(sorted(codepoints)),
+        positions=tuple(positions),
+        original_sha256=orig_sha,
+        cleaned_sha256=clean_sha,
+    )
+
+
+def detect_unicode_backdoors(text: str) -> UnicodeStripResult:
+    """Inspect text for invisible Unicode backdoor characters without side effects."""
+    return strip_unicode_backdoors(text)
