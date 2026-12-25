@@ -18,6 +18,15 @@ from .context import Compiler
 from .errors import BudgetExceeded, InvalidRequest, RailError
 from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, integer, identifier, ref_sort_key
 from .recovery_ranges import contains, merge_windows
+from .trajectory_mask import (
+    MaskBatchState,
+    MaskEvaluation,
+    MaskPolicy,
+    TrajectoryMasker,
+    TrajectoryObservation,
+    compile_masked_handoff,
+    compile_with_masks,
+)
 
 
 _PHASES = frozenset({"explore", "locate", "modify", "verify", "handoff"})
@@ -61,6 +70,7 @@ class TurnContext:
     packet: Packet
     requested: tuple[Ref, ...]
     recovery_count: int
+    mask_evaluation: MaskEvaluation | None = None
 
 
 class ContextController:
@@ -69,18 +79,28 @@ class ContextController:
     def __init__(self, compiler: Compiler, scope: Scope, snapshot: str, session: str, *,
                  budget: RequestBudget, cache_key: str = "contextrail-turn", index: IndexPolicy = IndexPolicy(),
                  dependencies: dict[Ref, tuple[Ref, ...]] | None = None,
-                 recovery_idle_turns: int | None = 2):
+                 recovery_idle_turns: int | None = 2,
+                 mask_policy: MaskPolicy | None = None,
+                 mask_state: MaskBatchState | None = None,
+                 observations: tuple[TrajectoryObservation, ...] | list[TrajectoryObservation] | dict[Ref, dict] | None = None):
         if not isinstance(compiler, Compiler) or not isinstance(scope, Scope) or not isinstance(budget, RequestBudget):
             raise InvalidRequest("Context controller requires Compiler, Scope, and RequestBudget.")
         if not isinstance(snapshot, str) or not snapshot or not isinstance(session, str) or not session:
             raise InvalidRequest("Context controller requires a snapshot and session.")
         if not isinstance(index, IndexPolicy):
             raise InvalidRequest("Context controller requires an IndexPolicy.")
+        if mask_policy is not None and not isinstance(mask_policy, MaskPolicy):
+            raise InvalidRequest("Context controller mask_policy must be a MaskPolicy or None.")
+        if mask_state is not None and not isinstance(mask_state, MaskBatchState):
+            raise InvalidRequest("Context controller mask_state must be a MaskBatchState or None.")
         if budget.unit!=compiler.unit:
             raise InvalidRequest('Request budget unit differs from the explicit compiler measurement unit')
         if recovery_idle_turns is not None:
             integer(recovery_idle_turns, 1)
         self.recovery_idle_turns = recovery_idle_turns
+        self.mask_policy = mask_policy
+        self.mask_state = mask_state if mask_state is not None else (MaskBatchState() if mask_policy is not None else None)
+        self._observations = observations
         self._turn = 0
         self._last_used: dict[Ref, int] = {}
         self._cold: set[Ref] = set()
@@ -120,14 +140,64 @@ class ContextController:
         layout = CacheLayout(self.cache_key, output_reserve=self.budget.output_reserve,
                              tool_reserve=self.budget.tool_reserve)
         try:
-            packet = self.compiler.compile(self.scope, self.snapshot, self.session,
-                                           budget=self.budget.compiler_budget, requested=requested,
-                                           layout=layout, index=self.index,
-                                           prefer_frequent_reads=prefer_frequent_reads, cold=cold, query=query)
+            if self.mask_policy is not None and self.mask_policy.enabled:
+                packet, mask_eval = compile_with_masks(
+                    self.compiler,
+                    self.scope,
+                    self.snapshot,
+                    self.session,
+                    budget=self.budget.compiler_budget,
+                    requested=requested,
+                    layout=layout,
+                    index=self.index,
+                    prefer_frequent_reads=prefer_frequent_reads,
+                    cold=cold,
+                    query=query,
+                    mask_policy=self.mask_policy,
+                    mask_state=self.mask_state,
+                    observations=self._observations,
+                    at_handoff=(phase == "handoff"),
+                )
+            else:
+                packet = self.compiler.compile(self.scope, self.snapshot, self.session,
+                                               budget=self.budget.compiler_budget, requested=requested,
+                                               layout=layout, index=self.index,
+                                               prefer_frequent_reads=prefer_frequent_reads, cold=cold, query=query)
+                mask_eval = None
         except BudgetExceeded as exc:
             raise BudgetExceeded("Required task state or recovered evidence cannot fit the final request budget.") from exc
         self._turn += 1
-        return TurnContext(phase, packet, requested, len(self._recoveries))
+        return TurnContext(phase, packet, requested, len(self._recoveries), mask_evaluation=mask_eval)
+
+    def set_observations(
+        self,
+        observations: tuple[TrajectoryObservation, ...] | list[TrajectoryObservation] | dict[Ref, dict] | None,
+    ) -> None:
+        """Update optional trajectory observation metadata used by opt-in rule masking."""
+        self._observations = observations
+
+    def mask_trajectory_messages(
+        self,
+        messages: list[dict],
+        *,
+        at_handoff: bool = False,
+        protected_indices: tuple[int, ...] = (),
+        mask_policy: MaskPolicy | None = None,
+        mask_state: MaskBatchState | None = None,
+    ) -> tuple[list[dict], MaskEvaluation]:
+        """Apply threshold-batched P2 trajectory masking to Ref-backed tool messages."""
+        policy = mask_policy if mask_policy is not None else self.mask_policy
+        if policy is None:
+            policy = MaskPolicy(enabled=False)
+        state = mask_state if mask_state is not None else (self.mask_state if self.mask_state is not None else MaskBatchState())
+        return TrajectoryMasker(policy).mask_messages(
+            messages,
+            state,
+            at_handoff=at_handoff,
+            store=self.compiler.store,
+            scope=self.scope,
+            protected_indices=protected_indices,
+        )
 
     def request(self, ref: Ref) -> bool:
         """Schedule a page and its declared dependencies; deduplicate reads.
