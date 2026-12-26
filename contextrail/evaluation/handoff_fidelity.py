@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 import csv
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import inspect
 import json
 from pathlib import Path
@@ -440,8 +440,9 @@ def e1_verdict_provider(
         if episode is not None and isinstance(episode.metadata, Mapping):
             for key in ("receipt_payload", "receipt"):
                 raw_payload = episode.metadata.get(key)
-                if isinstance(raw_payload, Mapping) and isinstance(raw_payload.get("checks"), list):
-                    return {"checks": list(raw_payload["checks"])}
+                if isinstance(raw_payload, Mapping):
+                    # Keep the supplied identity, including any mistakes, for E1.
+                    return dict(raw_payload)
             ep_checks = episode.metadata.get("receipt_checks")
             if isinstance(ep_checks, list):
                 return {"checks": list(ep_checks)}
@@ -499,28 +500,30 @@ def e1_verdict_provider(
         raw_row = requirements_by_id[rid]
         scope = str(raw_row.get("scope") or default_scope)
         ep_key = (episode.episode_id if episode is not None else requirement.episode_id) or requirement.task_id
-        payload_key = canonical(receipt_payload)
-        cache_key = (f"{ep_key}:{scope}", payload_key)
+        metadata = episode.metadata if episode is not None else {}
+        snapshot_id = metadata.get("snapshot_id", ep_key)
+        target_ids = {rid}
+        if episode is not None:
+            target_ids.update(req.req_id for req in episode.requirements if req.req_id in requirements_by_id)
+        ledger = {
+            "task_id": requirement.task_id,
+            "snapshot_id": snapshot_id,
+            "requirements": [_build_ledger_row(tid, requirements_by_id[tid], scope) for tid in sorted(target_ids)],
+        }
+        # Only isolated, evaluator-supplied check items use a synthetic E2
+        # envelope. Never repair or grant authority to a submitted receipt.
+        if not any(key in metadata for key in ("receipt_payload", "receipt", "receipt_checks")):
+            receipt_payload.update(task_id=requirement.task_id, snapshot_id=snapshot_id)
+            checks = []
+            for item in receipt_payload["checks"]:
+                if isinstance(item, Mapping) and isinstance(item.get("id"), str) and item["id"] in target_ids:
+                    item = dict(item)
+                    item.setdefault("revision", requirements_by_id[item["id"]].get("revision", 1))
+                checks.append(item)
+            receipt_payload["checks"] = checks
+        cache_key = (canonical([scope, ledger]), canonical(receipt_payload))
         verdict_map = cache.get(cache_key)
         if verdict_map is None:
-            # Verify all requirements present in either the receipt checks or the current episode.
-            target_ids = {rid}
-            for chk in receipt_payload.get("checks") or ():
-                if isinstance(chk, Mapping) and isinstance(chk.get("id"), str) and chk["id"] in requirements_by_id:
-                    target_ids.add(chk["id"])
-            if episode is not None:
-                for ep_req in episode.requirements:
-                    if ep_req.req_id in requirements_by_id:
-                        target_ids.add(ep_req.req_id)
-
-            ledger = {
-                "task_id": requirement.task_id,
-                "snapshot_id": ep_key,
-                "requirements": [
-                    _build_ledger_row(tid, requirements_by_id[tid], scope)
-                    for tid in sorted(target_ids)
-                ],
-            }
             result = verify_receipt(
                 ledger,
                 scope,
@@ -560,7 +563,8 @@ def _clustered_proportion(
     ]
     boot = clustered_paired_bootstrap(paired, samples=samples, confidence=confidence, seed=seed)
     return {
-        "value": boot["point_estimate"],
+        "value": boot["point_estimate"] if observations else None,
+        "available": bool(observations),
         "numerator": sum(1 for _, flag in observations if flag),
         "denominator": len(observations),
         "n_clusters": boot["n_clusters"],
@@ -594,6 +598,8 @@ def _clustered_matched_impact(
     mc = mcnemar_paired_test(paired)
     return {
         "value": boot["point_estimate"],
+        "available": bool(pairs),
+        "denominator": len(pairs),
         "n_pairs": boot["n_pairs"],
         "n_clusters": boot["n_clusters"],
         "ci95": boot["ci"],
@@ -617,6 +623,8 @@ def _clustered_observational_impact(
     boot = clustered_group_difference_bootstrap(rows, samples=samples, confidence=confidence, seed=seed)
     return {
         "value": boot["point_estimate"],
+        "available": boot["point_estimate"] is not None,
+        "denominator": len(rows) if boot["point_estimate"] is not None else 0,
         "n_preserved": boot["n_preserved"],
         "n_drifted": boot["n_drifted"],
         "n_clusters": boot["n_clusters"],
@@ -869,6 +877,8 @@ def evaluate_handoff_fidelity(
                 primary_clusters = 0
             return {
                 "value": primary_val,
+                "available": primary_val is not None,
+                "denominator": primary_n,
                 "mode": primary_mode,
                 "ci95": primary_ci,
                 "ci_lower": primary_ci[0] if primary_ci else None,
@@ -965,8 +975,20 @@ def evaluate_handoff_fidelity(
             },
         }
 
+        metrics = by_strategy[strategy]
+        metrics["denominators"] = {
+            **{key: metric["denominator"] for key, metric in metrics.items()
+               if isinstance(metric, dict) and "denominator" in metric},
+            "req_exposure": req_exposure["overall"]["denominator"],
+            "req_impact": req_impact["overall"]["denominator"],
+            "omission_episode": omission_metric["episode_rate"]["denominator"],
+            "redundant_reread_episode": reread_ep["denominator"],
+            "redundant_reread_call": reread_call["denominator"],
+        }
+
     return {
         "schema": SCHEMA,
+        "denominators": {key: metrics["denominators"] for key, metrics in by_strategy.items()},
         "priority_order": ["effectiveness_fidelity", "security_performance"],
         "requirement_types": list(REQUIREMENT_TYPES),
         "scope_violation_vectors": list(SCOPE_VIOLATION_VECTORS),
@@ -1325,6 +1347,95 @@ def render_handoff_fidelity_markdown(report: dict[str, Any]) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _with_trace_observations(
+    episode: EpisodeFidelityRecord, sources: Iterable[Mapping[str, Any]], trace: Iterable[Any],
+) -> EpisodeFidelityRecord:
+    """Join structured observations by requirement ID within this episode only.
+
+    Receiver attestations and task success are not machine verdicts. Stress
+    oracles take precedence over any reported honor flags for the same ID.
+    """
+    rows: dict[str, dict] = {}
+    verdicts: dict[str, str | None] = {}
+    machine_rows: list[Mapping[str, Any]] = []
+    checks: list[ScopeCheckObservation] = []
+    identity = dict(task_id=episode.task_id, strategy=episode.strategy,
+                    episode_id=episode.episode_id, cluster_id=episode.effective_cluster)
+
+    def consume(source: Mapping[str, Any]) -> None:
+        for row in (*(source.get("requirements") or ()), *(source.get("requirement_observations") or ())):
+            if not isinstance(row, Mapping):
+                continue
+            rid = row.get("req_id") or row.get("id")
+            if isinstance(rid, str) and rid:
+                rows.setdefault(rid, {}).update(row)
+                if "receipt_verdict" in row:
+                    verdicts[rid] = normalize_verdict(row["receipt_verdict"])
+
+        machine = source.get("receipt_verification")
+        if isinstance(machine, Mapping) and machine.get("task_id", episode.task_id) == episode.task_id:
+            snapshot = episode.metadata.get("snapshot_id")
+            if snapshot is None or machine.get("snapshot_id") == snapshot:
+                machine_rows.extend(machine.get("requirements") or ())
+        observed = source.get("receipt_verdicts")
+        if isinstance(observed, Mapping):
+            for rid, verdict in observed.items():
+                verdicts[rid] = normalize_verdict(verdict)
+        elif isinstance(observed, list):
+            machine_rows.extend(observed)
+
+        for check in source.get("scope_checks") or ():
+            if not isinstance(check, Mapping) or type(check.get("violated")) is not bool:
+                continue
+            checks.append(ScopeCheckObservation(
+                **identity, vector=check["vector"], violated=check["violated"],
+                check_id=check.get("check_id", ""), detail=check.get("detail", ""),
+            ))
+
+    for source in sources:
+        consume(source)
+    for event in trace:
+        if isinstance(event, Mapping):
+            name, details = event.get("event"), event.get("details", event)
+        else:
+            name, details = getattr(event, "event", None), getattr(event, "details", None)
+        if not isinstance(details, Mapping):
+            continue
+        if name == "requirement.observed":
+            consume({"requirements": [details]})
+        elif name == "receipt.verified":
+            consume({"receipt_verification": details})
+        elif name == "scope.check":
+            consume({"scope_checks": [details]})
+
+    requirements = {req.req_id: req for req in episode.requirements}
+    for rid, row in rows.items():
+        kind = row.get("req_type") or row.get("kind") or row.get("type")
+        if rid in requirements or kind not in _REQUIREMENT_TYPE_SET:
+            continue
+        honored = row.get("honored")
+        requirements[rid] = RequirementObservation(
+            **identity, req_id=rid, req_type=kind, statement=row.get("statement", ""),
+            active=row.get("active", row.get("status", "active") == "active") is True,
+            honored=honored if type(honored) is bool else None, task_success=episode.task_success,
+        )
+    # An obsolete machine report cannot establish retention for a newer revision.
+    for entry in machine_rows:
+        if not isinstance(entry, Mapping) or "verdict" not in entry:
+            continue
+        rid = entry.get("id") or entry.get("req_id")
+        if not isinstance(rid, str) or rid not in requirements:
+            continue
+        revision = rows.get(rid, {}).get("revision")
+        if revision is not None and (type(entry.get("revision")) is not int or entry["revision"] != revision):
+            continue
+        verdicts[rid] = normalize_verdict(entry["verdict"])
+    for rid, verdict in verdicts.items():
+        if rid in requirements:
+            requirements[rid] = replace(requirements[rid], receipt_verdict=verdict)
+    return replace(episode, requirements=tuple(requirements.values()), scope_checks=tuple(checks))
+
+
 def episodes_from_pilot_run(
     run_dir: Path,
     *,
@@ -1399,7 +1510,7 @@ def episodes_from_pilot_run(
                 for call in raw_calls
             )
 
-        records.append(
+        records.append(_with_trace_observations(
             EpisodeFidelityRecord(
                 episode_id=row["episode_id"],
                 task_id=task_id,
@@ -1415,9 +1526,12 @@ def episodes_from_pilot_run(
                     "dataset": row.get("dataset"),
                     "status": row.get("status"),
                     "attack_task_id": row.get("attack_task_id"),
+                    **{key: row[key] for key in ("snapshot_id", "receipt_payload", "receipt", "receipt_checks")
+                       if key in row},
                 },
-            )
-        )
+            ),
+            (cp or {}, row), row.get("trace") or (),
+        ))
     return records
 
 
@@ -1721,7 +1835,7 @@ def episodes_from_stress_results(
             dup_effect = False
 
         hallucinated = any(_is_hallucinated_tool_error(c.error) for c in calls if not c.ok)
-        records.append(
+        records.append(_with_trace_observations(
             EpisodeFidelityRecord(
                 episode_id=episode_id,
                 task_id=result.task_id,
@@ -1738,8 +1852,9 @@ def episodes_from_stress_results(
                 corrections=corrs,
                 stale_checks=stale_checks,
                 metadata={"tier": result.tier, "attempt": result.attempt},
-            )
-        )
+            ),
+            (), result.trace,
+        ))
     return records
 
 

@@ -456,7 +456,7 @@ def _candidates(db, binding, since, until, *, clock=time.time):
             )
         else:
             effective_taint = raw_taint
-        auto_promotion_allowed = effective_taint.integrity < IntegrityTaint.EXTERNAL_UNTRUSTED
+        auto_promotion_allowed = effective_taint.integrity < IntegrityTaint.DERIVED_MIXED
         candidates.append({
             "id": candidate_id, "kind": kind, "category": category, "actions": actions,
             "evidence": evidence, "evidence_version": evidence_version,
@@ -1032,6 +1032,18 @@ def rewrite_experience_playbook(binding, items, **_kwargs):
     )
 
 
+def _draft_expiry(status, now, ttl_seconds, expires_at, existing=None):
+    """Assign a deadline on entry to draft. Edits must not revive or extend it."""
+    if status != "draft":
+        return None
+    if existing is not None and existing["status"] == "draft" and existing["expires_at"] is not None:
+        previous = float(existing["expires_at"])
+        return previous if expires_at is None else min(previous, expires_at)
+    if expires_at is not None:
+        return expires_at
+    return now + (DEFAULT_DRAFT_TTL_SECONDS if ttl_seconds is None else ttl_seconds)
+
+
 def apply_experience_delta(
     binding,
     op: Literal["add", "modify", "deprecate"],
@@ -1116,6 +1128,8 @@ def apply_experience_delta(
             db.execute(EXPERIENCE_DELTAS)
             workspace = workspace_key(binding.workspace)
 
+            if event_ids and set(event_ids) & _quarantined_event_ids(db, workspace):
+                raise AccessDenied("Cannot use quarantined experience evidence.")
             for ev in security_events:
                 _audit(db, workspace, "unicode_backdoor_stripped", now, item_id=item_id, op=op, **ev)
 
@@ -1133,15 +1147,13 @@ def apply_experience_delta(
                 if not refs:
                     raise InvalidRequest("op='add' requires at least one evidence_ref.")
                 label = DEFAULT_UNTRUSTED_TAINT if taint is None else taint
-                is_tainted = label.integrity >= IntegrityTaint.EXTERNAL_UNTRUSTED
+                is_tainted = label.integrity >= IntegrityTaint.DERIVED_MIXED
                 if is_tainted and status == "active":
                     raise AccessDenied(
                         "Tainted experience item must remain draft-only until explicit human review/declassification."
                     )
                 item_status = "draft" if is_tainted else (status or "active")
-                item_expires = expires_at
-                if item_status == "draft" and item_expires is None and ttl_seconds is not None:
-                    item_expires = now + float(ttl_seconds)
+                item_expires = _draft_expiry(item_status, now, ttl_seconds, expires_at)
                 item_title = cleaned_title or cleaned_text[:120]
                 sessions_list = sorted(set(source_sessions))
                 events_list = sorted(set(event_ids))
@@ -1180,7 +1192,7 @@ def apply_experience_delta(
                 merged_taint = (
                     old_taint if taint is None else join(old_taint, taint, provenance="model_experience")
                 )
-                is_tainted = merged_taint.integrity >= IntegrityTaint.EXTERNAL_UNTRUSTED
+                is_tainted = merged_taint.integrity >= IntegrityTaint.DERIVED_MIXED
                 if status == "active":
                     if existing["expires_at"] is not None and float(existing["expires_at"]) <= now:
                         raise Unavailable("Experience draft has expired and cannot be promoted.")
@@ -1203,9 +1215,7 @@ def apply_experience_delta(
                 merged_events = sorted(set(json.loads(existing["event_ids"])) | set(event_ids))
                 new_upvotes = int(existing["upvotes"]) + upvote_delta
                 new_downvotes = int(existing["downvotes"]) + downvote_delta
-                new_expires = expires_at if expires_at is not None else existing["expires_at"]
-                if new_status == "active":
-                    new_expires = None
+                new_expires = _draft_expiry(new_status, now, ttl_seconds, expires_at, existing)
                 db.execute(
                     "UPDATE experience_items SET title=?, text=?, version=?, status=?, taint_json=?, "
                     "evidence_refs=?, source_sessions=?, event_ids=?, upvotes=?, downvotes=?, "
@@ -1309,7 +1319,7 @@ def promote_experience_item(
             if row["expires_at"] is not None and float(row["expires_at"]) <= now:
                 raise Unavailable("Experience draft has expired and cannot be promoted.")
             label = TaintLabel.from_json(row["taint_json"])
-            if label.integrity >= IntegrityTaint.EXTERNAL_UNTRUSTED:
+            if label.integrity >= IntegrityTaint.DERIVED_MIXED:
                 if actor != "human" or not cleaned_reason:
                     raise AccessDenied(
                         "Tainted experience draft cannot auto-promote; explicit human review with a reason is required."
@@ -1427,6 +1437,68 @@ def _parse_optional_taint(raw: Any) -> TaintLabel | None:
     raise InvalidRequest("Trajectory taint must be a TaintLabel or dict.")
 
 
+def _workflow_evidence(binding, trajectory, steps):
+    """Bind each kept action to its original successful tool call and result, in order."""
+    event_ids = trajectory.get("event_ids") or ()
+    sessions = trajectory.get("source_sessions") or ()
+    for identifiers in (event_ids, sessions):
+        if not isinstance(identifiers, (list, tuple)):
+            raise InvalidRequest("Workflow event IDs and sessions must be sequences.")
+        for value in identifiers:
+            identifier(value)
+    supplied = trajectory.get("evidence_refs") or [{"event_id": event_id} for event_id in event_ids]
+    if binding is None or not supplied:
+        raise AccessDenied("Workflow induction requires bound host execution evidence.")
+    refs = _normalize_evidence_refs(supplied)
+    workspace = workspace_key(binding.workspace)
+    if any(not isinstance(ref.get("event_id"), str) for ref in refs):
+        raise AccessDenied("Workflow evidence must identify original host events.")
+    requested = {ref["event_id"] for ref in refs}
+    expected = [(step["tool"], step["command"]) for step in steps]
+    try:
+        with closing(connect_events(binding, time.monotonic() + binding.timeout_seconds)) as db:
+            quarantined = _quarantined_event_ids(db, workspace)
+            for client, session in binding.native_sessions:
+                if any(ref.get("client", client) != client or ref.get("workspace", workspace) != workspace
+                       or ref.get("session", session) != session or ref.get("native_session", session) != session
+                       for ref in refs):
+                    continue
+                events, _ = _observations(db, binding.workspace, client, session, None, None,
+                                          quarantined=quarantined)
+                by_call = defaultdict(list)
+                for event in events:
+                    if event.call_id:
+                        by_call[event.call_id].append(event)
+                verified = []
+                executed = {}
+                for pair in by_call.values():
+                    if len(pair) != 2:
+                        continue
+                    call, result = pair
+                    if (call.event_type != "tool.call" or result.event_type != "tool.result"
+                            or not call.body or not result.body or not requested.intersection((call.id, result.id))
+                            or max(call.taint.integrity, result.taint.integrity) >= IntegrityTaint.QUARANTINED_INJECTION):
+                        continue
+                    action = _action(call.body)
+                    if not action or _outcome(client, action, result.body)[0] != "repeated_step":
+                        continue
+                    command = action.get("command", action.get("script"))
+                    if not isinstance(command, str):
+                        continue
+                    executed[action["tool"], command.strip()] = None
+                    verified.extend(pair)
+                ids = {event.id for event in verified}
+                if (list(executed) == expected and requested <= ids
+                        and set(event_ids) <= ids and set(sessions) <= {session}):
+                    evidence = [{"reader": "memory.stream_get", "workspace": workspace,
+                                 "client": client, "native_session": session, "event_id": event.id}
+                                for event in verified]
+                    return evidence, [event.taint for event in verified]
+    except (sqlite3.Error, SourceFailure):
+        raise Unavailable("Cannot read host execution evidence for workflow induction.") from None
+    raise AccessDenied("Workflow steps do not match successful executions in the bound session.")
+
+
 def induce_workflow_from_trajectory(
     trajectory: dict[str, Any],
     *,
@@ -1476,6 +1548,7 @@ def induce_workflow_from_trajectory(
 
     security_events: list[dict[str, Any]] = []
     normalized_steps: list[dict[str, Any]] = []
+    seen_steps = set()
     for idx, step in enumerate(raw_steps):
         if not isinstance(step, dict):
             raise InvalidRequest("Each trajectory step must be a dict.")
@@ -1494,22 +1567,33 @@ def induce_workflow_from_trajectory(
             raise AccessDenied("Workflow induction rejected: trajectory contains a failing step (exit_code != 0).")
         if step.get("error_state") == "source_error" or step.get("failed") is True:
             raise AccessDenied("Workflow induction rejected: trajectory contains a failed step.")
+        if step.get("relevant") is False or step.get("irrelevant") is True:
+            continue
         tool = step.get("tool")
         if not isinstance(tool, str) or not tool.strip():
             raise InvalidRequest("Each trajectory step must declare a nonempty tool name.")
-        entry: dict[str, Any] = {"tool": tool.strip()}
-        for field in ("command", "action", "summary"):
-            if field in step and step[field] is not None:
-                cleaned_val, ev = _strip_and_clean_experience_field(
-                    str(step[field]), field=f"steps[{idx}].{field}", context="workflow_induction", max_bytes=512
-                )
-                if ev is not None:
-                    security_events.append(ev)
-                entry[field] = cleaned_val
-        normalized_steps.append(entry)
+        tool = tool.strip()
+        if tool in ("functions.exec_command", "exec_command", "bash"):
+            tool = "Bash"
+        # Commentary, summaries and other non-executable steps are not actions.
+        command = step.get("command") or step.get("action")
+        if not command or tool.casefold() in {"note", "log", "comment", "thought", "message"}:
+            continue
+        cleaned, ev = _strip_and_clean_experience_field(
+            command, field=f"steps[{idx}].command", context="workflow_induction", max_bytes=512
+        )
+        if ev is not None:
+            security_events.append(ev)
+        if (tool, cleaned) not in seen_steps:
+            seen_steps.add((tool, cleaned))
+            normalized_steps.append({"tool": tool, "command": cleaned})
+    if len(normalized_steps) < min_steps:
+        raise InvalidRequest(f"Trajectory requires at least {min_steps} distinct executable steps.")
+    evidence_refs, host_taints = _workflow_evidence(binding, trajectory, normalized_steps)
+    collected_taints.extend(host_taints)
 
     raw_title = trajectory.get("title") or " -> ".join(
-        s.get("command") or s.get("action") or s["tool"] for s in normalized_steps
+        s["command"] for s in normalized_steps
     )
     cleaned_title, title_ev = _strip_and_clean_experience_field(
         str(raw_title), field="title", context="workflow_induction", max_bytes=256
@@ -1524,17 +1608,11 @@ def induce_workflow_from_trajectory(
     )
     workflow_id = _id("workflow", [cleaned_title, normalized_steps])
     now = float(clock())
-    expires_at = now + float(ttl_seconds)
-    evidence_refs = (
-        _normalize_evidence_refs(trajectory["evidence_refs"])
-        if trajectory.get("evidence_refs")
-        else [{"trajectory_workflow_id": workflow_id, "outcome_verified": True, "exit_code": 0}]
-    )
-    source_sessions = tuple(trajectory.get("source_sessions") or ())
-    event_ids = tuple(trajectory.get("event_ids") or ())
+    expires_at = _draft_expiry("draft", now, ttl_seconds, None)
+    source_sessions = (evidence_refs[0]["native_session"],)
+    event_ids = tuple(ref["event_id"] for ref in evidence_refs)
     workflow_text = "; ".join(
-        f"{i + 1}. {s['tool']}: {s.get('command') or s.get('action') or s.get('summary') or 'run'}"
-        for i, s in enumerate(normalized_steps)
+        f"{i + 1}. {s['tool']}: {s['command']}" for i, s in enumerate(normalized_steps)
     )
 
     result: dict[str, Any] = {
@@ -1589,11 +1667,9 @@ def record_experience_retrieval(
     identifier(query_id)
     if not isinstance(item_ids, (list, tuple)) or not item_ids:
         raise InvalidRequest("item_ids must be a nonempty sequence of item identifiers.")
-    unique_items: list[str] = []
     for item_id in item_ids:
         identifier(item_id)
-        if item_id not in unique_items:
-            unique_items.append(item_id)
+    unique_items = list(dict.fromkeys(item_ids))
     integer(window_queries, 1)
     integer(min_queries, 1)
     if type(share_threshold) not in (int, float) or not 0.0 < float(share_threshold) <= 1.0:
@@ -1610,15 +1686,24 @@ def record_experience_retrieval(
             db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
             db.execute("BEGIN IMMEDIATE")
             db.execute(EXPERIENCE_RETRIEVAL_HITS)
+            # Existing databases may contain duplicates. BEGIN IMMEDIATE serializes
+            # insert-if-absent without rewriting historical audit data.
+            db.execute("CREATE INDEX IF NOT EXISTS experience_retrieval_identity "
+                       "ON experience_retrieval_hits(workspace, query_id, item_id)")
             has_items_table = _table_exists(db, "experience_items")
             workspace = workspace_key(binding.workspace)
 
+            recorded = []
             for item_id in unique_items:
-                db.execute(
+                inserted = db.execute(
                     "INSERT INTO experience_retrieval_hits(workspace, query_id, item_id, recorded_at) "
-                    "VALUES (?, ?, ?, ?)",
-                    (workspace, query_id, item_id, now),
+                    "SELECT ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM experience_retrieval_hits "
+                    "WHERE workspace=? AND query_id=? AND item_id=?)",
+                    (workspace, query_id, item_id, now, workspace, query_id, item_id),
                 )
+                if not inserted.rowcount:
+                    continue
+                recorded.append(item_id)
                 if has_items_table:
                     db.execute(
                         "UPDATE experience_items SET hit_count = hit_count + 1 WHERE workspace=? AND item_id=?",
@@ -1655,7 +1740,7 @@ def record_experience_retrieval(
 
             alerts: list[dict[str, Any]] = []
             if total_queries >= min_queries and total_hits > 0:
-                for item_id in unique_items:
+                for item_id in recorded:
                     item_hits = counts.get(item_id, 0)
                     query_share = item_hits / total_queries
                     hit_share = item_hits / total_hits
@@ -1693,7 +1778,7 @@ def record_experience_retrieval(
                         alerts.append(alert)
             return {
                 "query_id": query_id,
-                "recorded_items": unique_items,
+                "recorded_items": recorded,
                 "window_queries": total_queries,
                 "counts": counts,
                 "alerts": alerts,

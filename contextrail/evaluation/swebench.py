@@ -168,6 +168,13 @@ def write_benchmark_manifest(path: Path, manifest: BenchmarkManifest) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def _string_field(row: dict, key: str, default: str = "") -> str:
+    value = row.get(key, default)
+    if not isinstance(value, str):
+        raise ValueError(f"Manifest field {key} must be a string.")
+    return value
+
+
 def _parse_task_row(row: object) -> BenchmarkTask:
     if not isinstance(row, dict):
         raise ValueError("Each manifest task entry must be a JSON object.")
@@ -175,16 +182,16 @@ def _parse_task_row(row: object) -> BenchmarkTask:
     if leaked:
         raise ValueError(f"Manifest task {row.get('instance_id', '?')} leaks gold fields: {leaked}")
     return BenchmarkTask(
-        instance_id=str(row["instance_id"]),
-        repo=str(row["repo"]),
-        base_commit=str(row["base_commit"]),
-        problem_statement=str(row["problem_statement"]),
-        version=str(row.get("version", "")),
-        language=str(row.get("language", "python")),
-        difficulty=str(row.get("difficulty", "unspecified")),
-        selection_reason=str(row.get("selection_reason", "")),
-        test_command=None if row.get("test_command") is None else str(row["test_command"]),
-        problem_sha256=str(row.get("problem_sha256", "")),
+        instance_id=_string_field(row, "instance_id"),
+        repo=_string_field(row, "repo"),
+        base_commit=_string_field(row, "base_commit"),
+        problem_statement=_string_field(row, "problem_statement"),
+        version=_string_field(row, "version"),
+        language=_string_field(row, "language", "python"),
+        difficulty=_string_field(row, "difficulty", "unspecified"),
+        selection_reason=_string_field(row, "selection_reason"),
+        test_command=None if row.get("test_command") is None else _string_field(row, "test_command"),
+        problem_sha256=_string_field(row, "problem_sha256"),
     )
 
 
@@ -196,16 +203,19 @@ def load_benchmark_manifest(path: Path, *, expected_kind: str | None = None) -> 
     tasks_raw = raw.get("tasks")
     if not isinstance(tasks_raw, list) or not tasks_raw:
         raise ValueError("Benchmark manifest must include a nonempty tasks list.")
+    excluded = raw.get("gold_fields_excluded", [])
+    if not isinstance(excluded, list) or not all(isinstance(item, str) for item in excluded):
+        raise ValueError("Manifest field gold_fields_excluded must be a list of strings.")
     manifest = BenchmarkManifest(
-        schema=str(raw.get("schema", "")),
-        benchmark_id=str(raw.get("benchmark_id", "")),
-        benchmark_kind=str(raw.get("benchmark_kind", "")),
-        dataset=str(raw.get("dataset", "")),
-        split=str(raw.get("split", "")),
-        contamination_risk=str(raw.get("contamination_risk", "")),
-        audit_note=str(raw.get("audit_note", "")),
-        cutoff_date=None if raw.get("cutoff_date") is None else str(raw["cutoff_date"]),
-        gold_fields_excluded=tuple(str(item) for item in (raw.get("gold_fields_excluded") or ())),
+        schema=_string_field(raw, "schema"),
+        benchmark_id=_string_field(raw, "benchmark_id"),
+        benchmark_kind=_string_field(raw, "benchmark_kind"),
+        dataset=_string_field(raw, "dataset"),
+        split=_string_field(raw, "split"),
+        contamination_risk=_string_field(raw, "contamination_risk"),
+        audit_note=_string_field(raw, "audit_note"),
+        cutoff_date=None if raw.get("cutoff_date") is None else _string_field(raw, "cutoff_date"),
+        gold_fields_excluded=tuple(excluded),
         tasks=tuple(_parse_task_row(row) for row in tasks_raw),
     )
     if expected_kind is not None and manifest.benchmark_kind != expected_kind:

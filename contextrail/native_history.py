@@ -236,6 +236,11 @@ class NativeHistory:
              mask_policy=None,mask_state=None,at_handoff=False):
         integer(limit,1);integer(budget,1);integer(tail_bytes);integer(max_scan,1)
         if limit>100 or max_scan>1024*1024*1024 or type(follow) is not bool or type(at_handoff) is not bool:raise InvalidRequest('Invalid history bounds')
+        if isinstance(mask_policy, dict):
+            try:
+                mask_policy = MaskPolicy(**mask_policy)
+            except (TypeError, OverflowError):
+                raise InvalidRequest('Invalid trajectory mask policy options') from None
         if mask_policy is not None and not isinstance(mask_policy,MaskPolicy):raise InvalidRequest('Invalid trajectory mask policy')
         if mask_state is not None and not isinstance(mask_state,MaskBatchState):raise InvalidRequest('Invalid trajectory mask state')
         use_mask=mask_policy is not None and mask_policy.enabled

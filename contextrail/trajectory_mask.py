@@ -29,12 +29,11 @@ import re
 import sqlite3
 from typing import Any, Iterable, Literal, Sequence
 
-from .context import Compiler
-from .errors import InvalidRequest, RailError, Unavailable
+from .context import Compiler, authorized_artifact
+from .errors import AccessDenied, InvalidRequest, RailError, Unavailable
 from .experience import _action as _experience_action
 from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, digest, integer, ref_sort_key
 from .store import Store
-from .taint import IntegrityTaint, content_rule_for
 
 MaskRule = Literal["expired_revision", "superseded_test", "redundant_echo"]
 
@@ -639,6 +638,47 @@ def _extract_failed_count(obs: TrajectoryObservation) -> int | str:
     return "unknown"
 
 
+_DIAGNOSTIC = re.compile(
+    r"\b(?:FAILED|ERROR|FAIL:|Traceback|[A-Za-z_]\w*(?:Error|Exception)|panic|assert(?:ion)?)\b"
+    r'|^\s*File "[^"]+", line \d+|^\s*[+-]\s+\S', re.IGNORECASE,
+)
+
+
+def _failure_signature(obs: TrajectoryObservation) -> tuple[str, ...] | None:
+    """Ignore run timing, repeated output and progress noise when comparing failures."""
+    if obs.exit_code == 0:
+        return None
+    text = obs.text or ""
+    failed = _extract_failed_count(obs)
+    diagnostics = {}
+    for line in text.splitlines():
+        match = _DIAGNOSTIC.search(line)
+        if match and not re.search(r"\b\d+\s+(?:failed|errors?)\b", line, re.I):
+            detail = _ISO_TS_RE.sub("", line[match.start():]).strip()
+            diagnostics[detail] = None
+    if diagnostics:
+        return tuple(diagnostics)
+    if obs.exit_code or (isinstance(failed, int) and failed > 0):
+        return (f"exit={obs.exit_code} failures={failed}",)
+    return None
+
+
+def _recent_diagnostics(runs: list[TrajectoryObservation]) -> set[Ref]:
+    """Keep the newest instance of the last two distinct unresolved failures."""
+    signatures = set()
+    keep = set()
+    for run in reversed(runs):
+        signature = _failure_signature(run)
+        if signature is None:
+            break  # A successful run closes the preceding failure sequence.
+        if signature not in signatures:
+            keep.add(run.ref)
+            signatures.add(signature)
+            if len(signatures) == 2:
+                break
+    return keep
+
+
 def _canonical_echo_key(obs: TrajectoryObservation) -> tuple[str, str, str] | None:
     tool_raw = (obs.tool_name or "").strip()
     if not tool_raw:
@@ -855,6 +895,25 @@ class TrajectoryMasker:
             is_prot, _ = is_protected_observation(obs, protected_refs=protected_set_refs)
             protected_map[obs.ref] = is_prot
 
+        cmd_groups: dict[str, list[TrajectoryObservation]] = {}
+        for obs in ordered:
+            if _is_file_read(obs) or _is_file_write(obs):
+                continue
+            if obs.kind != "test_run" and (obs.tool_name or "").casefold() not in _SHELL_TOOLS and obs.command is None:
+                continue
+            sig = canonical_command_signature(obs)
+            if sig is not None:
+                cmd_groups.setdefault(sig, []).append(obs)
+
+        keep_n = self.policy.keep_latest_n_test_runs
+        for runs in cmd_groups.values():
+            if _is_test_or_build_run(runs[-1]):
+                for run in runs[-keep_n:]:
+                    protected_map[run.ref] = True
+            if len(runs) > 1:
+                for ref in _recent_diagnostics(runs):
+                    protected_map[ref] = True
+
         # Active materialized masks exclude any ref that is now explicitly protected
         # (e.g. recovered via `requested`), while preserving previously flushed stubs verbatim.
         active_materialized: dict[Ref, MaskStub] = {
@@ -941,29 +1000,16 @@ class TrajectoryMasker:
                     candidates[obs.ref] = stub
 
         # ---- Rule 2: superseded_test (second priority) ----
-        cmd_groups: dict[str, list[TrajectoryObservation]] = {}
-        for obs in ordered:
-            if _is_file_read(obs) or _is_file_write(obs):
-                continue
-            tool = (obs.tool_name or "").casefold()
-            if obs.kind != "test_run" and tool not in _SHELL_TOOLS and obs.command is None:
-                continue
-            sig = canonical_command_signature(obs)
-            if sig is not None:
-                cmd_groups.setdefault(sig, []).append(obs)
-
-        keep_n = self.policy.keep_latest_n_test_runs
-        for sig, runs in cmd_groups.items():
+        for runs in cmd_groups.values():
             if len(runs) <= keep_n:
                 continue
             latest_ref = runs[-1].ref
             older_runs = runs[:-keep_n]
-            for pos, obs in enumerate(older_runs):
+            for obs in older_runs:
                 if not _eligible(obs):
                     continue
-                later_runs = runs[pos + 1 :]
                 is_known_test = _is_test_or_build_run(obs)
-                has_intervening_write = any(obs.index < w_idx < later_runs[-1].index for w_idx in write_indices)
+                has_intervening_write = any(obs.index < w_idx < runs[-1].index for w_idx in write_indices)
                 is_failed_retry = type(obs.exit_code) is int and obs.exit_code != 0
                 if not (is_known_test or (has_intervening_write and is_failed_retry)):
                     continue
@@ -1180,7 +1226,9 @@ def _extract_backed_message_ref(
         if "scope_key" in payload and payload["scope_key"] != scope.key:
             return None
         try:
-            artifact = store.get(scope, ref)
+            artifact = authorized_artifact(store, scope, ref)
+        except (AccessDenied, Unavailable):
+            raise
         except RailError:
             return None
         # Verify observed body matches exact Store original before allowing masking.
@@ -1212,10 +1260,14 @@ def observations_from_snapshot(
     snapshot: str,
     *,
     observations: Sequence[TrajectoryObservation] | dict[Ref, dict] | None = None,
+    active_grants=None,
 ) -> list[TrajectoryObservation]:
     """Build deterministic TrajectoryObservations from a Store snapshot + optional host metadata."""
+    from .read_heat import required_group_refs
+
     state = store.load_snapshot(scope, snapshot)
     entries = state["evidence"]
+    required_refs = required_group_refs(state)
 
     # Protect any Ref cited by active requirement / correction / resume / action task_state items.
     protected_state_refs: set[Ref] = set()
@@ -1245,9 +1297,11 @@ def observations_from_snapshot(
     # Pre-scan any `contextrail.tool-result.v1` manifests in the snapshot so their
     # linked stdout/stderr artifacts automatically inherit tool/argv/exit_code metadata.
     linked_tool_meta: dict[Ref, dict[str, Any]] = {}
+    artifacts = {}
     for entry in entries:
         ref = Ref(**entry["ref"])
-        artifact = store.get(scope, ref)
+        artifact = authorized_artifact(store, scope, ref, active_grants=active_grants)
+        artifacts[ref] = artifact
         if not artifact.media_type.startswith("application/json") or len(artifact.content) > 65536:
             continue
         try:
@@ -1276,10 +1330,10 @@ def observations_from_snapshot(
     result: list[TrajectoryObservation] = []
     for idx, entry in enumerate(entries):
         ref = Ref(**entry["ref"])
-        artifact = store.get(scope, ref)
+        artifact = artifacts[ref]
         raw = artifact.content
         text = raw.decode("utf-8", errors="replace")
-        is_req = bool(entry.get("required", False))
+        is_req = ref in required_refs
         is_stable = bool(entry.get("cache_stable", False))
         is_current = bool(entry.get("current", True))
         is_state_prot = ref in protected_state_refs or _is_bridge_protected_ref(ref)
@@ -1441,34 +1495,10 @@ class _MaskedCompiler(Compiler):
         ):
             stub = self._materialized_masks.get(ref)
             if stub is not None:
-                artifact = self.store._read_page(scope, ref)
-                if artifact.taint.integrity >= IntegrityTaint.QUARANTINED_INJECTION:
-                    raise Unavailable("Quarantined artifact cannot be loaded into context packet.")
-                if not version_two:
-                    return {
-                        **entry,
-                        "media_type": artifact.media_type,
-                        "trust": "untrusted_evidence",
-                        "text": stub.stub_text,
-                    }
-                page: dict[str, Any] = {
-                    "ref": entry["ref"],
-                    "required": entry["required"],
-                    "sha256": entry["sha256"],
-                    "media_type": artifact.media_type,
-                    "observation_provenance": artifact.taint.observation_provenance,
-                    "integrity_taint": artifact.taint.integrity_name,
-                    "content_rule": content_rule_for(artifact.taint),
-                    "text": stub.stub_text,
-                }
-                if entry.get("cache_stable", False):
-                    page["cache_stable"] = True
-                if not entry.get("current", True):
-                    page["current"] = False
-                if artifact.taint.confidentiality:
-                    page["confidentiality"] = sorted(artifact.taint.confidentiality)
-                if artifact.taint.declassified_by is not None:
-                    page["declassified_by"] = artifact.taint.declassified_by
+                artifact = authorized_artifact(
+                    self.store, scope, ref, active_grants=getattr(self, "_current_active_grants", None))
+                page = self._evidence_page(artifact, entry, stub.stub_text, version_two=version_two)
+                page["masked"] = True
                 return page
         return super()._load(scope, ref, entry, version_two=version_two)
 
@@ -1491,6 +1521,7 @@ def compile_with_masks(
     observations: Sequence[TrajectoryObservation] | dict[Ref, dict] | None = None,
     at_handoff: bool = False,
     protected_refs: Iterable[Ref] = (),
+    **compile_options,
 ) -> tuple[Packet, MaskEvaluation | None]:
     """Compile a context packet with optional rule-based trajectory masking before optional packing."""
     if mask_policy is None or not mask_policy.enabled:
@@ -1505,11 +1536,14 @@ def compile_with_masks(
             prefer_frequent_reads=prefer_frequent_reads,
             cold=cold,
             query=query,
+            **compile_options,
         )
         return packet, None
 
     state = mask_state if mask_state is not None else MaskBatchState()
-    obs_list = observations_from_snapshot(compiler.store, scope, snapshot, observations=observations)
+    obs_list = observations_from_snapshot(
+        compiler.store, scope, snapshot, observations=observations,
+        active_grants=compile_options.get("active_grants"))
     req_set = frozenset(requested)
     evaluation = TrajectoryMasker(mask_policy).evaluate(
         obs_list,
@@ -1531,6 +1565,7 @@ def compile_with_masks(
         prefer_frequent_reads=prefer_frequent_reads,
         cold=cold,
         query=query,
+        **compile_options,
     )
     return packet, evaluation
 
@@ -1548,6 +1583,7 @@ def mask_for_handoff(
     mask_state: MaskBatchState | None = None,
     observations: Sequence[TrajectoryObservation] | dict[Ref, dict] | None = None,
     protected_refs: Iterable[Ref] = (),
+    **compile_options,
 ) -> HandoffMaskResult:
     """Wrap `Compiler.for_handoff(...)` with handoff-boundary trajectory masking and packet binding."""
     policy = mask_policy if mask_policy is not None else MaskPolicy()
@@ -1560,6 +1596,7 @@ def mask_for_handoff(
             requested=requested,
             layout=layout,
             index=index,
+            **compile_options,
         )
         empty_eval = MaskEvaluation(
             prefix_epoch=state.prefix_epoch,
@@ -1575,7 +1612,9 @@ def mask_for_handoff(
         return HandoffMaskResult(packet=packet, evaluation=empty_eval, state=state)
 
     handoff = compiler.store.handoff(scope, handoff_id)
-    obs_list = observations_from_snapshot(compiler.store, scope, handoff.snapshot, observations=observations)
+    obs_list = observations_from_snapshot(
+        compiler.store, scope, handoff.snapshot, observations=observations,
+        active_grants=compile_options.get("active_grants"))
     req_set = frozenset(requested)
     evaluation = TrajectoryMasker(policy).evaluate(
         obs_list,
@@ -1593,6 +1632,7 @@ def mask_for_handoff(
         requested=requested,
         layout=layout,
         index=index,
+        **compile_options,
     )
     return HandoffMaskResult(packet=packet, evaluation=evaluation, state=state)
 
@@ -1610,6 +1650,7 @@ def compile_masked_handoff(
     mask_state: MaskBatchState | None = None,
     observations: Sequence[TrajectoryObservation] | dict[Ref, dict] | None = None,
     protected_refs: Iterable[Ref] = (),
+    **compile_options,
 ) -> Packet:
     """Drop-in masked wrapper around `Compiler.for_handoff(...)` returning the bound `Packet`."""
     return mask_for_handoff(
@@ -1624,4 +1665,5 @@ def compile_masked_handoff(
         mask_state=mask_state,
         observations=observations,
         protected_refs=protected_refs,
+        **compile_options,
     ).packet

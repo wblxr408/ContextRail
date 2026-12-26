@@ -266,27 +266,13 @@ def change_clients(
     if target_scope is not None and target_scope not in ('user', 'repo'):
         raise InvalidRequest("target_scope must be 'user' or 'repo'.")
 
-    # S4: `install_clients` defaults to `target_scope='user'` (user-level config) and
-    # refuses repo-local writes unless `allow_repo_local=True` + human trust_attestation.
-    # Direct legacy `change_clients(workspace, clients, layout=...)` calls without S4
-    # scope parameters preserve backward compatibility for unmodified CLI callers.
-    legacy_project_call = (
-        target_scope is None
-        and user_home is None
-        and allow_repo_local is None
-        and trust_attestation is None
-    )
-    if target_scope is not None:
-        effective_scope = target_scope
-    elif user_home is not None:
-        effective_scope = 'user'
-    elif allow_repo_local is not None or trust_attestation is not None:
-        effective_scope = 'repo'
-    else:
-        effective_scope = 'repo'
-
+    # Bare installs always target the user. Unscoped legacy removal still uses
+    # the project receipt and cannot install new host configuration.
+    effective_scope = target_scope or ('user' if registry is not None or user_home is not None else 'repo')
+    if adopt_layout is not None and effective_scope != 'repo':
+        raise InvalidRequest('Legacy adoption requires explicit repo scope.')
     validated_attestation = None
-    if effective_scope == 'repo' and registry is not None and adopt_layout is None and not legacy_project_call:
+    if effective_scope == 'repo' and registry is not None:
         if allow_repo_local is not True:
             raise AccessDenied(
                 'Refusing to write repo-local .claude/.codex/.mcp.json without explicit '
@@ -304,6 +290,8 @@ def change_clients(
 
     if effective_scope == 'user':
         config_root = Path(user_home).resolve() if user_home is not None else Path.home().resolve()
+        if registry is not None and config_root.is_relative_to(root):
+            raise AccessDenied('User configuration must be outside the repository.')
         config_root.mkdir(parents=True, exist_ok=True)
         receipt_rel = USER_RECEIPT
         server_rel = {'codex': '.codex/config.toml', 'claude': '.claude.json'}
@@ -499,6 +487,7 @@ def install_clients(
     clients=('codex', 'claude'),
     target_scope='user',
     user_home=None,
+    adopt_layout=None,
     allow_repo_local=False,
     trust_attestation=None,
     claude_version=None,
@@ -513,6 +502,7 @@ def install_clients(
         workspace,
         clients,
         layout=layout,
+        adopt_layout=adopt_layout,
         target_scope=target_scope,
         user_home=user_home,
         allow_repo_local=allow_repo_local,

@@ -380,7 +380,7 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                 if control.expired():
                     break
                 adaptive_allowed=source!='memory' or adaptive_left>0
-                key=(source,revision,text,options,adaptive_allowed)
+                key=(source,canonical(revision),text,options,adaptive_allowed)
                 cached=None if refresh or full or (materials is not None and not materials.complete) else state.get(key)
                 if cached is not None:
                     cached['revision_checked_at']=time.time();publish(source,text,cached);continue
@@ -416,7 +416,7 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                         before=len(hits)
                         hits=[h for h in hits if h['time'].get('occurred_at') and (low is None or occurrence(h['time']['occurred_at'])[1]>=low) and (high is None or occurrence(h['time']['occurred_at'])[1]<high)]
                         coverage={**coverage,'time_filtered_candidates':before-len(hits),'global_time_search':False,'complete':False}
-                    handle=state.handle(source,repr(response_revision)) if response_revision is not None else None
+                    handle=state.handle(source,canonical(response_revision)) if response_revision is not None else None
                     value=_bounded({'status':'ok','hits':hits,'total':total,'coverage':coverage,
                         'revision':{'kind':'bound_source_revision_handle','value':handle,'portable':False,'confirmed':stable},
                         'scope':{'task':tools.scope.task if source=='task' else None,'workspace':binding.workspace if binding else None},
@@ -522,12 +522,13 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
     delivery_options = (options, text_bytes, explain)
     for position,text in enumerate(queries):
         sources={source:copy.deepcopy(groups[source][text]) for source in active}
-        fingerprint=(text,delivery_options,tuple((s,sources[s]['status'],repr(sources[s].get('revision'))) for s in active))
+        revisions = {s: canonical(sources[s].get('revision')) for s in active}
+        fingerprint=(text,delivery_options,tuple((s,sources[s]['status'],revisions[s]) for s in active))
         previous=state.history.get(fingerprint)
         duplicate=text in first_positions
         merged=merge_sources({s:sources[s]['hits'] for s in active},view)
         for hit in merged:
-            delivery=(text,delivery_options,hit['origin'],hit['id'],repr(sources[hit['origin']].get('revision')))
+            delivery=(text,delivery_options,hit['origin'],hit['id'],revisions[hit['origin']])
             hit_delivery_keys[id(hit)]=delivery
             shown=sources[hit['origin']].get('cache_hit',False) and delivery in state.delivered
             hit['already_shown']=shown

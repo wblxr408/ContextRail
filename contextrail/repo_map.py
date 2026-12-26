@@ -11,14 +11,18 @@ byte (or custom token) budget.
 from __future__ import annotations
 
 import ast
+from collections import OrderedDict
 from contextlib import nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import re
-from typing import Callable, Sequence
+from threading import Lock
+from typing import Callable, NamedTuple, Sequence
 
 from .chunking import stable_chunk_id
 from .errors import InvalidRequest, Unavailable
-from .models import Ref, Scope, integer, unicode_text
+from .host import evidence_metadata, quarantined_heads
+from .models import Ref, Scope, digest, integer, unicode_text
+from .taint import IntegrityTaint, TaintLabel, fold, is_eligible_for_normal_retrieval
 
 
 REPO_MAP_SCHEMA = "contextrail.repo-map.v1"
@@ -81,6 +85,7 @@ class FileSymbols:
     file_path: str
     definitions: tuple[SymbolDef, ...]
     references: tuple[str, ...]
+    imports: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -92,6 +97,7 @@ class RepoMapEntry:
     rank: float
     symbols: tuple[SymbolDef, ...]
     skeleton: str
+    taint: TaintLabel | None = None
 
 
 @dataclass(frozen=True)
@@ -107,10 +113,14 @@ class RepoMap:
     personalization_seeds: tuple[str, ...]
     ranks: dict[str, float]
     schema: str = REPO_MAP_SCHEMA
+    taint: TaintLabel | None = None
+    excluded_quarantined_count: int = 0
 
     def to_dict(self) -> dict:
         return {
             "schema": self.schema,
+            **(evidence_metadata(self.taint) if self.taint else {}),
+            "excluded_quarantined_count": self.excluded_quarantined_count,
             "text": self.text,
             "used_bytes": self.used_bytes,
             "budget_bytes": self.budget_bytes,
@@ -118,6 +128,7 @@ class RepoMap:
                 {
                     "ref": asdict(entry.ref),
                     "file_path": entry.file_path,
+                    **(evidence_metadata(entry.taint) if entry.taint else {}),
                     "rank": round(entry.rank, 8),
                     "symbols": [
                         {
@@ -162,14 +173,55 @@ def _compact_py_signature(node: ast.AST) -> str:
     return sig[:160] + ("..." if len(sig) > 160 else "")
 
 
-def _extract_python(ref: Ref, logical_path: str, text: str, lines: list[str], offsets: list[int]) -> FileSymbols | None:
+class _PythonDef(NamedTuple):
+    symbol: str
+    short_name: str
+    kind: str
+    signature: str
+    line: int
+    start: int
+    end: int
+    parent: str | None
+
+
+class _PythonRecords(NamedTuple):
+    definitions: tuple[_PythonDef, ...]
+    references: tuple[str, ...]
+    imports: tuple[str, ...]
+
+
+# Cache only immutable, source-relative data. Never cache a Store, artifact,
+# qualified filesystem path, scope, trust label, ranking or raw source buffer.
+_PARSER_VERSION = "python-ast-v2"
+_PYTHON_CACHE: OrderedDict[tuple[str, str], _PythonRecords | None] = OrderedDict()
+_CACHE_LOCK = Lock()
+
+
+def _python_records(content: bytes) -> _PythonRecords | None:
+    key = (digest(content), _PARSER_VERSION)
+    with _CACHE_LOCK:
+        if key in _PYTHON_CACHE:
+            _PYTHON_CACHE.move_to_end(key)
+            return _PYTHON_CACHE[key]
+    parsed = _parse_python(content.decode("utf-8"))
+    with _CACHE_LOCK:
+        _PYTHON_CACHE[key] = parsed
+        if len(_PYTHON_CACHE) > 2048:
+            _PYTHON_CACHE.popitem(last=False)
+    return parsed
+
+
+def _parse_python(text: str) -> _PythonRecords | None:
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return None
 
-    defs: list[SymbolDef] = []
+    offsets = _line_offsets(text.splitlines(keepends=True))
+    defs: list[_PythonDef] = []
     refs: set[str] = set()
+    imports: set[str] = set()
+    aliases: dict[str, str] = {}
 
     def _visit_block(body: list[ast.AST], parent_qual: str | None = None) -> None:
         for node in body:
@@ -184,46 +236,49 @@ def _extract_python(ref: Ref, logical_path: str, text: str, lines: list[str], of
                     else "async_function" if isinstance(node, ast.AsyncFunctionDef)
                     else "function"
                 )
-                sym_ref = Ref(ref.name, ref.revision, offsets[start_ln - 1], offsets[end_ln])
-                defs.append(SymbolDef(
-                    file_name=logical_path,
-                    revision=ref.revision,
-                    symbol=qual,
-                    short_name=node.name,
-                    kind=kind,
-                    signature=_compact_py_signature(node),
-                    line=node.lineno,
-                    ref=sym_ref,
-                    chunk_id=stable_chunk_id(logical_path, qual, ref.revision),
-                    parent=parent_qual,
+                defs.append(_PythonDef(
+                    qual, node.name, kind, _compact_py_signature(node), node.lineno,
+                    offsets[start_ln - 1], offsets[end_ln], parent_qual,
                 ))
                 if isinstance(node, ast.ClassDef):
                     _visit_block(node.body, qual)
 
     _visit_block(tree.body)
 
+    attributes = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imports.add(alias.name)
+                root = alias.name.split(".", 1)[0]
+                aliases[alias.asname or root] = alias.name if alias.asname else root
+        elif isinstance(node, ast.ImportFrom):
+            prefix = "." * node.level + (node.module or "")
+            for alias in node.names:
+                if alias.name == "*":
+                    imports.add(prefix)
+                else:
+                    path = prefix + ("." if node.module else "") + alias.name
+                    imports.add(path)
+                    aliases[alias.asname or alias.name] = path
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
             if len(node.id) >= 2 and node.id.casefold() not in _PY_BUILTINS:
                 refs.add(node.id)
         elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
-            if len(node.attr) >= 2 and node.attr.casefold() not in _PY_BUILTINS:
-                refs.add(node.attr)
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                for part in alias.name.split("."):
-                    if len(part) >= 2:
-                        refs.add(part)
-        elif isinstance(node, ast.ImportFrom):
-            if node.module:
-                for part in node.module.split("."):
-                    if len(part) >= 2:
-                        refs.add(part)
-            for alias in node.names:
-                if alias.name != "*" and len(alias.name) >= 2:
-                    refs.add(alias.name)
+            attributes.append(node)
 
-    return FileSymbols(ref, logical_path, tuple(defs), tuple(sorted(refs)))
+    refs.difference_update(aliases)
+    for node in attributes:
+        parts = []
+        root = node
+        while isinstance(root, ast.Attribute):
+            parts.append(root.attr)
+            root = root.value
+        if isinstance(root, ast.Name) and root.id in aliases:
+            imports.add(aliases[root.id] + "." + ".".join(reversed(parts)))
+        elif len(node.attr) >= 2 and node.attr.casefold() not in _PY_BUILTINS:
+            refs.add(node.attr)
+    return _PythonRecords(tuple(defs), tuple(sorted(refs)), tuple(sorted(imports)))
 
 
 def _extract_code_regex(ref: Ref, logical_path: str, text: str, lines: list[str], offsets: list[int]) -> FileSymbols:
@@ -312,7 +367,17 @@ def extract_file_symbols(
 ) -> FileSymbols:
     """Extract definitions and outbound references from one UTF-8 artifact."""
     logical = (file_path or ref.name).replace("\\", "/")
+    lower = logical.casefold()
+    base_media = media_type.split(";", 1)[0].strip().casefold()
+    python = lower.endswith(".py") or base_media in {"text/x-python", "application/x-python"}
     try:
+        if python and (parsed := _python_records(content)) is not None:
+            definitions = tuple(SymbolDef(
+                logical, ref.revision, d.symbol, d.short_name, d.kind, d.signature, d.line,
+                Ref(ref.name, ref.revision, ref.start + d.start, ref.start + d.end),
+                stable_chunk_id(logical, d.symbol, ref.revision), d.parent,
+            ) for d in parsed.definitions)
+            return FileSymbols(ref, logical, definitions, parsed.references, parsed.imports)
         text = content.decode("utf-8")
     except UnicodeDecodeError:
         return FileSymbols(ref, logical, (), ())
@@ -320,12 +385,7 @@ def extract_file_symbols(
         return FileSymbols(ref, logical, (), ())
     lines = text.splitlines(keepends=True)
     offsets = _line_offsets(lines, ref.start)
-    lower = logical.casefold()
-    base_media = media_type.split(";", 1)[0].strip().casefold()
-    if lower.endswith(".py") or base_media in {"text/x-python", "application/x-python"}:
-        parsed = _extract_python(ref, logical, text, lines, offsets)
-        if parsed is not None:
-            return parsed
+    if python:
         return _extract_code_regex(ref, logical, text, lines, offsets)
     if lower.endswith(_CODE_EXTS) or base_media in _CODE_MEDIA_TYPES:
         return _extract_code_regex(ref, logical, text, lines, offsets)
@@ -394,6 +454,40 @@ def _file_stem(path: str) -> str:
     return stem
 
 
+def _python_modules(paths):
+    """Index absolute package paths and unambiguous suffixes for source roots like src/."""
+    exact = {}
+    suffixes = {}
+    for path in paths:
+        if not path.endswith(".py"):
+            continue
+        parts = path[:-3].split("/")
+        if parts[-1] == "__init__":
+            parts.pop()
+        exact[".".join(parts)] = path
+        for i in range(1, len(parts)):
+            suffix = ".".join(parts[i:])
+            suffixes[suffix] = None if suffix in suffixes else path
+    return {**suffixes, **exact}
+
+
+def _import_target(source: str, qualified: str, modules: dict):
+    tail = qualified.lstrip(".")
+    level = len(qualified) - len(tail)
+    parts = tail.split(".") if tail else []
+    if level:
+        path = source.split("/")
+        if level > len(path):
+            return None
+        parts = path[:-level] + parts
+    # Prefer a submodule to a symbol exported by its parent package.
+    for end in range(len(parts), 0, -1):
+        target = modules.get(".".join(parts[:end]))
+        if target:
+            return target, parts[end] if end < len(parts) else None
+    return None
+
+
 def _render_skeleton_for_selection(
     selected_syms: list[tuple[str, SymbolDef]],
     by_file: dict[str, FileSymbols],
@@ -449,7 +543,7 @@ def build_repo_map_from_documents(
     file_symbols_list: list[FileSymbols] = []
     for ref, content, file_path, media_type in documents:
         fs = extract_file_symbols(ref, content, file_path=file_path, media_type=media_type)
-        if fs.definitions:
+        if fs.definitions or fs.imports:
             file_symbols_list.append(fs)
 
     if not file_symbols_list:
@@ -471,9 +565,23 @@ def build_repo_map_from_documents(
 
     edges: dict[str, dict[str, float]] = {fp: {} for fp in nodes}
     symbol_in_weight: dict[tuple[str, str], float] = {}
+    modules = _python_modules(nodes)
 
     for fs in file_symbols_list:
         u = fs.file_path
+        imported = set()
+        for qualified in fs.imports:
+            resolved = _import_target(u, qualified, modules)
+            if resolved is None:
+                continue
+            v, member = resolved
+            if v == u:
+                continue
+            if v not in imported:
+                edges[u][v] = 3.0
+                imported.add(v)
+            if member is not None:
+                symbol_in_weight[v, member] = symbol_in_weight.get((v, member), 0.0) + 1.5
         for ref_name in fs.references:
             targets = sym_def_files.get(ref_name)
             if targets:
@@ -509,6 +617,9 @@ def build_repo_map_from_documents(
         if is_seed:
             matched_seeds.append(fp)
         w = 10.0 if is_seed else (0.1 if seed_names else 1.0)
+        if not is_seed and (_file_stem(fp) in {"__main__", "main", "cli", "app", "server"}
+                            or any(d.symbol == "main" for d in fs.definitions)):
+            w *= 2.5
         if query_terms:
             fp_lower = fp.casefold()
             sym_lower = " ".join(d.symbol.casefold() for d in fs.definitions)
@@ -575,22 +686,42 @@ def build_repo_map(
     query: str | None = None,
     max_files: int = 256,
     counter: Callable[[str], int] | None = None,
+    forensic_include_quarantined: bool = False,
 ) -> RepoMap:
     """Build a Personalized PageRank L0 repo map over current readable UTF-8 artifacts in ``store``."""
     integer(budget_bytes, 1)
     integer(max_files, 1)
     if max_files > 2000:
         raise InvalidRequest("Repo map max_files exceeds 2000.")
+    if type(forensic_include_quarantined) is not bool:
+        raise InvalidRequest("Forensic access requires an explicit boolean.")
 
     documents: list[tuple[Ref, bytes, str, str]] = []
+    labels: dict[Ref, TaintLabel] = {}
     with (nullcontext() if store.db.in_transaction else store.read_transaction()):
-        refs = store.current_refs(scope, limit=max_files)
-        for ref in refs:
+        store.task(scope)
+        excluded = set() if forensic_include_quarantined else quarantined_heads(store, scope)
+        # current_refs already hides quarantine. Inspect live head metadata here
+        # so exclusions can be counted without loading their blobs or using slots.
+        heads = store.db.execute(
+            "SELECT h.name,h.revision,a.size FROM heads h JOIN artifacts a USING(scope,name,revision) "
+            "WHERE h.scope=? AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?) ORDER BY h.name",
+            (scope.key, store.clock()),
+        )
+        for name, revision, size in heads:
+            if (name, revision) in excluded or size > 2 * 1024 * 1024:
+                continue
+            ref = Ref(name, revision)
             try:
+                label = store.effective_taint_for_artifact(scope, name, revision)
+                if not forensic_include_quarantined and not is_eligible_for_normal_retrieval(label):
+                    excluded.add((name, revision))
+                    continue
                 artifact = store.get(scope, ref)
             except Unavailable:
                 continue
-            if len(artifact.content) > 2 * 1024 * 1024:
+            if not forensic_include_quarantined and not is_eligible_for_normal_retrieval(artifact.taint):
+                excluded.add((name, revision))
                 continue
             row = store.db.execute(
                 "SELECT path FROM directory_files WHERE scope=? AND name=? LIMIT 1",
@@ -598,11 +729,18 @@ def build_repo_map(
             ).fetchone()
             logical_path = row["path"] if row else ref.name
             documents.append((ref, artifact.content, logical_path, artifact.media_type))
+            labels[ref] = artifact.taint
+            if len(documents) >= max_files:
+                break
 
-    return build_repo_map_from_documents(
+    result = build_repo_map_from_documents(
         documents,
         budget_bytes=budget_bytes,
         seed_refs=seed_refs,
         query=query,
         counter=counter,
     )
+    # Ranking and personalization also expose files outside the packed skeleton.
+    aggregate = fold(labels.values(), provenance="host_executed_tool", base=IntegrityTaint.HOST_ATTESTED)
+    entries = tuple(replace(entry, taint=labels[entry.ref]) for entry in result.entries)
+    return replace(result, entries=entries, taint=aggregate, excluded_quarantined_count=len(excluded))

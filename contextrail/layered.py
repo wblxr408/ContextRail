@@ -80,12 +80,12 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
     full_state_for_sufficiency=(
         {'objective':state.get('objective',''),'constraints':list(state.get('constraints',())),
          'acceptance':list(state.get('acceptance',())),'task_state':list(state.get('task_state',())),
-         'evidence':list(state.get('evidence',()))}
+         'evidence':list(state.get('evidence',())), 'selection_groups':list(state.get('selection_groups',()))}
         if effective_check else None
     )
     entries=state.pop('evidence');groups=state.pop('selection_groups',[])
-    from .context import enforce_entry_scope_authorization
-    from .taint import IntegrityTaint
+    from .context import authorized_artifact, enforce_entry_scope_authorization
+    generation = store.trust_generation if precompute_cache is not None else None
     for e in entries:
         enforce_entry_scope_authorization(scope,e,clock=store.clock,active_grants=active_grants,trusted_grant_source=True,context='brief.evidence')
     # Only original snapshot entries establish authority. Query and recovery can
@@ -131,12 +131,11 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
     def _populate_variant(r, *, allow_suppressed=False):
         if r in variants and (not allow_suppressed or 'L2' in variants[r] or r in unsupported):
             return
-        artifact=store.get(scope,r);raw=artifact.content
+        artifact=authorized_artifact(store,scope,r,active_grants=active_grants)
+        raw=artifact.content
         base={'ref':asdict(r),'tier':'directory','reason':'optional_budget','priority':by_ref[r]['priority'],
               'required':by_ref[r]['required'],'groups':group_ids[r],'trust':'untrusted_evidence','source_bytes':len(raw),'read_tool':'context.get'}
         variants[r]={'directory':base}
-        if artifact.taint.integrity>=IntegrityTaint.QUARANTINED_INJECTION:
-            unsupported.add(r);reasons[r]='quarantined_injection';return
         if r in suppressed and not allow_suppressed:
             if query is not None:base['reason']='query_not_selected'
             return
@@ -147,19 +146,12 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
             unsupported.add(r);reasons[r]='non_utf8_text';return
         except InvalidRequest:
             unsupported.add(r);reasons[r]='expansion_source_over_1mib';return
-        if ('"in_session_scope"' in text or '"memory_scope"' in text or '"scope_key"' in text) and text.lstrip().startswith('{'):
-            try:parsed_json=json.loads(text)
-            except ValueError:parsed_json=None
-            if isinstance(parsed_json,dict):
-                enforce_entry_scope_authorization(
-                    scope,parsed_json,clock=store.clock,active_grants=active_grants,
-                    trusted_grant_source=(artifact.taint.integrity<=IntegrityTaint.USER_DIRECT),
-                    context=f'brief.evidence:{r.name}@{r.revision}',
-                )
         cached_excerpts=(
             precompute_cache.get_l1_preview(scope,snapshot,r,artifact.sha256,budget_profile=budget_profile)
             if precompute_cache is not None else None
         )
+        if generation is not None and generation != store.trust_generation:
+            raise Unavailable('Trust changed while loading cached evidence.')
         if cached_excerpts is not None:
             l0,l1=cached_excerpts
         else:
@@ -272,14 +264,14 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
             extract_bridge_requirements,
             rank_escalation_candidates,
         )
-        bridge_reqs=extract_bridge_requirements(store,scope,full_state_for_sufficiency)
+        bridge_reqs=extract_bridge_requirements(store,scope,full_state_for_sufficiency,active_grants=active_grants)
         def _brief_loaded_records():
             recs=[]
             for r in refs:
                 if r not in exposed or r not in variants:continue
                 t=tiers[r]
                 item=variants[r][t]
-                recs.append(EvidenceRecord(ref=r,text=str(item.get('text','')),tier=t,required=bool(by_ref[r]['required']),media_type=str(item.get('media_type','')),source_bytes=int(item.get('source_bytes',0))))
+                recs.append(EvidenceRecord.from_page(store,scope,item))
             return recs
 
         escalated_list=[];blocked_list=[]
@@ -287,7 +279,7 @@ def compile_brief(compiler,scope,snapshot,session,*,budget,requested=(),offset=0
         if auto_escalate_sufficiency and suff_report.status=='insufficient':
             cand_records=[]
             for r in refs:
-                if r in exposed and tiers.get(r) in ('L1','L2'):continue
+                if r in exposed and tiers.get(r)=='L2':continue
                 _populate_variant(r,allow_suppressed=True)
                 if r in unsupported or 'L2' not in variants.get(r,{}):continue
                 l2=variants[r]['L2']

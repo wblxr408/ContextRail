@@ -24,6 +24,36 @@ from .tasks import (ALL_TASKS, DISTRACTOR_TASKS, EXTENDED_TASKS, HARD_STRESS_TAS
                     PRESSURE_TASKS, STRESS_TASKS)
 
 
+def _interrupt_evidence_class(first: str, resume: str) -> str:
+    if resume != "same" and first != resume:
+        return "mixed_fixture_provider"
+    return "synthetic" if first == "fixture" else "provider_only"
+
+
+def _label_interrupt_artifacts(output: Path, results, evidence_class: str) -> None:
+    """Expose phase provenance alongside the runner's binary statistical policy."""
+    import json
+    from ..models import canonical
+
+    def label(path: Path) -> None:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for record in (data, data.get("noninferiority")):
+            if record is not None:
+                record["evidence_class"] = evidence_class
+                if evidence_class == "mixed_fixture_provider":
+                    record["evidence_kind"] = evidence_class
+        path.write_text(canonical(data) + "\n", encoding="utf-8")
+
+    for result in results:
+        label(output / "tasks" / result.task_id / result.strategy / "result.json")
+    label(output / "interrupt-resume-summary.json")
+    report = output / "interrupt-resume-report.md"
+    markdown = report.read_text(encoding="utf-8")
+    policy = "provider_api" if evidence_class == "provider_only" else "fixture"
+    report.write_text(markdown.replace(f"Evidence kind: `{policy}`", f"Evidence class: `{evidence_class}`", 1),
+                      encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="ContextRail API-agent evaluation host")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -38,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Paired repetitions of every task; use at least 3 for a real-model claim.")
     stress.add_argument("--min-paired-runs", type=int, default=36,
                         help="Minimum paired observations before a provider-API result is claim-ready.")
+    stress.add_argument("--min-clusters", type=int, default=2,
+                        help="Minimum independent task clusters, in addition to the power requirement.")
     stress.add_argument("--margin", type=float, default=0.02,
                         help="Non-inferiority margin as a fraction (default 0.02 = 2pp).")
     stress.add_argument("--strategies",
@@ -212,7 +244,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             p2_factory = OpenAICompatibleModel.from_environment
         price_book = PriceBook.from_path(args.price_file) if args.price_file else None
-        ev_kind = "fixture" if args.model == "fixture" and args.resume_model in {"same", "fixture"} else "provider_api"
+        evidence_class = _interrupt_evidence_class(args.model, args.resume_model)
+        # The suite accepts two statistical policies. Any fixture phase disallows claims.
+        ev_kind = "provider_api" if evidence_class == "provider_only" else "fixture"
         results = run_interrupt_resume_suite(
             tasks=DEFAULT_INTERRUPT_RESUME_TASKS,
             phase1_model_factory=p1_factory,
@@ -224,7 +258,8 @@ def main(argv: list[str] | None = None) -> int:
             evidence_kind=ev_kind,
             price_book=price_book,
         )
-        print(f"{sum(r.success for r in results)}/{len(results)} successful interrupt-resume runs; report: {args.output / 'interrupt-resume-report.md'}")
+        _label_interrupt_artifacts(args.output, results, evidence_class)
+        print(f"{sum(r.success for r in results)}/{len(results)} successful interrupt-resume runs ({evidence_class}); report: {args.output / 'interrupt-resume-report.md'}")
         return 0
     suite = {
         "control": STRESS_TASKS,
@@ -259,7 +294,7 @@ def main(argv: list[str] | None = None) -> int:
     results = run_stress_suite(agent, suite,
                                args.output, repetitions=args.repetitions,
                                evidence_kind="fixture" if args.model == "fixture" else "provider_api",
-                               min_paired_runs=args.min_paired_runs,
+                               min_paired_runs=args.min_paired_runs, min_clusters=args.min_clusters,
                                noninferiority_margin=-abs(args.margin),
                                strategies=selected_strategies)
     print(f"{sum(item.success for item in results)}/{len(results)} successful runs; report: {args.output / 'report.md'}")

@@ -8,7 +8,7 @@ import time
 from uuid import uuid4
 
 from .errors import BudgetExceeded,Conflict,InvalidRequest,RailError
-from .models import Packet,canonical,identifier,integer
+from .models import Lease,Packet,Ref,canonical,digest,identifier,integer
 from .policy import UsageLedger
 from .inquiry_accounting import REQUEST_USAGE
 
@@ -164,6 +164,28 @@ class HostAccounting:
                 raise Conflict('Task already has a different final accounting receipt')
         return receipt
 
+    def _record_delivery(self, observation_id, arguments, result, *, item_id=None):
+        """One receipt per delivered invocation, including retries of the same observation."""
+        size = readback_bytes(result)
+        if size is None or (not size and "excerpts" in result):
+            return
+        task = self.store.task(self.scope)
+        # A registered reader must never acquire the owner's write authority.
+        if task["owner"] != self.session or task["handoff"] is not None:
+            return
+        ref = Ref(**result["ref"])
+        identity = canonical([self.session, observation_id, item_id]).encode()
+        args = arguments
+        # The Store caps canonical arguments at 4096 bytes. Long Unicode queries
+        # can exceed that even though they are valid focused-read requests.
+        encoded = canonical(args).encode()
+        if len(encoded) > 4096:
+            args = {"arguments_sha256": digest(encoded), "focused": "excerpts" in result}
+        self.store.record_completed_read(
+            self.scope, Lease(self.session, task["epoch"]), tool="context.get",
+            args=args, ref=ref, read_id="delivery-" + digest(identity),
+        )
+
     def call_tool(self,tools,name,arguments,*,observation_id=None,request_observation_id=None,invoke=None,started_at=None):
         if tools.scope!=self.scope or tools.session_id!=self.session:raise InvalidRequest('Tool meter scope/session differs')
         observation_id=observation_id or 'tool-'+uuid4().hex;identifier(observation_id)
@@ -172,13 +194,20 @@ class HostAccounting:
         status='succeeded';result=None;code=None
         try:
             result=invoke() if invoke is not None else tools.call(name,arguments)
+            if name == "context.get":
+                self._record_delivery(observation_id, arguments, result)
+            elif name == "context.batch":
+                for entry in result["results"]:
+                    if (entry["tool"] == "context.get" and entry["status"] == "succeeded"
+                            and entry["delivery"] == "full"):
+                        self._record_delivery(observation_id, entry["request"], entry["result"], item_id=entry["id"])
             return result
         except (asyncio.CancelledError, KeyboardInterrupt):
             status='cancelled';code='cancelled';raise
         except Exception as exc:
             status='failed';code=exc.code if isinstance(exc,RailError) else 'tool_failed';raise
         finally:
-            returned=len(canonical(result).encode()) if result is not None else None
+            returned=len(canonical(result).encode()) if result is not None and status == 'succeeded' else None
             readback = readback_bytes(result) if status == 'succeeded' and name == 'context.get' else None
             value={'measurement_id':self.session+':'+observation_id,'id':observation_id,'session':self.session,'tool':name,
                    'request_observation_id':request_observation_id,'status':status,'error_code':code,
@@ -215,15 +244,19 @@ class HostAccounting:
 
 
 def readback_bytes(result):
-    if not isinstance(result, dict) or not isinstance(result.get('content'), str):
+    if not isinstance(result, dict):
         return None
-    content = result['content']
     try:
+        if result.get("encoding") == "utf-8" and isinstance(result.get("excerpts"), list):
+            return sum(len(excerpt["text"].encode("utf-8")) for excerpt in result["excerpts"])
+        content = result.get("content")
+        if not isinstance(content, str):
+            return None
         if result.get('encoding') == 'base64':
             return len(base64.b64decode(content, validate=True))
         if result.get('encoding') == 'utf-8':
             return len(content.encode('utf-8'))
-    except (UnicodeError, ValueError):
+    except (UnicodeError, ValueError, KeyError, TypeError, AttributeError):
         return None
     return None
 

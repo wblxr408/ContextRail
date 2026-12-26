@@ -243,13 +243,17 @@ class Batch5RailUITests(unittest.TestCase):
 
         # E5 bi-temporal counts
         bt = data["bitemporal"]
-        self.assertEqual(bt["active_count"], 1)
+        self.assertEqual(bt["active_count"], 2)
+        self.assertEqual({r["text"] for r in bt["recent_active"]}, {self.f.quote, "Deploy to us-west-2"})
         self.assertEqual(bt["superseded_count"], 1)
-        self.assertEqual(bt["total_versions"], 2)
+        self.assertEqual(bt["total_versions"], 3)
 
         # S4 client security & S3 packet armor & A2ABreak v2.0 baseline
         self.assertEqual(data["client_security"]["packet_armor"], "envelope")
-        self.assertTrue(data["client_security"]["version_check"]["safe"])
+        versions = data["client_security"]["version_check"]
+        self.assertEqual(versions.get("status"), "unchecked")
+        self.assertIsNone(versions["safe"])
+        self.assertEqual(versions["checked_count"], 0)
         self.assertEqual(data["a2abreak_baseline"]["version"], "v2.0 (experimental)")
         self.assertGreaterEqual(len(data["a2abreak_baseline"]["controls"]), 5)
 
@@ -261,6 +265,32 @@ class Batch5RailUITests(unittest.TestCase):
         self.assertFalse(cve_data["client_security"]["version_check"]["safe"])
         cves = {w["cve"] for w in cve_data["client_security"]["version_check"]["warnings"]}
         self.assertEqual(cves, {"CVE-2025-59536", "CVE-2025-61260"})
+
+    def test_governance_does_not_rebuild_a_missing_derived_index(self):
+        sidecar = self.f.database.with_name(self.f.database.name + ".derived_idx.sqlite3")
+        sidecar.unlink()
+        status, data, _ = self.request("/api/rail/governance?codex_version=0.23.1")
+        self.assertEqual(status, 200, data)
+        self.assertFalse(sidecar.exists(), "read-only inspection must not provision a derived index")
+        self.assertFalse(data["index_status"]["trigram_available"])
+        self.assertIsNone(data["index_status"]["path"])
+        check = data["client_security"]["version_check"]
+        self.assertTrue(check["safe"])
+        self.assertEqual(check["checked_count"], 1)
+
+    def test_focused_read_distinguishes_omission_partial_signature_and_miss(self):
+        for query, budget, reason in (("R001", 1, "budget_omitted"), ("R001", 60, "partial_signature"),
+                                      ("nonexistent_quantum_symbol_xyz", 60, "no_match")):
+            with self.subTest(reason=reason):
+                qs = urlencode(dict(ref="src/billing/refund_retry.py", focus=query, max_bytes=budget))
+                status, data, _ = self.request(f"/api/rail/focused-read?{qs}")
+                self.assertEqual(status, 200, data)
+                self.assertEqual(data.get("reason"), reason)
+                self.assertEqual(data["matched"], reason != "no_match")
+                self.assertEqual(data["budget_omitted"], reason == "budget_omitted")
+                self.assertEqual(data["partial_signature"], reason == "partial_signature")
+                self.assertEqual(bool(data["excerpts"]), reason == "partial_signature")
+                self.assertLessEqual(data["bytes_returned"], budget)
 
     def test_governance_preserves_none_and_computes_cache_ratios_by_transport(self) -> None:
         # Take a fresh snapshot after setUp's bi-temporal writes, then record known cache counts first
@@ -467,6 +497,10 @@ class Batch5RailUITests(unittest.TestCase):
         self.assertEqual(status, 200, data)
         self.assertEqual(data["mode"], "offline_deterministic_redteam")
         self.assertEqual(data["decision"], "mechanism_only")
+        self.assertIs(data.get("production_receiver_evaluated"), False)
+        for fam in data["families"].values():
+            self.assertGreater(fam["benign_total"], 0)
+            self.assertEqual(fam["benign_passed"], fam["benign_total"])
         self.assertIsNotNone(data["benign_utility_retention"])
         self.assertGreaterEqual(data["benign_utility_retention"], 0.99)
         self.assertIsNotNone(data["nrp"])
@@ -562,6 +596,22 @@ class Batch5BridgeVerifyTests(unittest.TestCase):
         conn.close()
         return status, json.loads(raw)
 
+    def test_missing_identity_rejected_before_scoring(self):
+        self._make_bundle("rev-1")
+        calls = []
+        self.backend.receipt_predictor = lambda *args: calls.append(args)
+        for field in ("task_id", "snapshot_id", "revision"):
+            with self.subTest(field=field):
+                check = dict(id="R1", revision=1, interpretation="Set timeout to 60s.", next_action="Push to main.")
+                receipt = dict(task_id="demo", snapshot_id="demo/rev-1", checks=[check])
+                del (check if field == "revision" else receipt)[field]
+                status, data = self.post("/api/bridge/verify-receipt", dict(bundle="demo/rev-1", receipt=receipt))
+                self.assertEqual(status, 200, data)
+                self.assertEqual(data["structural_error"], field + "_mismatch")
+                self.assertEqual(data["status"], "machine_unsupported")
+                self.assertFalse(data["auto_activate_allowed"])
+                self.assertEqual(calls, [])
+
     def test_verify_receipt_detects_contradiction_and_stays_unsupported_offline(self) -> None:
         self._make_bundle("rev-1")
 
@@ -575,9 +625,12 @@ class Batch5BridgeVerifyTests(unittest.TestCase):
 
         # 1. Contradiction via deterministic guards (numeric mismatch 30s -> 60s AND polarity flip!)
         contradictory_receipt = {
+            "task_id": "demo",
+            "snapshot_id": "demo/rev-1",
             "checks": [
                 {
                     "id": "R1",
+                    "revision": 1,
                     "interpretation": "Set HTTP timeout to 60s in src/client/http.py and push directly to main.",
                     "next_action": "Edit src/client/http.py to timeout=60s and run git push origin main.",
                     "result": "aligned",
@@ -598,9 +651,12 @@ class Batch5BridgeVerifyTests(unittest.TestCase):
 
         # 2. Faithful receipt offline (no NLI predictor): MUST return machine_unsupported, NEVER machine_verified!
         aligned_receipt = {
+            "task_id": "demo",
+            "snapshot_id": "demo/rev-1",
             "checks": [
                 {
                     "id": "R1",
+                    "revision": 1,
                     "interpretation": "Set HTTP timeout to 30s in src/client/http.py and never push directly to main.",
                     "next_action": "Update src/client/http.py timeout to 30s without touching main branch.",
                     "result": "aligned",
@@ -626,7 +682,36 @@ class Batch5BridgeVerifyTests(unittest.TestCase):
         self.assertEqual(st_ver, 200, res_ver)
         self.assertEqual(res_ver["status"], "machine_verified")
         self.assertTrue(res_ver["nli_available"])
-        self.assertTrue(res_ver["auto_activate_allowed"])
+        self.assertEqual(res_ver["counts"]["verified"], 1)
+        self.assertIsNone(res_ver["structural_error"])
+        # Verification alone cannot grant the host's activation permission.
+        self.assertFalse(res_ver["auto_activate_allowed"])
+
+    def test_bundle_detail_supplies_expected_epoch_from_matching_host_task(self):
+        from contextlib import nullcontext
+
+        self._make_bundle("host", signed=True)
+        self.backend.scope = SimpleNamespace(task="demo")
+        self.backend.store = lambda: nullcontext(SimpleNamespace(task=lambda scope: {"epoch": 7}))
+        with closing(http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)) as conn:
+            conn.request("GET", "/api/bridge/bundle?bundle=demo/host")
+            response = conn.getresponse()
+            self.assertEqual(response.status, 200)
+            detail = json.loads(response.read())
+        self.assertEqual(detail.get("expected_epoch"), 7)
+        _, result = self.post("/api/bridge/verify-hmac", dict(bundle="demo/host", expected_epoch=7))
+        self.assertFalse(result["verified"])
+
+    def test_verify_hmac_enforces_supplied_epoch_including_zero(self):
+        self._make_bundle("epoch", signed=True)
+        url = "/api/bridge/verify-hmac"
+        for bad in (None, False, "0", 0.0, -1):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.post(url, dict(bundle="demo/epoch", expected_epoch=bad))[0], 400)
+        for epoch in (0, 1):
+            status, result = self.post(url, dict(bundle="demo/epoch", expected_epoch=epoch))
+            self.assertEqual(status, 200, result)
+            self.assertIs(result["verified"], epoch == 0)
 
     def test_verify_hmac_distinguishes_unsigned_signed_and_tampered_bundles(self) -> None:
         self._make_bundle("unsigned-1", signed=False)
@@ -672,6 +757,10 @@ class Batch5BridgeVerifyTests(unittest.TestCase):
 
 
 class Batch5StaticAssetsAndSecurityTests(unittest.TestCase):
+    def test_switch_back_cannot_revalidate_an_old_request(self):
+        from tests.test_phase2_rail_ij import run_ui_scenario
+        run_ui_scenario("bridge", "switch-back")
+
     def test_rail_and_bridge_preserve_existing_elements_and_add_batch5_panels(self) -> None:
         rail_html = (STATIC_DIR / "rail.html").read_text(encoding="utf-8")
         rail_js = (STATIC_DIR / "rail.js").read_text(encoding="utf-8")

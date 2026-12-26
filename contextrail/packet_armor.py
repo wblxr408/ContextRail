@@ -29,9 +29,9 @@ VALID_ARMOR_MODES = frozenset({"envelope", "delimiter", "prefix"})
 
 _DELIMITER_COLLISION_RE = re.compile(r"<<<((?:END_)?CONTEXTRAIL_DATA_)", re.IGNORECASE)
 
-# Markdown image embed: ![alt](url "optional title")
-_MD_IMAGE_RE = re.compile(
-    r"!\[([^\]]*)\]\(\s*([^\s)]+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
+# Inline links and images both carry destinations, even without query parameters.
+_MD_LINK_RE = re.compile(
+    r"(!?)\[([^\]\n]*)\]\(\s*<?([^\s)>]+)>?(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
 )
 
 # HTML <img ...> tag (case-insensitive, multiline-safe)
@@ -47,7 +47,7 @@ _HTML_ALT_RE = re.compile(
 
 # External http(s) URL carrying query parameters (?...)
 _QUERY_URL_RE = re.compile(
-    r"""\b(https?)://([^\s<>()\[\]"'`]+?)\?([^\s<>()\[\]"'`]+)"""
+    r"""\b(https?)://([^\s<>()\[\]"'`]+?)\?([^\s<>()\[\]"'`]+)""", re.IGNORECASE
 )
 
 
@@ -71,7 +71,7 @@ def _defang_scheme(url: str) -> str:
 
 
 def defang_exfiltration_urls(text: str) -> str:
-    """Deterministically defang Markdown images, HTML <img> tags, and query-bearing external URLs.
+    """Deterministically defang Markdown links/images, HTML <img> tags, and query-bearing external URLs.
 
     Operates purely on rendered text views; never mutates stored artifacts.
     """
@@ -80,10 +80,11 @@ def defang_exfiltration_urls(text: str) -> str:
     if not text:
         return text
 
-    def _replace_md_image(match: re.Match[str]) -> str:
-        alt = match.group(1).strip() or "image"
-        url = _defang_scheme(match.group(2))
-        return f"[image-disabled: {alt} | {url}]"
+    def _replace_md_link(match: re.Match[str]) -> str:
+        kind = "image" if match.group(1) else "link"
+        label = match.group(2).strip() or kind
+        url = _defang_scheme(match.group(3))
+        return f"[{kind}-disabled: {label} | {url}]"
 
     def _replace_html_img(match: re.Match[str]) -> str:
         attrs = match.group(1) or ""
@@ -114,7 +115,7 @@ def defang_exfiltration_urls(text: str) -> str:
         defanged_scheme = "hxxps" if scheme == "https" else "hxxp"
         return f"{defanged_scheme}://{authority_path}?[query-redacted]{trailing}"
 
-    result = _MD_IMAGE_RE.sub(_replace_md_image, text)
+    result = _MD_LINK_RE.sub(_replace_md_link, text)
     result = _HTML_IMG_RE.sub(_replace_html_img, result)
     result = _QUERY_URL_RE.sub(_replace_query_url, result)
     return result
@@ -169,7 +170,7 @@ def armor_hook_data(
 
     if not isinstance(prefix, str) or not prefix:
         raise InvalidRequest("Datamark prefix must be a nonempty string.")
-    lines = body.splitlines() if body else [""]
+    lines = escape_delimiter_collisions(body).splitlines() or [""]
     marked = "\n".join(prefix + line for line in lines)
     if include_declaration:
         return f"{DATA_BOUNDARY_DECLARATION} [datamark_prefix={prefix!r}]\n{marked}"
@@ -200,16 +201,48 @@ def build_data_boundary_header(
     return header
 
 
-def _defang_text_field(value: str, *, armor_mode: str, seed: str, wrap: bool) -> str:
-    if wrap and armor_mode in ("delimiter", "prefix"):
-        return armor_hook_data(
-            value,
-            mode=armor_mode,
-            seed=seed,
-            defang=True,
-            include_declaration=False,
-        )
-    return escape_delimiter_collisions(defang_exfiltration_urls(value))
+# Enter data mode at evidence containers or free-text fields. Descendants
+# inherit it, including arbitrary mappings inside task_state decisions/notes.
+_DATA_FIELDS = frozenset({
+    "stable_evidence", "evidence", "evidence_and_derivations", "derivations",
+    "summaries", "derived_summaries", "summary", "title", "text", "body", "content",
+    "objective", "constraints", "acceptance", "task_state", "decisions", "decision",
+    "notes", "note", "entries", "statement", "subject", "effective_request",
+    "next_action", "latest_request", "latest_correction", "description", "excerpt",
+    "preview", "rationale", "instructions", "message", "output", "value",
+    "host_control_state", "resume_intent", "memory", "command", "quote", "snippet",
+})
+# Preserve machine-readable locators, identity, provenance and policy labels.
+_METADATA_FIELDS = frozenset({
+    "ref", "refs", "spans", "scope", "target", "snapshot", "id", "key", "kind",
+    "type", "status", "schema", "version", "sha256", "lineage", "taint", "trust",
+    "integrity_taint", "observation_provenance", "content_rule", "media_type",
+    "read_tool", "list_tool", "tool", "role", "source_event", "provenance",
+    "confidentiality", "integrity", "cache", "cache_prefix", "data_boundary",
+    "supersedes", "state", "result_digest", "coverage", "origin",
+})
+
+
+def _render_value(value, mode, seed, data=False):
+    if isinstance(value, dict):
+        # A Ref may also appear directly within task_state.sources, not only
+        # under a named ref/spans key. Preserve its exact lookup coordinates.
+        if {"name", "revision"} <= value.keys() <= {"name", "revision", "start", "end"}:
+            return value.copy()
+        result = {}
+        for key, child in value.items():
+            if key in _METADATA_FIELDS or key.endswith(("_id", "_ids", "_ref", "_refs", "_sha256")):
+                result[key] = copy.deepcopy(child)
+            else:
+                result[key] = _render_value(child, mode, seed, data or key in _DATA_FIELDS)
+        return result
+    if isinstance(value, (list, tuple)):
+        return [_render_value(item, mode, seed, data) for item in value]
+    if isinstance(value, str) and value and data:
+        if mode == "envelope":
+            return escape_delimiter_collisions(defang_exfiltration_urls(value))
+        return armor_hook_data(value, mode=mode, seed=seed, include_declaration=False)
+    return value
 
 
 def prepare_rendered_context(context: dict, *, armor_mode: str = "envelope") -> dict:
@@ -222,68 +255,13 @@ def prepare_rendered_context(context: dict, *, armor_mode: str = "envelope") -> 
     if armor_mode not in VALID_ARMOR_MODES:
         raise InvalidRequest("Unsupported packet armor mode.")
 
-    rendered = copy.deepcopy(context)
-    task = rendered.get("task")
+    task = context.get("task")
     task_id = task.get("task_id", "") if isinstance(task, dict) else ""
     snap_anchor = ""
     if isinstance(task, dict):
         snap_anchor = str(task.get("bridge_snapshot") or task.get("snapshot") or "")
     seed = f"{task_id}:{snap_anchor}"
 
+    rendered = _render_value(context, armor_mode, seed)
     rendered["data_boundary"] = build_data_boundary_header(seed=seed, mode=armor_mode)
-
-    if isinstance(task, dict):
-        intent = task.get("resume_intent")
-        if isinstance(intent, dict):
-            for field in ("effective_request", "next_action"):
-                if isinstance(intent.get(field), str):
-                    intent[field] = _defang_text_field(intent[field], armor_mode=armor_mode, seed=seed, wrap=False)
-
-        ctx = task.get("context")
-        if isinstance(ctx, dict):
-            for list_key in ("stable_evidence", "evidence"):
-                rows = ctx.get(list_key)
-                if isinstance(rows, list):
-                    for row in rows:
-                        if isinstance(row, dict) and isinstance(row.get("text"), str):
-                            row["text"] = _defang_text_field(
-                                row["text"],
-                                armor_mode=armor_mode,
-                                seed=seed,
-                                wrap=armor_mode in ("delimiter", "prefix"),
-                            )
-            for block_key in ("task", "host_control_state"):
-                block = ctx.get(block_key)
-                if isinstance(block, dict):
-                    if isinstance(block.get("objective"), str):
-                        block["objective"] = _defang_text_field(
-                            block["objective"], armor_mode=armor_mode, seed=seed, wrap=False
-                        )
-                    for seq_key in ("constraints", "acceptance"):
-                        seq = block.get(seq_key)
-                        if isinstance(seq, list):
-                            block[seq_key] = [
-                                _defang_text_field(item, armor_mode=armor_mode, seed=seed, wrap=False)
-                                if isinstance(item, str)
-                                else item
-                                for item in seq
-                            ]
-
-    memory = rendered.get("memory")
-    if isinstance(memory, dict) and isinstance(memory.get("text"), str) and memory["text"]:
-        memory["text"] = _defang_text_field(
-            memory["text"],
-            armor_mode=armor_mode,
-            seed=seed,
-            wrap=armor_mode in ("delimiter", "prefix"),
-        )
-
-    profile = rendered.get("personal_profile")
-    if isinstance(profile, dict) and isinstance(profile.get("entries"), list):
-        for entry in profile["entries"]:
-            if isinstance(entry, dict):
-                for field in ("statement", "subject", "text"):
-                    if isinstance(entry.get(field), str):
-                        entry[field] = _defang_text_field(entry[field], armor_mode=armor_mode, seed=seed, wrap=False)
-
     return rendered

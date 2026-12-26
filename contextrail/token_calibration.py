@@ -6,13 +6,14 @@ Deterministic, zero-dependency, pure-Python 4-class linear model:
 Calibration uses prior-centered Ridge regression (MAP) over observed usage samples
 (e.g. from UsageLedger / request_usage), preserving `unknown` (`None`) measurements,
 requiring a minimum known-sample count before overriding provider priors, and
-computing residual standard error `sigma` so `required=True` items receive a
-conservative upper bound that prevents silent budget overflow.
+estimating a one-sided upper residual quantile in addition to standard error.
+A caller may supply a hard limit and a concrete tokenizer-supported model name
+to resolve near-boundary decisions with an exact local token count.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import re
 from typing import Any, Callable, Literal, Mapping, Sequence
@@ -35,7 +36,8 @@ CalibrationStatus = Literal["prior", "calibrated", "insufficient_samples"]
 _DEFAULT_MIN_SAMPLES = 8
 _DEFAULT_RIDGE_ALPHA = 1.0
 _DEFAULT_BIAS_RIDGE = 1e-2
-_DEFAULT_SAFETY_K = 2.0
+_DEFAULT_SAFETY_K = 2.6
+_UPPER_RESIDUAL_QUANTILE = 0.995
 _DEFAULT_PRIOR_SAFETY_MULTIPLIER = 1.15
 _DEFAULT_CALIBRATED_SAFETY_FLOOR = 0.05
 
@@ -113,6 +115,7 @@ class ProviderCalibration:
     rmse: float | None = None
     mape: float | None = None
     status: CalibrationStatus = "prior"
+    upper_residual: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -123,6 +126,7 @@ class ProviderCalibration:
             "w_ws": self.w_ws,
             "w_sym": self.w_sym,
             "sigma": self.sigma,
+            "upper_residual": self.upper_residual,
             "calibrated": self.calibrated,
             "sample_count": self.sample_count,
             "unknown_count": self.unknown_count,
@@ -160,6 +164,7 @@ class TokenEstimate:
     calibrated: bool
     required: bool
     counts: CharClassCounts
+    exact: bool = False
 
 
 # Provider-specific priors (tokens per character) reflecting observed BPE/SentencePiece
@@ -408,7 +413,7 @@ def _evaluate_model(
     )
     point = max(1, int(round(hat)))
     if cal.calibrated:
-        margin = max(cal.safety_k * cal.sigma, hat * cal.calibrated_safety_floor, 1.0)
+        margin = max(cal.upper_residual, cal.safety_k * cal.sigma, hat * cal.calibrated_safety_floor, 1.0)
         upper = max(point + 1, int(math.ceil(hat + margin)))
     else:
         upper = max(point + 1, int(math.ceil(hat * cal.safety_multiplier + cal.safety_k * cal.sigma)))
@@ -422,6 +427,26 @@ def _evaluate_model(
         required=required,
         counts=counts,
     )
+
+
+def _estimate_detail(text, provider, model, required, hard_limit):
+    if type(required) is not bool:
+        raise InvalidRequest("required must be a boolean.")
+    if hard_limit is not None:
+        integer(hard_limit, 1)
+    counts = text if isinstance(text, CharClassCounts) else count_char_classes(text)
+    result = _evaluate_model(counts, model, required=required)
+    if (hard_limit is None or result.upper_bound < 0.9 * hard_limit
+            or not isinstance(text, str) or not provider or model.provider != "openai"):
+        return result
+    # Never guess an encoding for a generic family, deployment or unknown model.
+    try:
+        import tiktoken
+        encoding = tiktoken.encoding_for_model(provider.strip().lower())
+        actual = len(encoding.encode(text, disallowed_special=()))
+    except (ImportError, KeyError, ValueError, OSError, RuntimeError):
+        return result
+    return replace(result, tokens=actual, upper_bound=actual, point_estimate=float(actual), sigma=0.0, exact=True)
 
 
 def calibrate_from_usage(
@@ -533,6 +558,10 @@ def calibrate_from_usage(
         if y > 0.0:
             abs_pct.append(abs(err) / y)
 
+    # Positive errors are undercounts. A finite-sample rank rounded up to the
+    # next observation uses the maximum for small or heavy-tailed samples.
+    rank = min(n, math.ceil((n + 1) * _UPPER_RESIDUAL_QUANTILE))
+    upper_residual = max(0.0, sorted(residuals)[rank - 1])
     active_cols = 1 + sum(1 for j in range(1, 5) if any(row[j] > 0.0 for row in design))
     dof = max(1, n - active_cols)
     sse = sum(e * e for e in residuals)
@@ -560,6 +589,7 @@ def calibrate_from_usage(
         rmse=rmse,
         mape=mape,
         status="calibrated",
+        upper_residual=upper_residual,
     )
 
 
@@ -688,12 +718,9 @@ class TokenCalibrator:
         provider: str | None = None,
         *,
         required: bool = False,
+        hard_limit: int | None = None,
     ) -> TokenEstimate:
-        if type(required) is not bool:
-            raise InvalidRequest("required must be a boolean.")
-        counts = text if isinstance(text, CharClassCounts) else count_char_classes(text)
-        model = self.get_model(provider)
-        return _evaluate_model(counts, model, required=required)
+        return _estimate_detail(text, provider, self.get_model(provider), required, hard_limit)
 
     def estimate(
         self,
@@ -701,8 +728,9 @@ class TokenCalibrator:
         provider: str | None = None,
         *,
         required: bool = False,
+        hard_limit: int | None = None,
     ) -> int:
-        return self.estimate_detail(text, provider, required=required).tokens
+        return self.estimate_detail(text, provider, required=required, hard_limit=hard_limit).tokens
 
     def token_counter(
         self,
@@ -710,6 +738,7 @@ class TokenCalibrator:
         *,
         required: bool = False,
         unit: str = "estimated_tokens",
+        hard_limit: int | None = None,
     ) -> Callable[[str], int]:
         """Return a `Compiler` / `RequestBudget`-compatible token counter callable."""
         identifier(unit)
@@ -718,7 +747,7 @@ class TokenCalibrator:
         prov_key = normalize_provider(provider)
 
         def _measure(text: str) -> int:
-            return self.estimate(text, prov_key, required=required)
+            return self.estimate(text, provider, required=required, hard_limit=hard_limit)
 
         _measure.unit = unit  # type: ignore[attr-defined]
         _measure.provider = prov_key  # type: ignore[attr-defined]
@@ -733,13 +762,11 @@ def estimate(
     *,
     required: bool = False,
     calibration: ProviderCalibration | None = None,
+    hard_limit: int | None = None,
 ) -> int:
     """Estimate tokens for `text` under a provider prior or explicit `ProviderCalibration`."""
-    if type(required) is not bool:
-        raise InvalidRequest("required must be a boolean.")
-    counts = text if isinstance(text, CharClassCounts) else count_char_classes(text)
     model = calibration if calibration is not None else prior_for(provider)
-    return _evaluate_model(counts, model, required=required).tokens
+    return _estimate_detail(text, provider, model, required, hard_limit).tokens
 
 
 def token_counter(
@@ -748,6 +775,7 @@ def token_counter(
     required: bool = False,
     calibration: ProviderCalibration | None = None,
     unit: str = "estimated_tokens",
+    hard_limit: int | None = None,
 ) -> Callable[[str], int]:
     """Build a standalone `Compiler(..., unit=..., counter=...)`-compatible token counter."""
     identifier(unit)
@@ -757,4 +785,5 @@ def token_counter(
     calibrator = TokenCalibrator()
     if calibration is not None:
         calibrator.set_model(calibration)
-    return calibrator.token_counter(prov_key, required=required, unit=unit)
+    model_name = provider if normalize_provider(provider) == prov_key else prov_key
+    return calibrator.token_counter(model_name, required=required, unit=unit, hard_limit=hard_limit)

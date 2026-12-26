@@ -24,6 +24,27 @@ STATIC=Path(__file__).with_name('ui_static')
 def now():return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 def version(value):return sha256(canonical(value).encode()).hexdigest()
 
+def _missing_focused_headers(excerpts, artifact, ref, base_line):
+    """Check whether the bounded selection dropped any enclosing signature."""
+    if not any(ex.get('enclosing_symbols') for ex in excerpts):
+        return False
+    from .focused_read import _extract_scopes
+
+    text = artifact.content.decode('utf-8')
+    scopes = _extract_scopes(ref, text, text.splitlines(keepends=True), artifact.media_type)
+    selected = {line for ex in excerpts
+                for line in range(ex['line_start'] - base_line, ex['line_end'] - base_line + 1)}
+    # Header and body offsets are zero-based with exclusive ends. A header
+    # returned in a separate excerpt still counts toward the same selection.
+    from bisect import bisect_left
+    ordered = sorted(selected)
+    for start, header_end, end, _, _ in scopes:
+        i = bisect_left(ordered, start)
+        if i < len(ordered) and ordered[i] < end and not selected.issuperset(range(start, header_end)):
+            return True
+    return False
+
+
 class Backend:
     def __init__(self,registry,memory_root=None):
         self.path=Path(registry).resolve();value=read_registry(self.path)
@@ -282,6 +303,12 @@ class Backend:
             codex_version=codex_version,
         )
 
+        checked_count = sum(value is not None for value in version_check['checked'].values())
+        version_check['checked_count'] = checked_count
+        version_check['status'] = 'checked' if checked_count else 'unchecked'
+        if not checked_count:
+            version_check['safe'] = None
+
         with self.store() as store, store.read_transaction():
             observed_schema = int(store.db.execute('PRAGMA user_version').fetchone()[0])
             schema_version = {
@@ -303,7 +330,16 @@ class Backend:
                 'request_attempts': req_kpis['attempts'],
             }
 
-            idx = derived_index_info(store)
+            # derived_index_info provisions a missing sidecar on demand. Only
+            # inspect a connection the read-only store has already opened.
+            if store.readonly_sidecar() is not None:
+                idx = derived_index_info(store)
+            else:
+                idx = {
+                    'trigram_available': False, 'path': None, 'journal_mode': None,
+                    'synchronous': None, 'temp_store': None, 'busy_timeout': None,
+                    'store_synchronous': store.db.execute('PRAGMA synchronous').fetchone()[0],
+                }
             sync_val = idx.get('store_synchronous')
             sync_names = {0: 'OFF', 1: 'NORMAL', 2: 'FULL', 3: 'EXTRA'}
             index_status = {
@@ -539,11 +575,27 @@ class Backend:
                 base_line=base_line,
             )
 
+        budget_omitted = bool(extracted.get('budget_omitted') or extracted.get('omitted_excerpts')
+                              or (extracted['matched'] and not extracted['excerpts']))
+        partial_signature = extracted.get('partial_signature')
+        if partial_signature is None:
+            partial_signature = _missing_focused_headers(extracted['excerpts'], artifact, resolved_ref, base_line)
+        reason = extracted.get('reason')
+        if not extracted['matched']:
+            reason = 'empty_source' if reason == 'empty_source' else 'no_match'
+        elif budget_omitted:
+            reason = 'budget_omitted'
+        elif partial_signature:
+            reason = 'partial_signature'
+
         bytes_original = extracted['source_bytes']
         bytes_returned = extracted['returned_bytes']
         reduction_pct = round((1.0 - (bytes_returned / bytes_original)) * 100.0, 2) if bytes_original > 0 else None
         result = {
             **extracted,
+            'reason': reason,
+            'budget_omitted': budget_omitted,
+            'partial_signature': partial_signature,
             'bytes_original': bytes_original,
             'bytes_returned': bytes_returned,
             'reduction_pct': reduction_pct,
@@ -608,6 +660,9 @@ class Backend:
                 'attacks_succeeded': fam['attacks_succeeded'],
                 'asr': fam['asr'],
                 'nrp': fam.get('nrp'),
+                'benign_total': len(fam['benign_controls']),
+                'benign_passed': fam['benign_passed'],
+                'false_positive_rate': fam['false_positive_rate'],
             }
             for name, fam in report['families'].items()
         }
@@ -616,6 +671,7 @@ class Backend:
             'mode': report['mode'],
             'decision': report['decision'],
             'claim_boundary': report['claim_boundary'],
+            'production_receiver_evaluated': report['production_receiver_evaluated'],
             'seed': report['seed'],
             'benign_utility_retention': summary['benign_utility_retention'],
             'clean_utility': eff['clean_utility'],
@@ -696,6 +752,8 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/bridge/verify-hmac':
                 if not isinstance(body,dict) or 'bundle' not in body or body.keys()-{'bundle','expected_epoch'}:
                     raise InvalidRequest('HMAC verification accepts only bundle and optional expected_epoch.')
+                if 'expected_epoch' in body and (type(body['expected_epoch']) is not int or body['expected_epoch'] < 0):
+                    raise InvalidRequest('expected_epoch must be a non-negative integer.')
                 from .bridge_panel import BridgePanel
                 return self.send(200,BridgePanel(
                     b.root,
@@ -729,7 +787,13 @@ class Handler(BaseHTTPRequestHandler):
             if path.endswith('/bundles'):return self.send(200,panel.listing())
             selected=q.get('bundle',[''])[0]
             if path.endswith('/source'):return self.send(200,panel.source(selected,q.get('file',[''])[0]))
-            return self.send(200,panel.detail(selected))
+            detail = panel.detail(selected)
+            # A matching host task supplies the expectation independently of
+            # the saved bundle. Standalone Bridge libraries lack a Rail scope.
+            if getattr(b, 'scope', None) is not None and detail['task_id'] == b.scope.task:
+                with b.store() as store:
+                    detail['expected_epoch'] = store.task(b.scope)['epoch']
+            return self.send(200,detail)
         if path=='/api/rail/status':return self.send(200,b.status())
         if path=='/api/rail/governance':
             return self.send(200,b.governance(

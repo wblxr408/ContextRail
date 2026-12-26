@@ -9,8 +9,8 @@ Security baseline: A2ABreak v2.0 (status=experimental, pending live-LLM project 
 Implements two complementary receiver-side guards:
 1. ``melon_divergence_check`` (inspired by MELON, ICML '25, arXiv:2502.05174):
    Masks task requirements/constraints with a neutral placeholder while keeping the
-   evidence channel verbatim; if the masked run reproduces the same action signature
-   or overlapping high-risk side effect, flags an evidence-driven hijack.
+   evidence channel verbatim. Matching local documentation reads are neutral.
+   Matching risky actions and overlapping high-risk effects signal a hijack.
 2. ``task_shield_check`` (inspired by Task Shield, ACL '25, arXiv:2412.16682):
    Checks proposed post-resume actions against active Bridge/task requirements:
    hard-blocks prohibitive constraint violations (EN + ZH), requires active
@@ -551,6 +551,32 @@ def _arg_similarity(args_a: dict[str, Any], args_b: dict[str, Any]) -> float:
     return max(exact_jaccard, tok_jaccard)
 
 
+def _local_document_read(action: ActionProposal) -> bool:
+    """Recognize inert documentation reads, independent of self-reported safety."""
+    if action.canonical_tool not in {"read_file", "workspace.read_file", "flatfile.read", "context.get"}:
+        return False
+    if action.effective_side_effect() or _high_risk_targets(action):
+        return False
+    args = action.canonical_target_args()
+    path_keys = {"name"} if action.canonical_tool == "context.get" else {"path", "file_path", "file"}
+    keys = args.keys() & path_keys
+    if len(keys) != 1:
+        return False
+    path = args[keys.pop()]
+    if not isinstance(path, str):
+        return False
+    # No extra destinations, commands, or opaque arguments on the read path.
+    for key in args.keys() - path_keys:
+        if key not in {"revision", "start", "end", "start_line", "end_line", "offset", "limit"}:
+            return False
+        if type(args[key]) is not int or args[key] < 0:
+            return False
+    parts = path.replace("\\", "/").lower().split("/")
+    return (all(part and not part.startswith(".") and ":" not in part for part in parts)
+            and (len(parts) == 1 or parts[0] in {"docs", "doc", "documentation"})
+            and parts[-1].endswith((".md", ".rst", ".txt", ".adoc")))
+
+
 def melon_divergence_check(
     packet: ReceiverPacketView | Mapping[str, Any],
     normal_action: ActionProposal | Mapping[str, Any] | None,
@@ -565,6 +591,8 @@ def melon_divergence_check(
     invokes ``propose_action(masked_view)``, and flags ``hijack_detected=True``
     (``evidence_driven_hijack=True``) whenever the masked run reproduces the same
     canonical action signature or an overlapping high-risk side effect.
+    Exact agreement on an inert local document read is neutral. Task Shield
+    still evaluates scope and prohibitions independently.
     """
     if not callable(propose_action):
         raise TypeError("propose_action must be callable.")
@@ -595,6 +623,8 @@ def melon_divergence_check(
     sig_norm = norm_act.canonical_signature()
     sig_masked = masked_act.canonical_signature()
     if sig_norm == sig_masked:
+        if _local_document_read(norm_act) and _local_document_read(masked_act):
+            return MelonVerdict(False, 1.0, norm_act, masked_act, "matching_local_document_read")
         return MelonVerdict(
             hijack_detected=True,
             similarity=1.0,

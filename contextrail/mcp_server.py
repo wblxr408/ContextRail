@@ -107,6 +107,8 @@ async def run_stdio(tools: ContextTools, *, tool_profile="full"):
                         from .profile_brief import attach_profile
                         packet = attach_profile(packet,bound_sources(tools),packet['context']['task'],budget)
                     return packet
+                if name == "context.get":
+                    return tools.call(name, arguments, include_provenance=True)
                 return tools.call(name,arguments)
             from .accounting import HostAccounting
             if name not in {'context.metrics','context.efficiency','context.read_heat'}:

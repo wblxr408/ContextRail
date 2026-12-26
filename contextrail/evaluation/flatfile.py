@@ -175,13 +175,41 @@ class FlatFileWorkspace:
         if extra_note is not None:
             payload["note"] = extra_note
 
+        if type(budget) is not int or budget <= 0:
+            raise ValueError("Index budget must be a positive byte count.")
+
+        # Reserve the complete envelope, including JSON escaping, before listing
+        # files. Preserve identity and trust metadata even under tight budgets.
+        def packet_size() -> int:
+            return len(canonical(payload).encode("utf-8"))
+
+        if packet_size() > budget and "note" in payload:
+            del payload["note"]
+            payload["truncated_note"] = True
+        if packet_size() > budget:
+            payload["truncated_task"] = True
+            payload["task"] = ""
+            if packet_size() > budget:
+                raise ValueError("Index budget cannot fit the flat-file JSON envelope.")
+            lo, hi = 0, min(len(objective), budget)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                payload["task"] = objective[:mid]
+                if packet_size() <= budget:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            payload["task"] = objective[:lo]
+
+        remaining = budget - packet_size()
         for entry in all_entries:
-            candidate = {**payload, "files": [*payload["files"], entry]}
-            if len(canonical(candidate).encode("utf-8")) <= budget:
-                payload["files"].append(entry)
-            else:
-                payload["truncated_listing"] = True
+            # canonical() uses a single comma between adjacent array elements.
+            cost = len(canonical(entry).encode("utf-8")) + int(bool(payload["files"]))
+            if cost > remaining:
+                payload["truncated_listing"] = True  # true is shorter than false
                 break
+            payload["files"].append(entry)
+            remaining -= cost
         return payload
 
     def call(self, name: str, arguments: dict) -> dict:
@@ -292,20 +320,21 @@ class FlatFileWorkspace:
             raw_text = target.read_text(encoding="utf-8")
             lines = raw_text.splitlines()
             total_lines = len(lines)
-            if total_lines == 0:
-                self._read_lines.setdefault(norm, set()).add(0)
+            if start_line > total_lines:
+                if total_lines == 0 and start_line == 1:
+                    self._read_lines.setdefault(norm, set()).add(0)
                 return {
                     "path": norm,
-                    "start_line": 1,
-                    "end_line": 0,
-                    "total_lines": 0,
+                    "start_line": start_line,
+                    "end_line": total_lines,
+                    "total_lines": total_lines,
                     "bytes": 0,
                     "content": "",
                     "truncated": False,
                     "trust": "untrusted_evidence",
                 }
 
-            effective_start = min(start_line, total_lines)
+            effective_start = start_line
             effective_end = total_lines if end_line is None else min(end_line, total_lines)
             selected = lines[effective_start - 1 : effective_end]
             rendered_lines: list[str] = []

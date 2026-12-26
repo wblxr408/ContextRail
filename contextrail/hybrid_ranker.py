@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from array import array
+from collections import OrderedDict
 from contextlib import contextmanager
 from itertools import islice
 import math
@@ -9,6 +10,7 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+import threading
 
 from .errors import InvalidRequest, Unavailable
 from .models import digest, identifier, integer
@@ -81,12 +83,16 @@ class EmbeddingCache:
         integer(max_entries, 1)
         self.path = str(path)
         self.max_entries = max_entries
-        self._mem_db: sqlite3.Connection | None = None
-        if self.path == ":memory:":
-            self._mem_db = sqlite3.connect(":memory:", timeout=5, isolation_level=None)
-            self._mem_db.executescript(_CACHE_SCHEMA)
-        else:
-            self._ensure_schema()
+        self._pid = os.getpid()
+        self._lock = threading.RLock()
+        self._db: sqlite3.Connection | None = None
+        self._touches = OrderedDict()
+        if self.path != ":memory:":
+            target = Path(self.path).resolve()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            self.path = str(target)
+        with self._connect():
+            pass
 
     @staticmethod
     def content_key(text: str) -> str:
@@ -94,27 +100,60 @@ class EmbeddingCache:
 
     @contextmanager
     def _connect(self):
-        if self._mem_db is not None:
-            yield self._mem_db
-            return
-        target = Path(self.path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(target), timeout=5, isolation_level=None)
-        try:
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
-            yield conn
-        finally:
-            conn.close()
+        # A fork must not reuse the parent's SQLite handle or a locked mutex.
+        if self._pid != os.getpid():
+            self._pid = os.getpid()
+            self._lock = threading.RLock()
+            self._db = None
+            self._touches.clear()
+        with self._lock:
+            if self._db is None:
+                db = sqlite3.connect(self.path, timeout=5, isolation_level=None, check_same_thread=False)
+                try:
+                    if self.path != ":memory:":
+                        db.execute("PRAGMA journal_mode=WAL")
+                        db.execute("PRAGMA synchronous=NORMAL")
+                    db.executescript(_CACHE_SCHEMA)
+                except BaseException:
+                    db.close()
+                    raise
+                self._db = db
+            yield self._db
 
-    def _ensure_schema(self) -> None:
-        with self._connect() as conn:
-            conn.executescript(_CACHE_SCHEMA)
+    def _flush_touches(self, db):
+        seq = db.execute("SELECT coalesce(max(last_used_seq), 0) FROM embedding_cache").fetchone()[0]
+        if self._touches:
+            db.executemany(
+                "UPDATE embedding_cache SET last_used_seq=? WHERE content_sha256=? AND model_id=? AND max_chars=?",
+                ((seq + i, *key) for i, key in enumerate(self._touches, 1)),
+            )
+        return seq + len(self._touches)
 
     def close(self) -> None:
-        if self._mem_db is not None:
-            self._mem_db.close()
-            self._mem_db = None
+        if self._pid != os.getpid():
+            return
+        with self._lock:
+            db = self._db
+            if db is None:
+                return
+            try:
+                if self._touches and self.path != ":memory:":
+                    # Best effort only. Reader shutdown must not wait behind a writer.
+                    db.execute("PRAGMA busy_timeout=0")
+                    db.execute("BEGIN IMMEDIATE")
+                    self._flush_touches(db)
+                    db.commit()
+            except sqlite3.Error:
+                db.rollback()
+            finally:
+                self._touches.clear()
+                db.close()
+                self._db = None
+
+    def __del__(self):
+        # Release the file handle promptly for callers that do not use 'with'.
+        if getattr(self, "_db", None) is not None:
+            self.close()
 
     def __enter__(self) -> "EmbeddingCache":
         return self
@@ -145,24 +184,14 @@ class EmbeddingCache:
                     vec = _unpack_float32(blob, dims)
                     if vec is not None:
                         hits[(sha, model_id, max_chars)] = vec
-            if hits:
-                # Best-effort LRU touch in a single short write transaction.
-                try:
-                    conn.execute("BEGIN IMMEDIATE")
-                    seq = conn.execute("SELECT coalesce(max(last_used_seq), 0) FROM embedding_cache").fetchone()[0]
-                    updates = []
-                    for sha, model_id, max_chars in hits:
-                        seq += 1
-                        updates.append((seq, sha, model_id, max_chars))
-                    conn.executemany(
-                        "UPDATE embedding_cache SET last_used_seq=? "
-                        "WHERE content_sha256=? AND model_id=? AND max_chars=?",
-                        updates,
-                    )
-                    conn.commit()
-                except sqlite3.Error:
-                    if conn.in_transaction:
-                        conn.rollback()
+            # Pure reads, even when another process owns the write lock.
+            # Coalesce repeated hits and apply recency before the next eviction.
+            for key in unique:
+                if key in hits:
+                    self._touches[key] = None
+                    self._touches.move_to_end(key)
+                    if len(self._touches) > self.max_entries:
+                        self._touches.popitem(last=False)
         return hits
 
     def get(self, content_sha256: str, model_id: str, max_chars: int) -> tuple[float, ...] | None:
@@ -181,7 +210,7 @@ class EmbeddingCache:
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             try:
-                seq = conn.execute("SELECT coalesce(max(last_used_seq), 0) FROM embedding_cache").fetchone()[0]
+                seq = self._flush_touches(conn)
                 rows = []
                 for sha, model_id, max_chars, dims, blob in prepared:
                     seq += 1
@@ -202,6 +231,7 @@ class EmbeddingCache:
                         (excess,),
                     )
                 conn.commit()
+                self._touches.clear()
             except BaseException:
                 if conn.in_transaction:
                     conn.rollback()
@@ -221,6 +251,7 @@ class EmbeddingCache:
             try:
                 conn.execute("DELETE FROM embedding_cache")
                 conn.commit()
+                self._touches.clear()
             except BaseException:
                 if conn.in_transaction:
                     conn.rollback()
@@ -436,6 +467,12 @@ class LocalHybridRanker:
                     self.embedding_cache.put_many(new_entries)
                 except (sqlite3.Error, OSError):
                     cache_errors += 1
+                finally:
+                    # A one-shot Windows ranker may outlive its temporary model
+                    # directory. Drop the writer handle after filling the cache.
+                    # Hot reads and caller-managed caches retain their connection.
+                    if os.name == "nt" and self._owns_cache and self.embedding_cache.path != ":memory:":
+                        self.embedding_cache.close()
 
         query_vec = cached[q_key]
         doc_vecs = [cached[p_keys[k]] for k in ids]
@@ -447,6 +484,19 @@ class LocalHybridRanker:
         }
         return query_vec, doc_vecs, stats
 
+    def _diagnostics(self, mode, *, reason=None, **stats):
+        backend = {"lexical_fallback": "lexical", "dense_lexical_fallback": "dense_lexical"}.get(mode, mode)
+        dense = backend in ("dense_lexical", "hybrid")
+        self.last_stats = {
+            "mode": mode, "degraded": reason is not None, "effective_backend": backend,
+            "model_available": self.encoder is not None,
+            "cache_eligible": dense and self.embedding_cache is not None,
+            "fallback_reason": reason, "cache_hits": 0, "cache_misses": 0, "encoded_texts": 0,
+            **stats,
+        }
+        if reason is not None:
+            self.last_stats["reason"] = reason
+
     def rank_passages(self, query, passages, *, limit=8):
         if not isinstance(query, str) or len(query) > 4096 or not isinstance(passages, dict):
             raise InvalidRequest("Provide a bounded query and a mapping of scoped passages.")
@@ -456,13 +506,13 @@ class LocalHybridRanker:
             raise InvalidRequest("Passage IDs and content must be strings.")
         query = query.strip()
         if not query or not passages:
-            self.last_stats = {"mode": "empty", "degraded": False, "cache_hits": 0, "cache_misses": 0, "encoded_texts": 0}
+            self._diagnostics("empty")
             return []
         # A model sees a bounded preview. References in the returned packet still point
         # to the complete original range. Do not score an empty body as semantic evidence.
         ids = sorted(k for k in passages if passages[k].strip())
         if not ids:
-            self.last_stats = {"mode": "empty", "degraded": False, "cache_hits": 0, "cache_misses": 0, "encoded_texts": 0}
+            self._diagnostics("empty")
             return []
         previews = {k: passages[k][: self.max_chars] for k in ids}
         terms = set(_terms(query))
@@ -481,14 +531,7 @@ class LocalHybridRanker:
             query_vec, doc_vecs, cache_stats = self._embed_with_cache(query, ids, passages, previews)
         except Unavailable as exc:
             if self.fallback_to_lexical and self.encoder is None:
-                self.last_stats = {
-                    "mode": "lexical_fallback",
-                    "degraded": True,
-                    "reason": str(exc),
-                    "cache_hits": 0,
-                    "cache_misses": len(ids) + 1,
-                    "encoded_texts": 0,
-                }
+                self._diagnostics("lexical_fallback", reason=str(exc))
                 return sparse[:limit]
             raise
 
@@ -506,26 +549,21 @@ class LocalHybridRanker:
                 fused[key] = fused.get(key, 0.0) + 1 / (60 + rank)
         pool = sorted(fused, key=lambda k: (-fused[k], k))[:shortlist_size]
         if not pool:
-            self.last_stats = {"mode": "hybrid", "degraded": False, **cache_stats}
+            self._diagnostics("hybrid", **cache_stats)
             return []
 
         try:
             self._load_cross()
         except Unavailable as exc:
             if self.fallback_to_lexical and self.cross is None:
-                self.last_stats = {
-                    "mode": "dense_lexical_fallback",
-                    "degraded": True,
-                    "reason": str(exc),
-                    **cache_stats,
-                }
+                self._diagnostics("dense_lexical_fallback", reason=str(exc), **cache_stats)
                 return pool[:limit]
             raise
 
         scores = [float(s) for s in self.cross.rerank(query[: self.max_chars], [previews[k] for k in pool], batch_size=2)]
         if len(scores) != len(pool) or not all(map(math.isfinite, scores)):
             raise Unavailable("Reranker returned incomplete or non-finite scores.")
-        self.last_stats = {"mode": "hybrid", "degraded": False, **cache_stats}
+        self._diagnostics("hybrid", **cache_stats)
         eligible_scores = (
             (k, s) for k, s in zip(pool, scores) if self.min_rerank_score is None or s >= self.min_rerank_score
         )

@@ -12,6 +12,7 @@ import unittest
 from contextrail import Lease, Scope, Selection, Store, Target
 from contextrail.errors import AccessDenied, Conflict
 from contextrail.runtime_release import activate
+from contextrail.store import CORE_SCHEMA_VERSION
 
 
 CONSUMER = '''
@@ -43,7 +44,7 @@ class RuntimeReleaseTests(unittest.TestCase):
             release = self.root / '.context-rail/releases' / name
             shutil.copytree(package, release / 'contextrail', ignore=shutil.ignore_patterns('__pycache__'))
             (release / 'runtime-release.json').write_text(json.dumps({'schema': 1, 'release_id': name,
-                'revision': name, 'store_schema': 11, 'workspace': str(self.root)}), encoding='utf-8')
+                'revision': name, 'store_schema': CORE_SCHEMA_VERSION, 'workspace': str(self.root)}), encoding='utf-8')
             if name == 'baseline':
                 (release / 'contextrail/context.py').write_bytes(legacy)
         self.scope = Scope('tenant', 'project', 'branch', 'runtime-task')

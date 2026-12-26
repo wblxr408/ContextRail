@@ -29,8 +29,9 @@ def lexical_tokens(text):
     """Source character ranges paired with normalized lexical terms."""
     for match in _INDEX_TOKEN.finditer(text):
         raw = match.group().rstrip(".:")
-        if raw and (len(raw.encode("utf-8")) <= 512 or han_term(raw)):
-            yield match.start(), match.start() + len(raw), raw.casefold().replace("\\", "/")
+        word = raw.casefold().replace("\\", "/")
+        if word and (len(word.encode("utf-8")) <= 512 or han_term(word)):
+            yield match.start(), match.start() + len(raw), word
 
 
 def han_term(term):

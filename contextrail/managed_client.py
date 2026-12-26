@@ -46,7 +46,9 @@ def _server(registry, client, config, binding):
                     "--project-id": config.scope.project, "--tenant": config.scope.tenant,
                     "--task": config.scope.task, "--session": binding["session"]}
         optional = {"--config", "--defaults", "--read-bytes", "--response-bytes",
-                    "--context-bytes", "--query-binding"}
+                    "--context-bytes", "--query-binding", "--tool-profile"}
+        if "--tool-profile" in options and options["--tool-profile"] not in ("daily", "full"):
+            raise ValueError()
         if options.keys() - expected.keys() - optional or any(options.get(key) != value for key, value in expected.items()):
             raise ValueError()
         if options.get("--query-binding") != binding.get("query_binding"):

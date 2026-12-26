@@ -367,7 +367,7 @@ def promote_rule_draft(
                 raise AccessDenied(
                     "Automatic promotion of rule drafts derived from untrusted or derived sources is forbidden."
                 )
-            if effective_integrity >= IntegrityTaint.EXTERNAL_UNTRUSTED:
+            if effective_integrity >= IntegrityTaint.DERIVED_MIXED:
                 if require_declassified and not is_declassified:
                     raise AccessDenied(
                         "Tainted rule draft requires explicit human declassification before promotion."

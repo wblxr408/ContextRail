@@ -143,8 +143,12 @@ async function governance() {
 
   // S3 packet armor & S4 client CVE helper status
   const sec = data.client_security || {};
-  const warnCount = sec.version_check?.warnings?.length || 0;
-  $('gov-client-security').textContent = `S3 装甲: ${sec.packet_armor || 'envelope'} · S4 版本核查${warnCount ? `（${warnCount} 项告警）` : '就绪'}`;
+  const check = sec.version_check || {};
+  const checked = check.checked_count ?? Object.values(check.checked || {}).filter(Boolean).length;
+  const warnings = check.warnings?.length || 0;
+  const status = check.status === 'unchecked' || !checked ? 'Unchecked'
+    : warnings ? `（${warnings} 项告警）` : check.safe === true ? '就绪' : '待核';
+  $('gov-client-security').textContent = `S3 装甲: ${sec.packet_armor || 'envelope'} · S4 版本核查 ${status}`;
 
   // Populate artifact datalist for Focused Read
   const list = $('artifact-suggestions');
@@ -162,9 +166,9 @@ function renderRedteam(data) {
   const head = el('div', '', 'redteam-head');
   head.append(
     el('strong', '离线红队复核结果 (S8)'),
-    el('span', `${data.decision || 'mechanism_only'} · ${data.mode || 'offline'}`, 'redteam-mode-pill')
+    el('span', 'offline mechanism-only', 'redteam-mode-pill')
   );
-  const caption = el('p', '说明：mechanism_only 仅验证本地防线确定性不变量，不构成在线大模型零 ASR 保证。', 'panel-caption');
+  const caption = el('p', '这些指标来自离线脚本和动作回放，尚未评估生产接收端的实际防护效果。', 'panel-caption');
   const metrics = el('div', '', 'redteam-metrics');
   const cards = [
     ['良性效用保留', fmtPct(data.benign_utility_retention)],
@@ -215,16 +219,24 @@ $('focus-form').onsubmit = async event => {
     const meta = el('div', '', 'workbench-meta');
     const pctText = (typeof data.reduction_pct === 'number' && Number.isFinite(data.reduction_pct))
       ? `削减 ${data.reduction_pct.toFixed(1)}%` : '削减 未知';
+    const omitted = data.budget_omitted || data.reason === 'budget_omitted'
+      || (data.matched && !data.excerpts?.length);
+    const partial = data.partial_signature || data.reason === 'partial_signature';
+    const label = omitted ? '预算不足，已省略匹配内容'
+      : data.matched ? `命中 ${data.matched_lines} 行` : '显式弃权 (abstained)';
     meta.append(
-      el('span', data.matched ? `命中 ${data.matched_lines} 行` : '显式弃权 (abstained)', 'calm-chip ' + (data.matched ? 'ok' : 'warn')),
+      el('span', label, 'calm-chip ' + (data.matched && !omitted ? 'ok' : 'warn')),
       el('span', `${pctText} (${data.bytes_returned}/${data.bytes_original} B)`, 'calm-chip'),
       el('span', `provenance: ${data.observation_provenance || '未知'}`, 'calm-chip'),
       el('span', `taint: ${data.integrity_taint || '未知'}`, 'calm-chip'),
       el('span', `rule: ${data.content_rule || '未知'}`, 'calm-chip')
     );
+    if (partial) meta.append(el('span', '预算受限，签名不完整', 'calm-chip warn'));
     const nodes = [meta];
-    if (!data.excerpts || !data.excerpts.length) {
-      nodes.push(el('p', '当前关注词在目标工件中无匹配，已按 RECOMP 边界显式弃权。', 'panel-caption'));
+    if (!data.excerpts?.length) {
+      const explanation = omitted ? '已找到匹配行，请增大字节预算后重试。'
+        : data.reason === 'empty_source' ? '目标工件为空。' : '当前关注词在目标工件中无匹配，已显式弃权。';
+      nodes.push(el('p', explanation, 'panel-caption'));
     } else {
       for (const ex of data.excerpts) {
         const card = el('div', '', 'excerpt-card');

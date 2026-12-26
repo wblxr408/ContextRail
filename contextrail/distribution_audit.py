@@ -142,8 +142,10 @@ def check_host_client_versions(
                 }
             )
 
+    supplied = any(version is not None for version in checked.values())
     return {
-        "safe": len(warnings) == 0,
+        "status": "checked" if supplied else "unchecked",
+        "safe": not warnings if supplied else None,
         "warnings": warnings,
         "checked": checked,
         "baseline": "A2ABreak v2.0 (A2AB-15)",

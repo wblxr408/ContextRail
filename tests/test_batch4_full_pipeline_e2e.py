@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from contextrail import (
     CacheLayout,
@@ -371,12 +372,17 @@ class Batch4S4CliTests(unittest.TestCase):
         self.assertTrue((self.workspace / ".mcp.json").is_file())
         self.assertTrue((self.workspace / ".codex/config.toml").is_file())
 
-        # Clean up repo install, then verify bare legacy client-apply still works unchanged!
+        # Remove the attested install, then exercise the bare CLI in an isolated user home.
         rm_repo = _run_cli("client-remove", "--workspace", self.workspace)
         self.assertEqual(rm_repo.returncode, 0, rm_repo.stderr.decode("utf-8", "replace"))
-        legacy_apply = _run_cli("client-apply", "--workspace", self.workspace, "--layout", layout)
-        self.assertEqual(legacy_apply.returncode, 0, legacy_apply.stderr.decode("utf-8", "replace"))
-        self.assertEqual(json.loads(legacy_apply.stdout)["config_scope"], "repo")
+        with patch.dict(os.environ, USERPROFILE=str(self.user_home), HOME=str(self.user_home)):
+            default_apply = _run_cli("client-apply", "--workspace", self.workspace, "--layout", layout)
+        self.assertEqual(default_apply.returncode, 0, default_apply.stderr.decode("utf-8", "replace"))
+        result = json.loads(default_apply.stdout)
+        self.assertEqual(result["config_scope"], "user")
+        self.assertEqual(Path(result["config_root"]), self.user_home)
+        self.assertTrue(result["applied"])
+        self.assertTrue(all(Path(p).is_relative_to(self.user_home) for p in result["applied"]))
 
 
 # =============================================================================

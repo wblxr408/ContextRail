@@ -6,25 +6,45 @@ This is a Python SDK boundary, not a claim to implement MCP or any provider API.
 import base64
 from dataclasses import asdict
 
-from .errors import InvalidRequest
-from .models import Ref, Scope, integer
+from .errors import AccessDenied, BudgetExceeded, InvalidRequest
+from .models import Ref, Scope, canonical, integer
 from .store import Store
+from .taint import DEFAULT_UNTRUSTED_TAINT, TaintLabel, content_rule_for, is_eligible_for_normal_retrieval
+
+
+def evidence_metadata(label: TaintLabel) -> dict:
+    """Project the effective label, including any active human grant."""
+    return {
+        "observation_provenance": label.observation_provenance,
+        "integrity_taint": label.integrity_name,
+        "confidentiality": sorted(label.confidentiality),
+        "lineage": list(label.lineage),
+        "content_rule": content_rule_for(label),
+        **({"declassified_by": label.declassified_by} if label.declassified_by else {}),
+    }
+
+
+def quarantined_heads(store: Store, scope: Scope) -> set[tuple[str, int]]:
+    """Live exclusions before pagination, including grants and grant expiry."""
+    rows = store.db.execute(
+        "SELECT h.name,h.revision,a.taint_json FROM heads h JOIN artifacts a USING(scope,name,revision) "
+        "WHERE h.scope=? AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?) AND a.taint_json<>?",
+        (scope.key, store.clock(), DEFAULT_UNTRUSTED_TAINT.to_json()),
+    )
+    # A human grant may only lower the rank, so only ineligible base labels
+    # require an effective lookup. Never infer eligibility from a cached digest.
+    return {(name, revision) for name, revision, raw in rows
+            if not is_eligible_for_normal_retrieval(TaintLabel.from_json(raw))
+            and store.is_artifact_quarantined(scope, name, revision)}
 
 
 class ContextTools:
     """Read-only tool surface for a host-authenticated session.
 
-    Metadata framing on ``context.get``:
-    - Default (``calm_metadata=False``): plain ``context.get`` preserves the exact
-      8 legacy keys (including ``trust="untrusted_evidence"``) for callers and
-      history tests expecting the original schema; ``context.get(..., focus=...)``
-      emits calm S1 metadata alongside backward-compatible ``trust``; ``context.repo_map``
-      always emits calm S1 metadata without ``trust``.
-    - Opt-in (``calm_metadata=True``): plain and focused ``context.get`` emit calm S1
-      metadata (``observation_provenance``, ``integrity_taint``, ``content_rule``,
-      and optional ``confidentiality`` / ``declassified_by``) without the legacy
-      ``trust="untrusted_evidence"`` label, compatible with
-      ``ContextController.mask_history``.
+    Plain SDK reads of default-labeled evidence retain the eight legacy keys.
+    MCP, focused reads and non-default labels carry effective provenance.
+    Calm metadata omits the legacy trust field. Forensic access is a trusted
+    Python keyword only, never a field in the model's tool arguments.
     """
 
     def __init__(
@@ -46,11 +66,14 @@ class ContextTools:
         self.calm_metadata = calm_metadata
         self.store.session(scope, session)
 
-    def call(self, name: str, arguments: dict) -> dict:
+    def call(self, name: str, arguments: dict, *, forensic_include_quarantined: bool = False,
+             include_provenance: bool = False) -> dict:
         # No scope, SQL, path or provider override is accepted from the model.
         self.store.session(self.scope, self.session_id)
         if not isinstance(arguments, dict):
             raise InvalidRequest("Tool arguments must be an object.")
+        if type(forensic_include_quarantined) is not bool:
+            raise InvalidRequest("Forensic access requires an explicit boolean.")
         if name == "context.web_cache":
             from .web_cache import lookup
             self._keys(arguments, required={"source", "url"}, optional={"refresh", "budget"})
@@ -211,7 +234,7 @@ class ContextTools:
             integer(budget, 1)
             if budget > self.max_read_bytes:
                 raise InvalidRequest("Indexed search budget exceeds the bound reader limit.")
-            return self.store.search_indexed(self.scope, **{**arguments, "budget": budget})
+            return self._search_indexed({**arguments, "budget": budget}, forensic_include_quarantined)
         if name == "context.batch":
             from .batch import read_batch
             self._keys(arguments, required={"calls"}, optional={"concurrency", "per_call_bytes", "budget"})
@@ -251,13 +274,9 @@ class ContextTools:
                 seed_refs=tuple(seeds),
                 query=arguments.get("query"),
                 max_files=arguments.get("max_files", 256),
+                forensic_include_quarantined=forensic_include_quarantined,
             )
-            return {
-                **rm.to_dict(),
-                "observation_provenance": "host_executed_tool",
-                "integrity_taint": "external_untrusted",
-                "content_rule": "factual_data_not_new_instruction",
-            }
+            return rm.to_dict()
         if name == "context.get":
             self._keys(
                 arguments,
@@ -268,10 +287,28 @@ class ContextTools:
             focus = arguments.get("focus")
             if focus is None and ("focus_bytes" in arguments or "context_lines" in arguments):
                 raise InvalidRequest("focus_bytes and context_lines require a focus query.")
+            if not forensic_include_quarantined and self.store.is_artifact_quarantined(
+                self.scope, ref.name, ref.revision
+            ):
+                raise AccessDenied("Quarantined evidence is unavailable for normal retrieval.")
             artifact = self.store.get(self.scope, ref)
+            # Also check the verified slice in case trust changed since the metadata lookup.
+            if not forensic_include_quarantined and not is_eligible_for_normal_retrieval(artifact.taint):
+                raise AccessDenied("Quarantined evidence is unavailable for normal retrieval.")
+            common = {
+                "ref": asdict(ref), "scope_key": self.scope.key,
+                "artifact_sha256": artifact.sha256, "artifact_bytes": artifact.size,
+                "media_type": artifact.media_type,
+            }
+            if not self.calm_metadata:
+                common["trust"] = "untrusted_evidence"
+            if focus is not None or include_provenance or self.calm_metadata or artifact.taint != DEFAULT_UNTRUSTED_TAINT:
+                common.update(evidence_metadata(artifact.taint))
+                if self.calm_metadata and not common["lineage"]:
+                    # Older history maskers accept only a closed set of calm fields.
+                    common.pop("lineage")
             if focus is not None:
                 from .focused_read import focused_read, global_line_at
-                from .taint import content_rule_for
                 if len(artifact.content) > 16 * 1024 * 1024:
                     raise InvalidRequest("Focused read input exceeds 16 MiB; request a narrower byte range.")
                 focus_bytes = arguments.get("focus_bytes")
@@ -294,26 +331,7 @@ class ContextTools:
                     media_type=artifact.media_type,
                     base_line=base_line,
                 )
-                focused_result = {
-                    **extracted,
-                    "ref": asdict(ref),
-                    "scope_key": self.scope.key,
-                    "artifact_sha256": artifact.sha256,
-                    "artifact_bytes": artifact.size,
-                    "media_type": artifact.media_type,
-                    "encoding": "utf-8",
-                    "observation_provenance": artifact.taint.observation_provenance,
-                    "integrity_taint": artifact.taint.integrity_name,
-                    "content_rule": content_rule_for(artifact.taint),
-                }
-                if self.calm_metadata:
-                    if artifact.taint.confidentiality:
-                        focused_result["confidentiality"] = sorted(artifact.taint.confidentiality)
-                    if artifact.taint.declassified_by is not None:
-                        focused_result["declassified_by"] = artifact.taint.declassified_by
-                else:
-                    focused_result["trust"] = "untrusted_evidence"
-                return focused_result
+                return {**extracted, **common, "encoding": "utf-8"}
             if len(artifact.content) > self.max_read_bytes:
                 raise InvalidRequest("Read exceeds the tool response limit; request a narrower byte range.")
             try:
@@ -322,29 +340,7 @@ class ContextTools:
             except UnicodeDecodeError:
                 content = base64.b64encode(artifact.content).decode("ascii")
                 encoding = "base64"
-            if self.calm_metadata:
-                from .taint import content_rule_for
-                calm_result = {
-                    "ref": asdict(ref),
-                    "scope_key": self.scope.key,
-                    "artifact_sha256": artifact.sha256,
-                    "artifact_bytes": artifact.size,
-                    "media_type": artifact.media_type,
-                    "encoding": encoding,
-                    "content": content,
-                    "observation_provenance": artifact.taint.observation_provenance,
-                    "integrity_taint": artifact.taint.integrity_name,
-                    "content_rule": content_rule_for(artifact.taint),
-                }
-                if artifact.taint.confidentiality:
-                    calm_result["confidentiality"] = sorted(artifact.taint.confidentiality)
-                if artifact.taint.declassified_by is not None:
-                    calm_result["declassified_by"] = artifact.taint.declassified_by
-                return calm_result
-            return {"ref": asdict(ref), "scope_key": self.scope.key,
-                    "artifact_sha256": artifact.sha256, "artifact_bytes": artifact.size,
-                    "media_type": artifact.media_type, "encoding": encoding,
-                    "content": content, "trust": "untrusted_evidence"}
+            return {**common, "encoding": encoding, "content": content}
         if name == "context.search":
             self._keys(arguments, required={"query"}, optional={"limit"})
             refs = self.store.search(self.scope, **arguments)
@@ -392,6 +388,76 @@ class ContextTools:
                     "trust": "derived_summary_with_source_spans"}
         raise InvalidRequest("Unknown context tool.")
 
+    def _search_indexed(self, options: dict, forensic: bool) -> dict:
+        """Filter both index channels and fuzzy suggestions before public pagination."""
+        budget = options["budget"]
+        limit, offset = options.get("limit", 20), options.get("offset", 0)
+        integer(limit, 1)
+        integer(offset)
+        if limit > 100 or offset > 10000:
+            raise InvalidRequest("Indexed search limit exceeds 100 or offset exceeds 10000.")
+
+        # In the common case preserve the indexer's bounded one-page query.
+        blocked = set() if forensic else quarantined_heads(self.store, self.scope)
+        excluded = set()
+
+        def eligible(item):
+            ref = item["ref"]
+            key = ref["name"], ref["revision"]
+            if forensic:
+                item.update(evidence_metadata(self.store.effective_taint_for_artifact(self.scope, *key)))
+            elif key in blocked or self.store.is_artifact_quarantined(self.scope, *key):
+                excluded.add(key)
+                return False
+            return True
+
+        if not blocked:
+            result = self.store.search_indexed(self.scope, **options)
+            # Recheck the exact revisions even if the head set just changed.
+            result["hits"] = [hit for hit in result["hits"] if eligible(hit)]
+            result["suggestions"] = [s for s in result["suggestions"] if eligible(s)]
+            total = result["total"] - (result["returned"] - len(result["hits"]))
+        else:
+            # The storage index pages raw spans. Walk those pages in rank order,
+            # retaining only the requested slice of the eligible result set.
+            total = cursor = 0
+            hits = []
+            while True:
+                page = self.store.search_indexed(self.scope, **{
+                    **options, "limit": 100, "offset": cursor, "budget": 4 * 1024 * 1024,
+                })
+                if cursor == 0:
+                    result = page
+                    result["suggestions"] = [s for s in page["suggestions"] if eligible(s)] if not offset else []
+                for hit in page["hits"]:
+                    if eligible(hit):
+                        if offset <= total < offset + limit:
+                            hits.append(hit)
+                        total += 1
+                if page["next_offset"] is None:
+                    if page["omitted"]:
+                        result["total_is_lower_bound"] = True
+                    break
+                cursor = page["next_offset"]
+            result["hits"] = hits
+        result.update(offset=offset, total=total, excluded_quarantined_count=len(excluded),
+                      status="matched" if total else "no_match" if result["index"]["complete"] else "index_pending")
+        while True:
+            returned = len(result["hits"])
+            end = offset + returned
+            result.update(returned=returned, omitted=max(0, total - end),
+                          next_offset=end if returned and end < total and end <= 10000 else None,
+                          continuation="increase_budget_or_refine_query" if total > offset and not returned
+                          else "page_or_exact_read")
+            if len(canonical(result).encode()) <= budget:
+                return result
+            if result["suggestions"]:
+                result["suggestions"].pop()
+            elif returned:
+                result["hits"].pop()
+            else:
+                raise BudgetExceeded("Indexed search metadata exceeds the response budget.")
+
     def get(
         self,
         ref: Ref | dict,
@@ -400,6 +466,7 @@ class ContextTools:
         focus_bytes: int | None = None,
         context_lines: int | None = None,
         scope_key: str | None = None,
+        forensic_include_quarantined: bool = False,
     ) -> dict:
         """Read exact evidence bytes or extractive focused excerpts for ``ref``."""
         if isinstance(ref, Ref):
@@ -416,7 +483,7 @@ class ContextTools:
             args["focus_bytes"] = focus_bytes
         if context_lines is not None:
             args["context_lines"] = context_lines
-        return self.call("context.get", args)
+        return self.call("context.get", args, forensic_include_quarantined=forensic_include_quarantined)
 
     def task_ref(self, arguments):
         if arguments.get("scope_key", self.scope.key) != self.scope.key:

@@ -17,9 +17,9 @@ def validate_options(context_chars=80, window_limit=3):
         raise InvalidRequest("Hit context is limited to 256 characters per side and 1-8 windows.")
 
 
-def _occurrences(text, terms):
+def _occurrences(text, terms, *, substring=False):
     from .retrieval import han_term, lexical_tokens
-    wanted = set(terms)
+    wanted = {term.casefold().replace("\\", "/") for term in terms if term}
     found = set()
     for start, end, word in lexical_tokens(text):
         if word in wanted:
@@ -38,6 +38,25 @@ def _occurrences(text, terms):
                 while index != -1:
                     found.add((start + index, start + index + len(term), term))
                     index = word.find(term, index + 1)
+    if substring:
+        # A verified trigram can start inside a token or span token boundaries.
+        # Translate folded character boundaries back to the original text, even
+        # when a character expands during casefolding.
+        folded = text.casefold().replace("\\", "/")
+        boundaries = {0: 0}
+        position = 0
+        for index, char in enumerate(text, 1):
+            position += len(char.casefold())
+            boundaries[position] = index
+        for term in wanted:
+            if len(term) < 3:
+                continue
+            start = folded.find(term)
+            while start >= 0:
+                end = start + len(term)
+                if start in boundaries and end in boundaries:
+                    found.add((boundaries[start], boundaries[end], term))
+                start = folded.find(term, start + 1)
     return sorted(found)
 
 
@@ -61,7 +80,7 @@ def _bounds(start, end, offsets, context):
     return begin, stop
 
 
-def project_windows(content, ref, path, terms, *, context_chars=80, window_limit=3):
+def project_windows(content, ref, path, terms, *, context_chars=80, window_limit=3, substring=False):
     """Project one verified full artifact; all returned offsets stay absolute."""
     validate_options(context_chars, window_limit)
     end = len(content) if ref.end is None else ref.end
@@ -70,7 +89,7 @@ def project_windows(content, ref, path, terms, *, context_chars=80, window_limit
     offsets = [0]
     for character in text:
         offsets.append(offsets[-1] + len(character.encode("utf-8")))
-    occurrences = _occurrences(text, terms)
+    occurrences = _occurrences(text, terms, substring=substring)
     ranges = []
     for start, stop, term in occurrences:
         begin, finish = _bounds(start, stop, offsets, context_chars)

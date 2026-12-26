@@ -16,6 +16,8 @@ import ast
 from dataclasses import asdict
 import math
 import re
+from textwrap import dedent
+from typing import Iterable
 
 from .errors import InvalidRequest
 from .indexing import split_identifier_tokens
@@ -83,20 +85,34 @@ def _line_tokens(line: str) -> set[str]:
     return tokens
 
 
+def _py_header_line(node: ast.AST, lines: list[str]) -> int:
+    decorators = getattr(node, "decorator_list", ())
+    if not decorators:
+        return node.lineno
+    # AST locations point to the expression inside a parenthesized decorator.
+    line = decorators[0].lineno
+    while line > 1 and not lines[line - 1].lstrip().startswith("@"):
+        line -= 1
+    return line
+
+
 def _py_header_end_line(node: ast.AST, lines: list[str]) -> int:
     """Return 0-based exclusive end line of a Python def/class signature header."""
     body = getattr(node, "body", None)
     if body:
         first_body = body[0]
-        first_body_line = min(
-            [first_body.lineno, *(d.lineno for d in getattr(first_body, "decorator_list", ()))]
-        )
+        first_body_line = _py_header_line(first_body, lines)
         # Signature lines precede the first body statement
         if first_body_line > node.lineno:
             end_idx = first_body_line - 1
-            # Trim trailing blank lines between signature ':' and body
-            while end_idx > node.lineno and not lines[end_idx - 1].strip():
+            # Comments before the first statement are body context, not signature.
+            while end_idx > node.lineno and (
+                not lines[end_idx - 1].strip() or lines[end_idx - 1].lstrip().startswith("#")
+            ):
                 end_idx -= 1
+            # A multiline header may end on the first statement's line.
+            if lines[first_body_line - 1].encode()[:first_body.col_offset].rstrip().endswith(b":"):
+                return first_body_line
             return end_idx
     return min(len(lines), node.lineno)
 
@@ -105,22 +121,33 @@ def _python_scopes(text: str, lines: list[str]) -> list[tuple[int, int, int, str
     """Return list of ``(header_start, header_end, block_end, qual_name, kind)`` (0-based)."""
     try:
         tree = ast.parse(text)
+    except IndentationError:
+        # A byte range can start at an indented but otherwise complete method.
+        # Dedent only the parser's view. The caller slices the original bytes.
+        view = dedent(text)
+        try:
+            tree = ast.parse(view)
+        except SyntaxError:
+            return _python_indent_scopes(lines)
+        lines = view.splitlines(keepends=True)
     except SyntaxError:
         return _python_indent_scopes(lines)
 
     scopes: list[tuple[int, int, int, str, str]] = []
 
-    def _walk(body: list[ast.AST], parent: str | None = None) -> None:
+    def _walk(body: Iterable[ast.AST], parent: str | None = None) -> None:
         for node in body:
             if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
-                decorators = getattr(node, "decorator_list", ())
-                h_start = min([node.lineno, *(d.lineno for d in decorators)]) - 1
+                h_start = _py_header_line(node, lines) - 1
                 h_end = _py_header_end_line(node, lines)
                 b_end = node.end_lineno or h_end
                 qual = f"{parent}.{node.name}" if parent else node.name
                 kind = "class" if isinstance(node, ast.ClassDef) else "function"
                 scopes.append((h_start, h_end, b_end, qual, kind))
                 _walk(node.body, qual)
+            elif isinstance(node, (ast.stmt, ast.ExceptHandler, ast.match_case)):
+                # Include definitions nested under a guard, try/except, etc.
+                _walk(ast.iter_child_nodes(node), parent)
 
     _walk(tree.body)
     return scopes
@@ -268,24 +295,8 @@ def focused_read(
 
     lines = text.splitlines(keepends=True)
     total_lines = len(lines)
-    if total_lines == 0:
-        return {
-            "schema": FOCUSED_READ_SCHEMA,
-            "focus": focus,
-            "source_ref": asdict(ref),
-            "matched": False,
-            "abstained": True,
-            "reason": "empty_source",
-            "excerpts": [],
-            "matched_lines": 0,
-            "total_lines": 0,
-            "returned_bytes": 0,
-            "source_bytes": 0,
-            "omitted_excerpts": 0,
-        }
-
     exact_terms, expanded_terms = _query_terms(focus)
-    if not expanded_terms:
+    if lines and not expanded_terms:
         raise InvalidRequest("Focus query contains no searchable lexical terms.")
 
     offsets = [ref.start]
@@ -365,7 +376,11 @@ def focused_read(
             "source_ref": asdict(ref),
             "matched": False,
             "abstained": True,
-            "reason": "no_focus_match",
+            "status": "no_match",
+            "reason": "no_focus_match" if lines else "empty_source",
+            "partial_signature": False,
+            "budget_omitted": False,
+            "source_matched_lines": 0,
             "excerpts": [],
             "matched_lines": 0,
             "total_lines": total_lines,
@@ -378,59 +393,50 @@ def focused_read(
     line_score_map = {idx: sc for sc, idx, _ in scored_lines}
     line_terms_map = {idx: terms for _, idx, terms in scored_lines}
 
-    # Build candidate line groups: each matched line pulls its enclosing AST headers + local context
+    # Pay for complete signatures and matches first. In particular, never let a
+    # readability gap or context window crowd out a later definition.
     selected: set[int] = set()
     used_bytes = 0
-    omitted_groups = 0
 
-    def _cost_if_added(candidate_lines: set[int]) -> int:
-        return sum(line_byte_lens[ln] for ln in candidate_lines if ln not in selected)
+    def reserve(group: set[int]) -> bool:
+        nonlocal used_bytes
+        extra = group - selected
+        delta = sum(line_byte_lens[ln] for ln in extra)
+        if max_bytes is not None and used_bytes + delta > max_bytes:
+            return False
+        selected.update(extra)
+        used_bytes += delta
+        return True
+
+    deferred = []
+    for _, idx, _ in scored_lines:
+        required = {idx}
+        for start, end, *_ in scopes_by_line[idx]:
+            required.update(range(start, end))
+        if not reserve(required):
+            deferred.append(idx)
+
+    for idx in deferred:
+        if reserve({idx}):
+            for start, end, *_ in reversed(scopes_by_line[idx]):
+                reserve(set(range(start, end)))
 
     for _, idx, _ in scored_lines:
+        if idx not in selected:
+            continue
         enclosing = scopes_by_line[idx]
-        # Clamp context window to innermost non-class block (or full file if top-level)
-        if enclosing:
-            inner = enclosing[-1]
-            win_lo_bound = inner[0]
-            win_hi_bound = inner[2]
-        else:
-            win_lo_bound = 0
-            win_hi_bound = total_lines
+        lo, hi = (enclosing[-1][0], enclosing[-1][2]) if enclosing else (0, total_lines)
+        for distance in range(1, context_lines + 1):
+            for ln in (idx - distance, idx + distance):
+                if lo <= ln < hi and ln not in header_lines and ln not in line_score_map:
+                    reserve({ln})
 
-        header_set: set[int] = set()
-        for h_start, h_end, _, _, _ in enclosing:
-            header_set.update(range(max(0, h_start), min(total_lines, h_end)))
-
-        # Try full context_lines first, degrading gracefully down to 0 if budget is tight
-        placed = False
-        for ctx in range(context_lines, -1, -1):
-            w_start = max(win_lo_bound, idx - ctx)
-            w_end = min(win_hi_bound, idx + ctx + 1)
-            group_lines = set(range(w_start, w_end)) | header_set
-            # Close tiny 1-line gap between innermost header and window for readability
-            if enclosing:
-                ih_end = enclosing[-1][1]
-                if 0 < w_start - ih_end <= 2:
-                    group_lines.update(range(ih_end, w_start))
-            delta = _cost_if_added(group_lines)
-            if max_bytes is None or used_bytes + delta <= max_bytes:
-                selected.update(group_lines)
-                used_bytes += delta
-                placed = True
-                break
-
-        if not placed:
-            # Last resort: fit just the matched line + innermost header, or matched line alone
-            inner_hdr = set(range(enclosing[-1][0], enclosing[-1][1])) if enclosing else set()
-            for minimal in (inner_hdr | {idx}, {idx}):
-                delta = _cost_if_added(minimal)
-                if max_bytes is None or used_bytes + delta <= max_bytes:
-                    selected.update(minimal)
-                    used_bytes += delta
-                    placed = True
-                    break
-        if not placed:
-            omitted_groups += 1
+    delivered = selected.intersection(line_score_map)
+    omitted_groups = len(scored_lines) - len(delivered)
+    partial_signature = any(
+        ln not in selected for idx in delivered
+        for start, end, *_ in scopes_by_line[idx] for ln in range(start, end)
+    )
 
     # Coalesce contiguous selected lines into exact UTF-8 byte excerpts in ascending source order
     ordered_lines = sorted(selected)
@@ -478,10 +484,14 @@ def focused_read(
         "schema": FOCUSED_READ_SCHEMA,
         "focus": focus,
         "source_ref": asdict(ref),
-        "matched": True,
-        "abstained": False,
+        "matched": bool(delivered),
+        "abstained": not delivered,
+        "status": "matched" if delivered else "omitted_by_budget",
+        "budget_omitted": bool(omitted_groups or partial_signature),
+        "partial_signature": partial_signature,
         "excerpts": excerpts,
-        "matched_lines": len(scored_lines),
+        "matched_lines": len(delivered),
+        "source_matched_lines": len(scored_lines),
         "total_lines": total_lines,
         "returned_bytes": returned_bytes,
         "source_bytes": len(content),

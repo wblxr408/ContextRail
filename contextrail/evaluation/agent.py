@@ -705,7 +705,7 @@ class MinimalApiAgent:
 
 
 def run_stress_suite(agent: MinimalApiAgent, tasks: Iterable[StressTask], output: Path, *, repetitions: int = 1,
-                     evidence_kind: str = "fixture", min_paired_runs: int = 36,
+                     evidence_kind: str = "fixture", min_paired_runs: int = 36, min_clusters: int = 2,
                      noninferiority_margin: float = -0.02, strategies: tuple[str, ...] = STRATEGIES,
                      receipt_verdict_provider: ReceiptVerdictSource = None) -> list[RunResult]:
     """Run paired A/B/C experiments and write traces plus a claim-readiness report.
@@ -719,6 +719,8 @@ def run_stress_suite(agent: MinimalApiAgent, tasks: Iterable[StressTask], output
         raise ValueError("repetitions must be a positive integer.")
     if type(min_paired_runs) is not int or min_paired_runs < 1:
         raise ValueError("min_paired_runs must be a positive integer.")
+    if type(min_clusters) is not int or min_clusters < 2:
+        raise ValueError("min_clusters must be an integer >= 2.")
     if evidence_kind not in {"fixture", "provider_api"}:
         raise ValueError("evidence_kind must be fixture or provider_api.")
     if not strategies or len(set(strategies)) != len(strategies) or any(s not in STRESS_STRATEGIES for s in strategies):
@@ -736,9 +738,11 @@ def run_stress_suite(agent: MinimalApiAgent, tasks: Iterable[StressTask], output
     manifest = {
         "schema": "contextrail.evaluation-manifest/v1",
         "evidence_kind": evidence_kind,
+        "evidence_class": "synthetic" if evidence_kind == "fixture" else "provider_only",
         "strategies": list(strategies),
         "repetitions": repetitions,
         "minimum_paired_runs": min_paired_runs,
+        "min_clusters": min_clusters,
         "noninferiority_margin": noninferiority_margin,
         "model": {"provider": agent._provider_identity(), "name": agent._model_identity(),
                   "revision": getattr(agent.model, "model_revision", None)},
@@ -771,7 +775,7 @@ def run_stress_suite(agent: MinimalApiAgent, tasks: Iterable[StressTask], output
         (run_dir / "usage.jsonl").write_text("".join(canonical(record) + "\n" for record in result.requests),
                                              encoding="utf-8")
     comparison = summarize_comparison(results, evidence_kind=evidence_kind, min_paired_runs=min_paired_runs,
-                                     noninferiority_margin=noninferiority_margin, tasks=task_list,
+                                     min_clusters=min_clusters, noninferiority_margin=noninferiority_margin, tasks=task_list,
                                      receipt_verdict_provider=receipt_verdict_provider)
     (output / "comparison.json").write_text(canonical(comparison) + "\n", encoding="utf-8")
     _write_report(results, output, comparison)
@@ -791,7 +795,7 @@ def _result_dict(result: RunResult) -> dict:
 
 
 def summarize_comparison(results: Iterable[RunResult], *, evidence_kind: str,
-                         min_paired_runs: int = 36, noninferiority_margin: float = -0.02,
+                         min_paired_runs: int = 36, min_clusters: int = 2, noninferiority_margin: float = -0.02,
                          bootstrap_samples: int = 2_000,
                          tasks: Iterable[StressTask] | None = None,
                          receipt_verdict_provider: ReceiptVerdictSource = None) -> dict:
@@ -806,6 +810,8 @@ def summarize_comparison(results: Iterable[RunResult], *, evidence_kind: str,
         raise ValueError("evidence_kind must be fixture or provider_api.")
     if type(min_paired_runs) is not int or min_paired_runs < 1:
         raise ValueError("min_paired_runs must be a positive integer.")
+    if type(min_clusters) is not int or min_clusters < 2:
+        raise ValueError("min_clusters must be an integer >= 2.")
     if not isinstance(noninferiority_margin, (float, int)) or not -1 <= float(noninferiority_margin) <= 1:
         raise ValueError("noninferiority_margin must be between -1 and 1.")
     if type(bootstrap_samples) is not int or bootstrap_samples < 100:
@@ -818,7 +824,7 @@ def summarize_comparison(results: Iterable[RunResult], *, evidence_kind: str,
         baseline_strategy="A",
         treatment_strategy="C",
         evidence_kind=evidence_kind,
-        min_paired_runs=min_paired_runs,
+        min_paired_runs=min_paired_runs, min_clusters=min_clusters,
         margin=margin,
         signed_margin=signed_margin,
         bootstrap_samples=bootstrap_samples,
@@ -830,7 +836,7 @@ def summarize_comparison(results: Iterable[RunResult], *, evidence_kind: str,
             baseline_strategy="D",
             treatment_strategy="C",
             evidence_kind=evidence_kind,
-            min_paired_runs=min_paired_runs,
+            min_paired_runs=min_paired_runs, min_clusters=min_clusters,
             margin=margin,
             signed_margin=signed_margin,
             bootstrap_samples=bootstrap_samples,
@@ -857,6 +863,7 @@ def _summarize_pair(
     treatment_strategy: str,
     evidence_kind: str,
     min_paired_runs: int,
+    min_clusters: int,
     margin: float,
     signed_margin: float,
     bootstrap_samples: int,
@@ -925,16 +932,23 @@ def _summarize_pair(
     quality_noninferior = successes and not invalid_tiers and not regressions
     statistical_noninferior = ni["bootstrap_noninferior"]
     input_reduced = token_delta is not None and token_delta > 0
-    decision = _claim_decision(evidence_kind, len(pairs), min_paired_runs, quality_noninferior,
-                               statistical_noninferior, input_reduced, successes, not invalid_tiers)
-    per_tier = _per_tier_breakdown(pairs, invalid_tiers, evidence_kind=evidence_kind, min_paired_runs=min_paired_runs,
-                                   noninferiority_margin=signed_margin, bootstrap_samples=bootstrap_samples)
+    decision = _claim_decision(
+        evidence_kind, len(pairs), min_paired_runs, quality_noninferior, statistical_noninferior,
+        input_reduced, successes, not invalid_tiers, n_clusters=boot["n_clusters"],
+        min_clusters=min_clusters, adequately_powered=pwr["adequately_powered"],
+    )
+    per_tier = _per_tier_breakdown(
+        pairs, invalid_tiers, evidence_kind=evidence_kind, min_paired_runs=min_paired_runs,
+        min_clusters=min_clusters, noninferiority_margin=signed_margin, bootstrap_samples=bootstrap_samples,
+    )
     return {
         "baseline": baseline_strategy,
         "treatment": treatment_strategy,
         "evidence_kind": evidence_kind,
+        "evidence_class": "synthetic" if evidence_kind == "fixture" else "provider_only",
         "paired_runs": len(pairs),
         "minimum_paired_runs": min_paired_runs,
+        "min_clusters": min_clusters,
         "baseline_successes": sum(item.success for item in baseline),
         "treatment_successes": sum(item.success for item in treatment),
         "baseline_quality_metrics": _quality_metrics(baseline),
@@ -985,7 +999,8 @@ def _per_success(rows):
 
 def _claim_decision(evidence_kind: str, paired_runs: int, min_paired_runs: int, quality_noninferior: bool,
                     statistical_noninferior: bool, input_reduced: bool, successes: bool,
-                    complete_pairs: bool) -> str:
+                    complete_pairs: bool, *, n_clusters: int, min_clusters: int,
+                    adequately_powered: bool) -> str:
     """The single ladder that turns paired evidence into a claim verdict.
 
     Shared by the overall comparison and every per-tier breakdown so the two can
@@ -996,6 +1011,10 @@ def _claim_decision(evidence_kind: str, paired_runs: int, min_paired_runs: int, 
         return "mechanism_only"
     if not complete_pairs:
         return "incomplete_pairs"
+    # For complete provider samples, power is a prerequisite for interpreting
+    # any observed effect. Counts, regressions and token deltas remain visible.
+    if n_clusters < max(2, min_clusters) or adequately_powered is not True:
+        return "insufficient_power"
     if paired_runs < min_paired_runs:
         return "insufficient_paired_runs"
     if not successes:
@@ -1010,7 +1029,7 @@ def _claim_decision(evidence_kind: str, paired_runs: int, min_paired_runs: int, 
 
 
 def _per_tier_breakdown(pairs: list[tuple[RunResult, RunResult]], invalid_tiers: set[str], *, evidence_kind: str, min_paired_runs: int,
-                        noninferiority_margin: float, bootstrap_samples: int) -> dict:
+                        min_clusters: int, noninferiority_margin: float, bootstrap_samples: int) -> dict:
     """Decide each task tier on its own evidence.
 
     The control tier isolates correctness (its haystack is empty, so it cannot
@@ -1050,8 +1069,11 @@ def _per_tier_breakdown(pairs: list[tuple[RunResult, RunResult]], invalid_tiers:
         quality_noninferior = successes and tier not in invalid_tiers and not regressions
         statistical_noninferior = ni["bootstrap_noninferior"]
         input_reduced = token_delta is not None and token_delta > 0
+        pwr = power_analysis(n_paired_tasks=ni["bootstrap"]["n_clusters"],
+                             target_margin=margin if margin > 0 else 0.02)
         summary[tier] = {
             "paired_runs": len(tier_pairs),
+            "min_clusters": min_clusters,
             "baseline_successes": sum(item.success for item in base),
             "treatment_successes": sum(item.success for item in treat),
             "observed_regressions": regressions,
@@ -1060,16 +1082,16 @@ def _per_tier_breakdown(pairs: list[tuple[RunResult, RunResult]], invalid_tiers:
             "statistical_noninferior": statistical_noninferior,
             "clustered_bootstrap": ni["bootstrap"],
             "mcnemar": ni["mcnemar"],
-            "power_analysis": power_analysis(
-                n_paired_tasks=ni["bootstrap"]["n_clusters"],
-                target_margin=margin if margin > 0 else 0.02,
-            ),
+            "power_analysis": pwr,
             "baseline_input_tokens": input_a,
             "treatment_input_tokens": input_c,
             "input_tokens_saved": token_delta,
             "input_token_reduction_ratio": None if not input_a or token_delta is None else token_delta / input_a,
-            "decision": _claim_decision(evidence_kind, len(tier_pairs), min_paired_runs, quality_noninferior,
-                                        statistical_noninferior, input_reduced, successes, tier not in invalid_tiers),
+            "decision": _claim_decision(
+                evidence_kind, len(tier_pairs), min_paired_runs, quality_noninferior, statistical_noninferior,
+                input_reduced, successes, tier not in invalid_tiers, n_clusters=ni["bootstrap"]["n_clusters"],
+                min_clusters=min_clusters, adequately_powered=pwr["adequately_powered"],
+            ),
         }
     return summary
 

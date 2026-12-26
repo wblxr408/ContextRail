@@ -297,6 +297,7 @@ def parser() -> argparse.ArgumentParser:
             sub.add_argument('--source',type=Path,help='Exact source under original enabled roots; host only')
             sub.add_argument('--input',type=Path,help='JSON read options or {ref,start,end} for processed content')
             sub.add_argument('--output',type=Path,help='Export managed Bridge recovery material')
+            sub.add_argument('--mask-policy', help='Inline JSON object with native history masking options')
         elif command=='workscene':
             sub.add_argument('--operation',choices=('read','error-history','attempt','declare','complete','reserve','started','partial','timed-out','recover','cancel','finished','export'),default='read')
             sub.add_argument('--epoch',type=int)
@@ -494,7 +495,7 @@ def parser() -> argparse.ArgumentParser:
                 sub.add_argument("--trust-attestation-reason", help="Explicit reason for attesting repository trust")
                 sub.add_argument("--claude-version", help="Optional Claude Code SemVer to check against CVE-2025-59536")
                 sub.add_argument("--codex-version", help="Optional Codex CLI SemVer to check against CVE-2025-61260")
-            sub.add_argument("--target-scope", choices=("user", "repo"), default=None, help="Host config scope: user-level (S4 safe default) or repo-local")
+            sub.add_argument("--target-scope", choices=("user", "repo"), default="user" if command == "client-apply" else None, help="Host config scope: user-level (S4 safe default) or repo-local")
             sub.add_argument("--user-home", type=Path, default=None, help="Explicit user home directory when applying/removing user-level host configs")
             sub.add_argument("--client", choices=("codex", "claude"), action="append")
         if command in ("search-indexed", "result-search"):
@@ -527,6 +528,18 @@ def project_command(args):
             data=json.loads(raw)
             if not isinstance(data,dict):raise ValueError()
         except (OSError,ValueError,UnicodeError):raise InvalidRequest('History input requires bounded JSON options') from None
+        if args.mask_policy is not None:
+            if 'mask_policy' in data or 'ref' in data:
+                raise InvalidRequest('Specify a single mask policy for a history read or export.')
+            try:
+                if len(args.mask_policy.encode('utf-8')) > 32768:
+                    raise ValueError()
+                policy = json.loads(args.mask_policy)
+                if not isinstance(policy, dict):
+                    raise ValueError()
+            except (ValueError, RecursionError):
+                raise InvalidRequest('--mask-policy requires a bounded JSON object.') from None
+            data['mask_policy'] = policy
         reader=NativeHistory(args.memory_home,args.workspace,args.client,args.native_session,source=args.source)
         data.setdefault('budget',args.response_bytes or 16384)
         try:output=reader.export_state(args.output,**data) if args.output else reader.get(**data) if 'ref' in data else reader.read(**data)
@@ -1129,7 +1142,7 @@ def main(argv: list[str] | None = None) -> int:
             print(canonical(report))
             return 1 if args.strict and not report["safe"] else 0
         elif args.command == "client-apply":
-            from .native_clients import apply_project_clients, install_clients
+            from .native_clients import install_clients
             clients = args.client or ("codex", "claude")
             trust_attestation = None
             if args.trust_attestation_actor is not None or args.trust_attestation_reason is not None:
@@ -1138,40 +1151,12 @@ def main(argv: list[str] | None = None) -> int:
                     "reason": args.trust_attestation_reason,
                     "workspace": str(args.workspace.resolve()),
                 }
-            s4_scoped = (
-                args.target_scope is not None
-                or args.user_home is not None
-                or args.allow_repo_local
-                or trust_attestation is not None
+            output = install_clients(
+                args.layout, args.workspace, clients=clients, adopt_layout=args.adopt_layout,
+                target_scope=args.target_scope, user_home=args.user_home,
+                allow_repo_local=args.allow_repo_local, trust_attestation=trust_attestation,
+                claude_version=args.claude_version, codex_version=args.codex_version,
             )
-            if s4_scoped and args.adopt_layout is None:
-                effective_scope = args.target_scope or (
-                    "repo" if (args.allow_repo_local or trust_attestation is not None) else "user"
-                )
-                output = install_clients(
-                    args.layout,
-                    args.workspace,
-                    clients=clients,
-                    target_scope=effective_scope,
-                    user_home=args.user_home,
-                    allow_repo_local=args.allow_repo_local,
-                    trust_attestation=trust_attestation,
-                    claude_version=args.claude_version,
-                    codex_version=args.codex_version,
-                )
-            else:
-                output = apply_project_clients(
-                    args.layout,
-                    args.workspace,
-                    clients=clients,
-                    adopt_layout=args.adopt_layout,
-                    target_scope=args.target_scope,
-                    user_home=args.user_home,
-                    allow_repo_local=True if args.allow_repo_local else None,
-                    trust_attestation=trust_attestation,
-                    claude_version=args.claude_version,
-                    codex_version=args.codex_version,
-                )
             print(canonical(output))
         elif args.command == "client-remove":
             from .native_clients import remove_project_clients, uninstall_clients

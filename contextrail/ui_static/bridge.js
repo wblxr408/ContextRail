@@ -75,7 +75,12 @@ function setHmacBadge(label, tone, detailText, rawObj) {
     byId('hmac-raw').textContent = '';
   }
 }
+// Receipt and signature checks may run concurrently. Invalidate both on
+// every selection, even if the user returns to the same bundle ID.
+let verifySeq = 0, hmacSeq = 0;
 function resetVerifyPanel(enabled) {
+  ++verifySeq;
+  ++hmacSeq;
   byId('verify-hmac-btn').disabled = !enabled;
   byId('verify-receipt-btn').disabled = !enabled;
   byId('receipt-nli-notice').hidden = true;
@@ -84,15 +89,19 @@ function resetVerifyPanel(enabled) {
   byId('receipt-verify-list').replaceChildren();
   if (!enabled) setHmacBadge('待选择版本', 'neutral', '选中交接版本后可核验 S7 HMAC-SHA256 签名。', null);
 }
-async function verifyHmac(bundleId, expectedGen) {
-  if (!bundleId) return;
+async function verifyHmac(selectedBundleId, expectedGen = detailGeneration) {
+  if (!selected || selectedBundleId !== selectedId || expectedGen !== detailGeneration) return;
+  const seq = ++hmacSeq;
+  const current = () => seq === hmacSeq && selectedBundleId === selectedId;
+  const body = { bundle: selectedBundleId };
+  const epoch = selected.expected_epoch ?? selected.epoch;
+  if (epoch != null) body.expected_epoch = epoch;
   const btn = byId('verify-hmac-btn');
   btn.disabled = true;
   setHmacBadge('核验中…', 'neutral', '正在检查 S7 HMAC-SHA256 签名…', null);
   try {
-    const res = await post('/api/bridge/verify-hmac', { bundle: bundleId });
-    if (expectedGen !== undefined && expectedGen !== detailGeneration) return;
-    if (bundleId !== selectedId) return;
+    const res = await post('/api/bridge/verify-hmac', body);
+    if (!current()) return;
     if (!res.signed) {
       setHmacBadge('未签名（历史包）', 'neutral', '未发现 bundle.hmac.json 签名文件；保留历史交接包只读兼容。', res);
     } else if (res.verified === true) {
@@ -103,26 +112,29 @@ async function verifyHmac(bundleId, expectedGen) {
       setHmacBadge('验签失败', 'contradicted', res.error || 'HMAC-SHA256 签名不匹配或交接包已被篡改。', res);
     }
   } catch (error) {
-    if (expectedGen === undefined || expectedGen === detailGeneration) {
+    if (current()) {
       setHmacBadge('核验出错', 'contradicted', String(error), null);
       say('error', String(error));
     }
   } finally {
-    if (bundleId === selectedId) btn.disabled = false;
+    if (current()) btn.disabled = false;
   }
 }
 async function verifyReceipt() {
-  if (!selectedId) return;
+  if (!selected || !selectedId) return;
   say('error', '');
   const raw = byId('receipt-input').value.trim();
   if (!raw) { say('error', '请先粘贴接收方 receipt.json 内容再执行 E1 机检。'); return; }
   let receipt;
   try { receipt = JSON.parse(raw); }
   catch (err) { say('error', 'receipt.json 格式无效：' + String(err)); return; }
+  const selectedBundleId = selectedId, seq = ++verifySeq;
+  const current = () => seq === verifySeq && selectedBundleId === selectedId;
   const btn = byId('verify-receipt-btn');
   btn.disabled = true;
   try {
-    const res = await post('/api/bridge/verify-receipt', { bundle: selectedId, receipt });
+    const res = await post('/api/bridge/verify-receipt', { bundle: selectedBundleId, receipt });
+    if (!current()) return;
     const nliPill = byId('receipt-nli-notice');
     nliPill.hidden = false;
     if (res.nli_available) {
@@ -175,9 +187,9 @@ async function verifyReceipt() {
     }
     if (!list.childElementCount) list.append(element('p', '当前作用域下没有可机检的有效要求。', 'panel-caption'));
   } catch (error) {
-    say('error', String(error));
+    if (current()) say('error', String(error));
   } finally {
-    if (selectedId) btn.disabled = false;
+    if (current()) btn.disabled = false;
   }
 }
 async function loadSource(name) {
@@ -204,8 +216,8 @@ async function loadBundle(id) {
     byId('copy-resume').disabled = byId('copy-path').disabled = false; requirements();
     resetVerifyPanel(true);
     byId('files').replaceChildren(...data.files.map(name => { const button = element('button',name); button.onclick = () => loadSource(name); return button; }));
-    const initial = ['START.md','STATE.md','state.md'].find(name => data.files.includes(name)); if (initial) await loadSource(initial);
     verifyHmac(id, generation);
+    const initial = ['START.md','STATE.md','state.md'].find(name => data.files.includes(name)); if (initial) await loadSource(initial);
   } catch (error) { if (generation === detailGeneration) { byId('goal').textContent = '所选版本当前不可读，请刷新档案。'; say('error',String(error)); } }
 }
 async function refresh() {

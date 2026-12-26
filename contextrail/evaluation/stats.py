@@ -358,7 +358,8 @@ def power_analysis(
     design_effect = 1.0 + (cluster_size - 1.0) * icc
     cluster_sd = paired_sd * math.sqrt(design_effect / cluster_size)
 
-    required_n = math.ceil((((z_alpha + z_beta) * cluster_sd) / margin) ** 2)
+    # Even a permissive margin cannot identify between-task variation from one cluster.
+    required_n = max(2, math.ceil((((z_alpha + z_beta) * cluster_sd) / margin) ** 2))
     if n_paired_tasks == 0:
         mde = None
         achieved_power = None

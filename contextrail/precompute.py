@@ -19,12 +19,13 @@ Design invariants:
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
 import re
 import sqlite3
 import time
+import weakref
 from typing import Any, Callable, Mapping
 
 from .context import Compiler
@@ -115,6 +116,11 @@ def default_cache_path(store: Store) -> Path | str:
     return ":memory:"
 
 
+# A reopened sidecar can reuse a live in-process Store. Never obtain an
+# authoritative database path from the untrusted derived cache itself.
+_LIVE_STORES = weakref.WeakValueDictionary()
+
+
 class PrecomputeCache:
     """Derived sidecar SQLite cache for L1 previews and candidate handoff previews."""
 
@@ -122,13 +128,15 @@ class PrecomputeCache:
         self,
         path: str | Path,
         *,
+        store: Store | None = None,
         max_l1_entries: int = 2000,
         max_handoff_entries: int = 64,
         clock: Callable[[], float] = time.time,
     ) -> None:
         integer(max_l1_entries, 1)
         integer(max_handoff_entries, 1)
-        self.path = str(path)
+        self.path = str(path) if str(path) == ":memory:" else str(Path(path).resolve())
+        self.store = store
         self.max_l1_entries = max_l1_entries
         self.max_handoff_entries = max_handoff_entries
         self.clock = clock
@@ -149,9 +157,20 @@ class PrecomputeCache:
             for stmt in _SIDECAR_SCHEMA.split(";"):
                 if stmt.strip():
                     self.db.execute(stmt)
+            # Legacy rows have no epoch. Leave them NULL so they always miss.
+            self.db.execute("BEGIN IMMEDIATE")
+            for table in ("l1_preview_cache", "handoff_preview_cache"):
+                if not any(r["name"] == "trust_generation" for r in self.db.execute(f"PRAGMA table_info({table})")):
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN trust_generation INTEGER")
+            self.db.commit()
         except BaseException:
             self.db.close()
             raise
+
+    def bind_store(self, store: Store) -> None:
+        self.store = store
+        if self.path != ":memory:":
+            _LIVE_STORES[self.path] = store
 
     def __enter__(self) -> "PrecomputeCache":
         return self
@@ -179,6 +198,7 @@ class PrecomputeCache:
         media_type: str,
         source_bytes: int,
         expires_at: float | None = None,
+        trust_generation: int | None = None,
     ) -> None:
         identifier(snapshot)
         identifier(budget_profile)
@@ -186,8 +206,8 @@ class PrecomputeCache:
         self.db.execute(
             "INSERT OR REPLACE INTO l1_preview_cache("
             "scope_key,snapshot,ref_name,ref_revision,ref_start,ref_end,ref_sha256,"
-            "budget_profile,l0_text,l1_text,media_type,source_bytes,created_at,expires_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "budget_profile,l0_text,l1_text,media_type,source_bytes,created_at,expires_at,trust_generation) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 scope.key,
                 snapshot,
@@ -203,6 +223,7 @@ class PrecomputeCache:
                 source_bytes,
                 now,
                 expires_at,
+                trust_generation,
             ),
         )
         self._prune_l1()
@@ -227,7 +248,7 @@ class PrecomputeCache:
         budget_profile: str = "default",
     ) -> tuple[str, str] | None:
         row = self.db.execute(
-            "SELECT l0_text, l1_text, expires_at FROM l1_preview_cache "
+            "SELECT l0_text, l1_text, expires_at, trust_generation FROM l1_preview_cache "
             "WHERE scope_key=? AND snapshot=? AND ref_name=? AND ref_revision=? "
             "AND ref_start=? AND ref_end=? AND ref_sha256=? AND budget_profile=?",
             (
@@ -262,6 +283,15 @@ class PrecomputeCache:
             )
             self._l1_misses += 1
             return None
+        store = self.store or _LIVE_STORES.get(self.path)
+        try:
+            if (store is None or row["trust_generation"] != store.trust_generation
+                    or store.is_artifact_quarantined(scope, ref.name, ref.revision)):
+                self._l1_misses += 1
+                return None
+        except (Unavailable, NotFound, IntegrityError, sqlite3.Error):
+            self._l1_misses += 1
+            return None
         self._l1_hits += 1
         return (row["l0_text"], row["l1_text"])
 
@@ -273,6 +303,7 @@ class PrecomputeCache:
         packet: Packet,
         *,
         task_version: int,
+        trust_generation: int | None = None,
         budget_profile: str = "default",
     ) -> None:
         identifier(snapshot)
@@ -284,8 +315,8 @@ class PrecomputeCache:
             "INSERT OR REPLACE INTO handoff_preview_cache("
             "scope_key,snapshot,session,budget_profile,budget,unit,task_version,"
             "packet_sha256,prefix_digest,stable_digest,packet_body,packet_units,"
-            "included_json,omitted_json,reserved,cache_key,target_json,created_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "included_json,omitted_json,reserved,cache_key,target_json,created_at,trust_generation) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 scope.key,
                 snapshot,
@@ -305,6 +336,7 @@ class PrecomputeCache:
                 packet.cache_key,
                 canonical(asdict(packet.target)),
                 now,
+                trust_generation,
             ),
         )
         count = self.db.execute("SELECT COUNT(*) FROM handoff_preview_cache").fetchone()[0]
@@ -337,6 +369,11 @@ class PrecomputeCache:
         # Verify snapshot currency & integrity against authoritative Store before serving!
         try:
             with store.read_transaction():
+                if row["trust_generation"] != store.trust_generation:
+                    raise StaleSnapshot("Trust changed since handoff preview was cached.")
+                included = tuple(Ref(**r) for r in json.loads(row["included_json"]))
+                if any(store.is_artifact_quarantined(scope, r.name, r.revision) for r in included):
+                    raise StaleSnapshot("Handoff preview contains quarantined evidence.")
                 task = store.task(scope)
                 if task["version"] != row["task_version"]:
                     raise StaleSnapshot("Task version advanced since handoff preview was cached.")
@@ -358,7 +395,6 @@ class PrecomputeCache:
             return None
         self._handoff_hits += 1
         target = Target(**json.loads(row["target_json"]))
-        included = tuple(Ref(**r) for r in json.loads(row["included_json"]))
         omitted = tuple(Ref(**r) for r in json.loads(row["omitted_json"]))
         return Packet(
             snapshot=snapshot,
@@ -467,6 +503,7 @@ class IdlePrecomputer:
             resolved = cache_path if cache_path is not None else default_cache_path(store)
             self.cache = PrecomputeCache(resolved, clock=store.clock)
             self._owns_cache = True
+        self.cache.bind_store(store)
 
     def __enter__(self) -> "IdlePrecomputer":
         return self
@@ -510,6 +547,7 @@ class IdlePrecomputer:
 
         with self.store.read_transaction():
             self.store.session(self.scope, self.session)
+            generation = self.store.trust_generation
             task_version_before = self.store.task(self.scope)["version"]
             state = self.store.load_snapshot(self.scope, self.snapshot, require_current=True)
             entries = list(state["evidence"])
@@ -560,6 +598,7 @@ class IdlePrecomputer:
                         l1_text=l1,
                         media_type=artifact.media_type,
                         source_bytes=len(artifact.content),
+                        trust_generation=generation,
                     )
                     l1_computed += 1
 
@@ -586,6 +625,7 @@ class IdlePrecomputer:
                         self.session,
                         pkt,
                         task_version=task_version_before,
+                        trust_generation=generation,
                         budget_profile=self.budget_profile,
                     )
                     handoff_precompiled = True
@@ -815,6 +855,9 @@ class WarmedPage:
     expires_at: float | None
     warmed_at: float
     locations: tuple[TraceLocation, ...] = ()
+    trust_generation: int | None = None
+    store_ref: weakref.ReferenceType[Store] | None = field(default=None, compare=False, repr=False)
+    scope: Scope | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -864,15 +907,29 @@ class WarmPageCache:
         self._bytes += page.size
         return True
 
-    def get(self, scope_key: str, name: str, revision: int) -> WarmedPage | None:
+    def get(self, scope_key: str, name: str, revision: int, *, store: Store | None = None) -> WarmedPage | None:
         key = (scope_key, name, revision)
         page = self._entries.get(key)
-        if page is not None:
-            self._entries.move_to_end(key)
+        if page is None:
+            return None
+        owner = page.store_ref() if page.store_ref is not None else None
+        if store is not None and store is not owner:
+            return None
+        if page.store_ref is not None:
+            try:
+                valid = (owner is not None and page.scope is not None
+                         and page.trust_generation == owner.trust_generation
+                         and not owner.is_artifact_quarantined(page.scope, name, revision))
+            except (Unavailable, NotFound, IntegrityError, sqlite3.Error):
+                valid = False
+            if not valid:
+                self.invalidate(*key)
+                return None
+        self._entries.move_to_end(key)
         return page
 
     def contains(self, scope_key: str, ref: Ref) -> bool:
-        return (scope_key, ref.name, ref.revision) in self._entries
+        return self.get(scope_key, ref.name, ref.revision) is not None
 
     def invalidate(self, scope_key: str, name: str, revision: int | None = None) -> int:
         removed = 0
@@ -1002,6 +1059,7 @@ class SpeculativePrefetcher:
 
         with self.store.read_transaction():
             self.store._task(self.scope)
+            generation = self.store.trust_generation
             heads = {
                 row["name"]: int(row["revision"])
                 for row in self.store.db.execute(
@@ -1043,8 +1101,9 @@ class SpeculativePrefetcher:
                 if meta["size"] > self.max_file_bytes:
                     skipped.append(ref)
                     continue
-                existing = self.warm_cache.get(self.scope.key, ref.name, ref.revision)
-                if existing is not None and existing.sha256 == meta["sha256"]:
+                existing = self.warm_cache.get(self.scope.key, ref.name, ref.revision, store=self.store)
+                if (existing is not None and existing.trust_generation == generation
+                        and existing.sha256 == meta["sha256"]):
                     already_warm.append(ref)
                     continue
                 try:
@@ -1070,6 +1129,9 @@ class SpeculativePrefetcher:
                     taint=artifact.taint,
                     expires_at=meta["expires"],
                     warmed_at=self.store.clock(),
+                    store_ref=weakref.ref(self.store),
+                    scope=self.scope,
+                    trust_generation=generation,
                     locations=tuple(by_ref_locations[ref]),
                 )
                 if self.warm_cache.put(page):
@@ -1097,7 +1159,7 @@ class SpeculativePrefetcher:
         ).fetchone()
 
     def _verify_warm_page(self, ref: Ref, *, require_current_head: bool = False) -> WarmedPage | None:
-        page = self.warm_cache.get(self.scope.key, ref.name, ref.revision)
+        page = self.warm_cache.get(self.scope.key, ref.name, ref.revision, store=self.store)
         if page is None:
             return None
         meta = self._fetch_artifact_meta(ref)
@@ -1231,7 +1293,7 @@ class SpeculativePrefetcher:
         }
 
     def is_warm(self, ref: Ref) -> bool:
-        return self.warm_cache.contains(self.scope.key, ref)
+        return self.warm_cache.get(self.scope.key, ref.name, ref.revision, store=self.store) is not None
 
     def stats(self) -> dict[str, Any]:
         return {

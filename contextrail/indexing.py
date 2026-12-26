@@ -10,7 +10,7 @@ indexing combining identifier-split BM25 and a companion trigram index) and E7
 from __future__ import annotations
 
 import ast
-from contextlib import closing, nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -20,7 +20,7 @@ import weakref
 
 from .chunking import StructuralChunker, uncovered_spans
 from .errors import BudgetExceeded, InvalidRequest, NotFound, Unavailable
-from .models import Ref, canonical, integer, unicode_text
+from .models import Ref, canonical, digest, integer, unicode_text
 
 
 INDEXER = "lexical-spans-v4"
@@ -87,64 +87,73 @@ def _sidecar_path(main_path: str) -> Path | None:
     return p.with_name(p.name + ".derived_idx.sqlite3")
 
 
-def _hook_store_close(store) -> None:
-    if getattr(store, "_derived_close_hooked", False):
-        return
-    orig_close = store.close
+def _prepare_mapping(db, table):
+    """Backfill existing FTS metadata once, without reading any original blobs."""
+    exists = db.execute("SELECT 1 FROM sqlite_master WHERE name='span_rowids'").fetchone()
+    db.execute("CREATE TABLE IF NOT EXISTS span_rowids("
+               "fts_rowid INTEGER PRIMARY KEY,scope TEXT NOT NULL,name TEXT NOT NULL,revision INTEGER NOT NULL)")
+    db.execute("CREATE INDEX IF NOT EXISTS span_revision ON span_rowids(scope,name,revision)")
+    if not exists:
+        db.execute(f"INSERT INTO span_rowids SELECT rowid,scope,name,revision FROM {table}")
 
-    def _close_with_sidecar() -> None:
-        conn = getattr(store, "_derived_index_conn", None)
-        store._derived_index_conn = None
-        _safe_close(conn)
-        orig_close()
 
-    store.close = _close_with_sidecar
-    store._derived_close_hooked = True
+def _delete_spans(db, table, scope_key, name=None, revision=None):
+    condition = "scope=?"
+    args = [scope_key]
+    if name is not None:
+        condition += " AND name=?"
+        args.append(name)
+    if revision is not None:
+        condition += " AND revision=?"
+        args.append(revision)
+    db.execute(f"DELETE FROM {table} WHERE rowid IN (SELECT fts_rowid FROM span_rowids WHERE {condition})", args)
+    db.execute(f"DELETE FROM span_rowids WHERE {condition}", args)
+
+
+def _insert_spans(db, table, rows):
+    for row in rows:
+        rowid = db.execute(f"INSERT INTO {table} VALUES({','.join('?' for _ in row)})", row).lastrowid
+        db.execute("INSERT INTO span_rowids VALUES(?,?,?,?)", (rowid, *row[:3]))
 
 
 def _ensure_sidecar(store) -> sqlite3.Connection | None:
-    """Open or reuse the derived WAL/NORMAL/MEMORY trigram SQLite sidecar.
-
-    Never touches ``store.db`` durability settings (which stay ``synchronous=FULL``).
-    """
-    existing = getattr(store, "_derived_index_conn", None)
-    if existing is not None:
-        try:
-            existing.execute("SELECT 1")
-            return existing
-        except sqlite3.Error:
-            _safe_close(existing)
-            store._derived_index_conn = None
-
-    if not getattr(store, "fts_available", False):
-        store.trigram_available = False
+    if getattr(store, "readonly", False):
+        return store.readonly_sidecar()
+    if not store.fts_available:
         return None
-
-    main_path = _main_db_path(store.db)
-    sc_path = _sidecar_path(main_path)
-    conn: sqlite3.Connection | None = None
+    if store._derived_index_conn is not None:
+        return store._derived_index_conn
+    sc_path = _sidecar_path(_main_db_path(store.db))
+    conn = None
     try:
-        if sc_path is not None:
-            conn = sqlite3.connect(str(sc_path), timeout=5, isolation_level=None)
-            conn.execute("PRAGMA journal_mode=WAL")
-        else:
-            conn = sqlite3.connect(":memory:", isolation_level=None)
+        conn = sqlite3.connect(str(sc_path) if sc_path else ":memory:", timeout=5, isolation_level=None)
         conn.row_factory = sqlite3.Row
+        if sc_path and conn.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+            conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA temp_store=MEMORY")
-        conn.execute("PRAGMA busy_timeout=5000")
         conn.execute("PRAGMA cache_size=-8000")
-        conn.execute(TRIGRAM_SCHEMA)
-    except sqlite3.Error:
+        # Bootstrap an empty schema only. Existing generations are never edited
+        # on open. A pre-journal sidecar is migrated by the first committed replay.
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_trigram_fts'").fetchone():
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                conn.execute(TRIGRAM_SCHEMA)
+                _prepare_mapping(conn, "evidence_trigram_fts")
+                conn.execute(_APPLIED_SCHEMA)
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
+    except sqlite3.Error as exc:
         _safe_close(conn)
+        store._trigram_error = str(exc)
         store.trigram_available = False
         return None
 
     store._derived_index_conn = conn
-    store._derived_index_path = str(sc_path) if sc_path is not None else ":memory:"
+    store._derived_index_path = str(sc_path) if sc_path else ":memory:"
     store.trigram_available = True
-    _hook_store_close(store)
-    weakref.finalize(store, _safe_close, conn)
     return conn
 
 
@@ -173,30 +182,102 @@ def _open_readonly_sidecar(store) -> sqlite3.Connection | None:
 
 
 def derived_index_info(store) -> dict:
-    """Inspect active derived index sidecar PRAGMAs and main Store durability."""
-    store_sync = store.db.execute("PRAGMA synchronous").fetchone()[0]
-    conn = getattr(store, "_derived_index_conn", None)
-    if conn is None:
-        conn = _ensure_sidecar(store)
-    if conn is None:
-        return {
-            "trigram_available": False,
-            "path": None,
-            "journal_mode": None,
-            "synchronous": None,
-            "temp_store": None,
-            "busy_timeout": None,
-            "store_synchronous": store_sync,
-        }
+    """Inspect the derived database without granting read workers write access."""
+    conn = _ensure_sidecar(store)
+    health = _sidecar_health(store, conn)
     return {
-        "trigram_available": bool(getattr(store, "trigram_available", False)),
+        **health,
+        "trigram_available": health["available"],
         "path": getattr(store, "_derived_index_path", None),
-        "journal_mode": conn.execute("PRAGMA journal_mode").fetchone()[0],
-        "synchronous": conn.execute("PRAGMA synchronous").fetchone()[0],
-        "temp_store": conn.execute("PRAGMA temp_store").fetchone()[0],
-        "busy_timeout": conn.execute("PRAGMA busy_timeout").fetchone()[0],
-        "store_synchronous": store_sync,
+        "journal_mode": conn.execute("PRAGMA journal_mode").fetchone()[0] if conn else None,
+        "synchronous": conn.execute("PRAGMA synchronous").fetchone()[0] if conn else None,
+        "temp_store": conn.execute("PRAGMA temp_store").fetchone()[0] if conn else None,
+        "busy_timeout": conn.execute("PRAGMA busy_timeout").fetchone()[0] if conn else None,
+        "store_synchronous": store.db.execute("PRAGMA synchronous").fetchone()[0],
     }
+
+
+_APPLIED_SCHEMA = ("CREATE TABLE IF NOT EXISTS trigram_applied("
+                   "id INTEGER PRIMARY KEY CHECK(id=1),origin TEXT NOT NULL,sequence INTEGER NOT NULL)")
+
+
+def _generation(db):
+    return db.execute("SELECT origin,(SELECT coalesce(max(sequence),0) FROM trigram_changes) "
+                      "FROM trigram_origin").fetchone()
+
+
+def _applied(conn, origin):
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='trigram_applied'").fetchone():
+        return -1
+    row = conn.execute("SELECT origin,sequence FROM trigram_applied WHERE id=1").fetchone()
+    if row is None:
+        return 0
+    return row["sequence"] if row["origin"] == origin else -1
+
+
+def _sidecar_health(store, conn):
+    state = "missing"
+    if conn is not None:
+        try:
+            origin, wanted = _generation(store.db)
+            state = "current" if _applied(conn, origin) == wanted else "stale"
+            if getattr(store, "_trigram_error", None):
+                state = "error"
+        except sqlite3.Error:
+            state = "error"
+    elif getattr(store, "_trigram_error", None):
+        state = "error"
+    return dict(available=conn is not None, complete=state == "current", status=state,
+                stale=state != "current", degraded=state != "current")
+
+
+def _prepare_journal(store, reset):
+    db = store.db
+    if reset:
+        db.execute("DROP TABLE IF EXISTS span_rowids")
+    _prepare_mapping(db, "evidence_fts")
+    # One latest change per name, retained after replay. A missing sidecar can
+    # restart at sequence zero. A transaction rollback also rolls back its cursor.
+    db.execute("CREATE TABLE IF NOT EXISTS trigram_changes("
+               "sequence INTEGER PRIMARY KEY AUTOINCREMENT,scope TEXT NOT NULL,name TEXT NOT NULL,"
+               "revision INTEGER NOT NULL,UNIQUE(scope,name))")
+    db.execute("CREATE TABLE IF NOT EXISTS trigram_origin(origin TEXT PRIMARY KEY)")
+    if reset or not db.execute("SELECT 1 FROM trigram_origin").fetchone():
+        db.execute("DELETE FROM trigram_origin")
+        db.execute("INSERT INTO trigram_origin VALUES(hex(randomblob(16)))")
+        db.execute("INSERT OR REPLACE INTO trigram_changes(scope,name,revision) "
+                   "SELECT scope,name,revision FROM evidence_index_state")
+
+    db.execute("CREATE TABLE IF NOT EXISTS index_objectives(scope TEXT PRIMARY KEY, objective_hash TEXT NOT NULL)")
+    db.execute("CREATE INDEX IF NOT EXISTS changed_objectives ON index_objectives(scope) WHERE objective_hash=''")
+    db.execute("INSERT OR IGNORE INTO index_objectives SELECT scope,'' FROM tasks")
+    # TEMP triggers belong to this connection and never alter the core schema
+    # or recovery/export contract. The transaction wrapper consumes dirty scopes.
+    for action, event in (("new", "INSERT"), ("changed", "UPDATE OF objective")):
+        db.execute(f"CREATE TEMP TRIGGER IF NOT EXISTS objective_{action} AFTER {event} ON main.tasks "
+                   "BEGIN INSERT OR REPLACE INTO index_objectives VALUES(new.scope,''); END")
+    _refresh_objectives(store)
+
+
+def _hook_transactions(store):
+    # Store owns commits. Wrap this instance only, retaining its lease checks,
+    # rollback semantics and connection lifetime. Never publish on an exception.
+    if getattr(store, "_index_transaction_hooked", False):
+        return
+    owner = weakref.ref(store)
+    original = weakref.WeakMethod(store.transaction)
+
+    @contextmanager
+    def transaction():
+        current = owner()
+        with original()():
+            yield
+            if current.fts_available:
+                _refresh_objectives(current)
+        _reconcile(current)
+
+    store.transaction = transaction
+    store._index_transaction_hooked = True
 
 
 def _fts_column_names(db: sqlite3.Connection) -> tuple[str, ...]:
@@ -236,7 +317,9 @@ def initialize(store):
         (INDEXER,),
     )
     if store.fts_available:
+        _prepare_journal(store, existing is None or existing[0] != expected_sql)
         _ensure_sidecar(store)
+        _hook_transactions(store)
     else:
         store.trigram_available = False
 
@@ -461,26 +544,19 @@ def _search_trigram(
     *,
     within: tuple[Ref, ...] | None = None,
     now: float,
-    limit: int = 200,
+    limit: int | None = None,
 ) -> list[dict]:
     """Query the derived WAL trigram sidecar and verify every candidate against authoritative Store tables."""
     if not terms:
         return []
     match_expr = " AND ".join(_quote_trigram_phrase(t) for t in terms[:8])
 
-    existing_conn = getattr(store, "_derived_index_conn", None)
-    opened_ro: sqlite3.Connection | None = None
-    if existing_conn is not None:
-        conn = existing_conn
-    else:
-        opened_ro = _open_readonly_sidecar(store)
-        conn = opened_ro
+    conn = _ensure_sidecar(store)
     if conn is None:
         return []
-
     w = ",".join(str(x) for x in TRIGRAM_BM25_WEIGHTS)
     sql = (
-        f"SELECT scope,name,revision,start_byte,end_byte,source_sha256,path,"
+        "SELECT name,revision,start_byte,end_byte,source_sha256,path,"
         f"bm25(evidence_trigram_fts,{w}) AS score "
         "FROM evidence_trigram_fts WHERE evidence_trigram_fts MATCH ? AND scope=?"
     )
@@ -489,44 +565,56 @@ def _search_trigram(
         sql += " AND (" + " OR ".join("(name=? AND revision=?)" for _ in within) + ")"
         for ref in within:
             q_args.extend((ref.name, ref.revision))
-    sql += " ORDER BY score, name, start_byte LIMIT ?"
-    q_args.append(limit)
 
+    # Pin the watermark and MATCH to the same WAL snapshot. The primary view
+    # can be newer during publication or older if it also runs in WAL mode.
+    origin, wanted = _generation(store.db)
+    own_read = not conn.in_transaction
+    if own_read:
+        conn.execute("BEGIN")
     try:
-        candidates = conn.execute(sql, q_args).fetchall()
-    except sqlite3.Error:
-        return []
+        applied = _applied(conn, origin)
+        if applied < 0 or applied > wanted:
+            candidates, applied = [], 0
+        else:
+            candidates = [dict(row) for row in conn.execute(sql, q_args)]
     finally:
-        if opened_ro is not None:
-            _safe_close(opened_ro)
+        if own_read:
+            conn.rollback()
 
-    if not candidates:
-        return []
+    if applied < wanted:
+        dirty = dict(store.db.execute(
+            "SELECT name,revision FROM trigram_changes WHERE sequence>? AND scope=?", (applied, scope_key)
+        ))
+        # Even the same revision can have a changed directory label or task title.
+        candidates = [candidate for candidate in candidates if candidate["name"] not in dirty]
+        needles = [term.casefold() for term in terms[:8]]
+        for name, revision in dirty.items():
+            if within is not None and Ref(name, revision) not in within:
+                continue
+            for row in _trigram_rows(store, scope_key, name, revision):
+                fields = [value.casefold() for value in row[7:]]
+                if all(any(needle in field for field in fields) for needle in needles):
+                    candidates.append(dict(name=name, revision=revision, start_byte=row[3], end_byte=row[4],
+                                           source_sha256=row[5], path=row[6], score=-1e-6))
 
-    # Verify every candidate against authoritative current Store state inside caller's read_transaction.
-    verified: list[dict] = []
+    verified, live = [], {}
     for row in candidates:
-        auth = store.db.execute(
-            "SELECT 1 FROM heads h "
-            "JOIN artifacts a ON a.scope=h.scope AND a.name=h.name AND a.revision=h.revision "
-            "JOIN evidence_index_state s ON s.scope=h.scope AND s.name=h.name AND s.revision=h.revision "
-            "WHERE h.scope=? AND h.name=? AND h.revision=? AND a.sha256=? "
-            "AND s.source_sha256=a.sha256 AND s.status='indexed' AND s.indexer=? "
-            "AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?)",
-            (scope_key, row["name"], row["revision"], row["source_sha256"], INDEXER, now),
-        ).fetchone()
-        if auth is None:
-            continue
-        verified.append({
-            "name": row["name"],
-            "revision": row["revision"],
-            "start_byte": row["start_byte"],
-            "end_byte": row["end_byte"],
-            "source_sha256": row["source_sha256"],
-            "path": row["path"],
-            "score": float(row["score"]),
-        })
-    return verified
+        key = (row["name"], row["revision"], row["source_sha256"])
+        if key not in live:
+            live[key] = store.db.execute(
+                "SELECT 1 FROM heads h "
+                "JOIN artifacts a ON a.scope=h.scope AND a.name=h.name AND a.revision=h.revision "
+                "JOIN evidence_index_state s ON s.scope=h.scope AND s.name=h.name AND s.revision=h.revision "
+                "WHERE h.scope=? AND h.name=? AND h.revision=? AND a.sha256=? "
+                "AND s.source_sha256=a.sha256 AND s.status='indexed' AND s.indexer=? "
+                "AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?)",
+                (scope_key, *key, INDEXER, now),
+            ).fetchone() is not None
+        if live[key]:
+            verified.append(row)
+    verified.sort(key=lambda row: (row["score"], row["name"], row["start_byte"]))
+    return verified[:limit]
 
 
 def _suggestions(store, scope, word, joins, args):
@@ -537,33 +625,41 @@ def _suggestions(store, scope, word, joins, args):
     grams = _grams(word)
     match = " OR ".join([f'"{_term(word)}"*', *(f'"{_term(gram, "g")}"' for gram in grams)])
     rows = store.db.execute(
-        "SELECT evidence_fts.*" + joins +
+        "SELECT evidence_fts.name,evidence_fts.revision,start_byte,end_byte" + joins +
         " ORDER BY bm25(evidence_fts),evidence_fts.name,evidence_fts.start_byte LIMIT 24",
         (*args[:3], match, *args[4:]),
-    ).fetchall()
+    )
+    sources = {}
+    for name, revision, start, end in rows:
+        sources.setdefault(Ref(name, revision), []).append((start, end))
     candidates, compared = [], set()
-    for row in rows:
-        source = Ref(row["name"], row["revision"], row["start_byte"], row["end_byte"])
-        text = store.get(scope, source).content.decode("utf-8")
-        for start, end, token in lexical_tokens(text):
-            spelling = text[start:end]
-            if token in compared or token == word or not _FUZZY_WORD.fullmatch(token) or spelling.isupper():
-                continue
-            prefix = token.startswith(word)
-            if not prefix and (abs(len(word) - len(token)) > 2 or not any(gram in token for gram in grams)):
-                continue
+    for source, ranges in sources.items():
+        if store.is_artifact_quarantined(scope, source.name, source.revision):
+            continue
+        content = store.get(scope, source).content
+        for left, right in ranges:
+            text = content[left:right].decode("utf-8")
+            for start, end, token in lexical_tokens(text):
+                spelling = text[start:end]
+                if token in compared or token == word or not _FUZZY_WORD.fullmatch(token) or spelling.isupper():
+                    continue
+                prefix = token.startswith(word)
+                if not prefix and (abs(len(word) - len(token)) > 2 or not any(gram in token for gram in grams)):
+                    continue
+                if len(compared) == 512:
+                    break
+                compared.add(token)
+                ratio = SequenceMatcher(None, word, token, autojunk=False).ratio()
+                if not prefix and ratio < 0.75:
+                    continue
+                begin = left + len(text[:start].encode("utf-8"))
+                ref = Ref(source.name, source.revision, begin, begin + len(spelling.encode("utf-8")))
+                candidates.append((not prefix, -ratio, token, {
+                    "text": spelling, "reason": "identifier_prefix" if prefix else "similar_spelling",
+                    "ref": asdict(ref),
+                }))
             if len(compared) == 512:
                 break
-            compared.add(token)
-            ratio = SequenceMatcher(None, word, token, autojunk=False).ratio()
-            if not prefix and ratio < 0.75:
-                continue
-            begin = source.start + len(text[:start].encode("utf-8"))
-            ref = Ref(source.name, source.revision, begin, begin + len(spelling.encode("utf-8")))
-            candidates.append((not prefix, -ratio, token, {
-                "text": spelling, "reason": "identifier_prefix" if prefix else "similar_spelling",
-                "ref": asdict(ref),
-            }))
         if len(compared) == 512:
             break
     return [item[-1] for item in sorted(candidates)[:5]]
@@ -607,27 +703,118 @@ def _state(store, scope_key, name, revision, sha, status, reason, spans=0):
     )
 
 
-def _sidecar_delete(store, scope_key: str, name: str | None = None, revision: int | None = None) -> None:
-    conn = getattr(store, "_derived_index_conn", None)
-    if conn is None:
+def _mark_changed(db, scope_key, name, revision):
+    db.execute("INSERT OR REPLACE INTO trigram_changes(scope,name,revision) VALUES(?,?,?)",
+               (scope_key, name, revision))
+
+
+def _refresh_objectives(store):
+    """Recompute just the contextual column, without re-reading artifact bodies."""
+    db = store.db
+    changed = db.execute("SELECT scope FROM index_objectives WHERE objective_hash=''").fetchall()
+    for (scope_key,) in changed:
+        objective = db.execute("SELECT objective FROM tasks WHERE scope=?", (scope_key,)).fetchone()[0]
+        _, encoded, anchors = _task_title_fields(store, scope_key)
+        rows = db.execute(
+            "SELECT f.rowid,f.name,f.revision,f.title,f.file_path,f.symbols,f.terms,f.task_title "
+            "FROM span_rowids m JOIN evidence_fts f ON f.rowid=m.fts_rowid WHERE m.scope=?",
+            (scope_key,),
+        )
+        updates, affected = [], set()
+        for row in rows:
+            linked = _span_matches_task_context(anchors, " ".join(row[3:7]))
+            new_title = encoded if linked else ""
+            if new_title != row["task_title"]:
+                updates.append((new_title, row["rowid"]))
+                affected.add((row["name"], row["revision"]))
+        db.executemany("UPDATE evidence_fts SET task_title=? WHERE rowid=?", updates)
+        for name, revision in affected:
+            _mark_changed(db, scope_key, name, revision)
+        db.execute("UPDATE index_objectives SET objective_hash=? WHERE scope=?",
+                   (digest(objective.encode()), scope_key))
+
+
+def _trigram_rows(store, scope_key, name, revision):
+    """Recover a committed projection from the exact lexical spans, one blob at a time."""
+    db = store.db
+    source = db.execute(
+        "SELECT a.sha256,a.media_type,b.content,t.objective,d.path FROM evidence_index_state s "
+        "JOIN artifacts a USING(scope,name,revision) JOIN heads h USING(scope,name,revision) "
+        "JOIN blobs b ON b.scope=a.scope AND b.sha256=a.sha256 JOIN tasks t ON t.scope=a.scope "
+        "LEFT JOIN directory_files d ON d.scope=a.scope AND d.name=a.name "
+        "WHERE s.scope=? AND s.name=? AND s.revision=? AND s.status='indexed' "
+        "AND s.source_sha256=a.sha256 AND a.invalidated=0 LIMIT 1",
+        (scope_key, name, revision),
+    ).fetchone()
+    if source is None:
+        return
+    logical = (source["path"] or name).replace("\\", "/")
+    title = _REQ_ID_RE.sub(" ", source["objective"]).strip()
+    for start, end, path, linked in db.execute(
+        "SELECT f.start_byte,f.end_byte,f.path,f.task_title FROM span_rowids m "
+        "JOIN evidence_fts f ON f.rowid=m.fts_rowid WHERE m.scope=? AND m.name=? AND m.revision=?",
+        (scope_key, name, revision),
+    ):
+        body = source["content"][start:end].decode("utf-8")
+        yield (scope_key, name, revision, start, end, source["sha256"], path, logical,
+               _extract_symbols_plain(body, path, name, source["media_type"]),
+               _extract_requirement_ids_plain(body, name, source["path"]), title if linked else "", body)
+
+
+def _reconcile(store):
+    """Publish committed changes only. Failed replays leave the old watermark intact."""
+    if store.db.in_transaction or getattr(store, "readonly", False) or not store.fts_available:
+        return
+    sc = _ensure_sidecar(store)
+    if sc is None:
         return
     try:
-        if name is None:
-            conn.execute("DELETE FROM evidence_trigram_fts WHERE scope=?", (scope_key,))
-        elif revision is None:
-            conn.execute("DELETE FROM evidence_trigram_fts WHERE scope=? AND name=?", (scope_key, name))
-        else:
-            conn.execute("DELETE FROM evidence_trigram_fts WHERE scope=? AND name=? AND revision=?", (scope_key, name, revision))
-    except sqlite3.Error:
-        pass
+        origin, wanted = _generation(store.db)
+        if _applied(sc, origin) == wanted and not getattr(store, "_trigram_error", None):
+            return
+        # A contended derived database must not stall a completed primary write.
+        timeout = sc.execute("PRAGMA busy_timeout").fetchone()[0]
+        try:
+            sc.execute("PRAGMA busy_timeout=0")
+            sc.execute("BEGIN IMMEDIATE")
+        finally:
+            sc.execute(f"PRAGMA busy_timeout={timeout}")
+        try:
+            # Lock the publisher first, then take a *new* committed read snapshot.
+            # Another writer may already have replayed these changes.
+            with store.read_transaction():
+                origin, wanted = _generation(store.db)
+                applied = _applied(sc, origin)
+                if applied < 0 or applied > wanted:
+                    # Unversioned, foreign or restored sidecar. Reset only inside
+                    # this atomic replacement, preserving readers of the old WAL.
+                    sc.execute("DROP TABLE IF EXISTS evidence_trigram_fts")
+                    sc.execute("DROP TABLE IF EXISTS span_rowids")
+                    sc.execute(TRIGRAM_SCHEMA)
+                    _prepare_mapping(sc, "evidence_trigram_fts")
+                    sc.execute(_APPLIED_SCHEMA)
+                    applied = 0
+                for scope_key, name, revision in store.db.execute(
+                    "SELECT scope,name,revision FROM trigram_changes WHERE sequence>? ORDER BY sequence",
+                    (applied,),
+                ):
+                    _delete_spans(sc, "evidence_trigram_fts", scope_key, name)
+                    _insert_spans(sc, "evidence_trigram_fts", _trigram_rows(store, scope_key, name, revision))
+                sc.execute("INSERT OR REPLACE INTO trigram_applied VALUES(1,?,?)", (origin, wanted))
+            sc.commit()
+            store._trigram_error = None
+        except BaseException:
+            sc.rollback()
+            raise
+    except sqlite3.Error as exc:
+        store._trigram_error = str(exc)
 
 
 def update(store, scope_key, name, revision, sha, content, media_type):
-    if store.fts_available:
-        store.db.execute("DELETE FROM evidence_fts WHERE scope=? AND name=?", (scope_key, name))
-        _sidecar_delete(store, scope_key, name)
     if not store.fts_available:
         return _state(store, scope_key, name, revision, sha, "pending", "fts5_unavailable")
+    _delete_spans(store.db, "evidence_fts", scope_key, name)
+    _mark_changed(store.db, scope_key, name, revision)
     if len(content) > MAX_INPUT:
         return _state(store, scope_key, name, revision, sha, "pending", "source_over_16mib")
     try:
@@ -643,11 +830,10 @@ def update(store, scope_key, name, revision, sha, content, media_type):
     if source:
         spans = [span for span in spans if span[0] == span[1] or content[span[0]:span[1]].strip()]
     title = _source_title(name, source_path) if source_path else _encoded(name, include_fuzzy=False)
-    plain_file_path, enc_file_path = _file_path_fields(name, source_path)
-    plain_task_title, enc_task_title, task_anchors = _task_title_fields(store, scope_key)
+    _, enc_file_path = _file_path_fields(name, source_path)
+    _, enc_task_title, task_anchors = _task_title_fields(store, scope_key)
 
     fts_rows = []
-    trigram_rows = []
     for start, end, path, raw_text, enc_terms in spans:
         plain_symbols = _extract_symbols_plain(raw_text, path, name, media_type)
         enc_symbols = _encoded(plain_symbols, include_fuzzy=False) if plain_symbols else ""
@@ -656,70 +842,35 @@ def update(store, scope_key, name, revision, sha, content, media_type):
         task_linked = _span_matches_task_context(
             task_anchors, f"{title} {enc_file_path} {enc_symbols} {enc_terms}"
         )
-        span_enc_task = enc_task_title if task_linked else ""
-        span_plain_task = plain_task_title if task_linked else ""
         fts_rows.append((
             scope_key, name, revision, start, end, sha, path,
-            title, enc_file_path, enc_symbols, enc_reqs, span_enc_task, enc_terms,
+            title, enc_file_path, enc_symbols, enc_reqs, enc_task_title if task_linked else "", enc_terms,
         ))
-        trigram_rows.append((
-            scope_key, name, revision, start, end, sha, path,
-            plain_file_path, plain_symbols, plain_reqs, span_plain_task, raw_text,
-        ))
-
-    store.db.executemany(
-        "INSERT INTO evidence_fts(scope,name,revision,start_byte,end_byte,source_sha256,path,"
-        "title,file_path,symbols,requirement_ids,task_title,terms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        fts_rows,
-    )
+    _insert_spans(store.db, "evidence_fts", fts_rows)
     _state(store, scope_key, name, revision, sha, "indexed", "", len(spans))
-
-    sc = _ensure_sidecar(store)
-    if sc is not None and trigram_rows:
-        try:
-            with sc:
-                sc.execute("DELETE FROM evidence_trigram_fts WHERE scope=? AND name=?", (scope_key, name))
-                sc.executemany(
-                    "INSERT INTO evidence_trigram_fts(scope,name,revision,start_byte,end_byte,source_sha256,path,"
-                    "file_path,symbols,requirement_ids,task_title,body) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                    trigram_rows,
-                )
-        except sqlite3.Error:
-            pass
 
 
 def label_source(store, scope_key, name, path, content):
-    if store.fts_available:
-        plain_file_path, enc_file_path = _file_path_fields(name, path)
-        store.db.execute(
-            "UPDATE evidence_fts SET title=?, file_path=? WHERE scope=? AND name=?",
-            (_source_title(name, path), enc_file_path, scope_key, name),
-        )
-        rows = store.db.execute(
-            "SELECT rowid,start_byte,end_byte FROM evidence_fts WHERE scope=? AND name=?",
-            (scope_key, name),
-        ).fetchall()
-        blank = [(row[0], row[1], row[2]) for row in rows if row[1] != row[2] and not content[row[1]:row[2]].strip()]
-        store.db.executemany("DELETE FROM evidence_fts WHERE rowid=?", [(item[0],) for item in blank])
-        store.db.execute(
-            "UPDATE evidence_index_state SET spans=? WHERE scope=? AND name=? AND status='indexed'",
-            (len(rows) - len(blank), scope_key, name),
-        )
-        sc = getattr(store, "_derived_index_conn", None)
-        if sc is not None:
-            try:
-                with sc:
-                    sc.execute(
-                        "UPDATE evidence_trigram_fts SET file_path=? WHERE scope=? AND name=?",
-                        (plain_file_path, scope_key, name),
-                    )
-                    for _, start_b, end_b in blank:
-                        sc.execute(
-                            "DELETE FROM evidence_trigram_fts WHERE scope=? AND name=? AND start_byte=? AND end_byte=?",
-                            (scope_key, name, start_b, end_b),
-                        )
-            except sqlite3.Error:
-                pass
+    if not store.fts_available:
+        return
+    db = store.db
+    rows = db.execute(
+        "SELECT rowid,revision,start_byte,end_byte FROM evidence_fts "
+        "WHERE rowid IN (SELECT fts_rowid FROM span_rowids WHERE scope=? AND name=?)",
+        (scope_key, name),
+    ).fetchall()
+    if not rows:
+        return
+    _, enc_file_path = _file_path_fields(name, path)
+    db.execute("UPDATE evidence_fts SET title=?,file_path=? "
+               "WHERE rowid IN (SELECT fts_rowid FROM span_rowids WHERE scope=? AND name=?)",
+               (_source_title(name, path), enc_file_path, scope_key, name))
+    blank = [(rid,) for rid, _, start, end in rows if start != end and not content[start:end].strip()]
+    db.executemany("DELETE FROM evidence_fts WHERE rowid=?", blank)
+    db.executemany("DELETE FROM span_rowids WHERE fts_rowid=?", blank)
+    db.execute("UPDATE evidence_index_state SET spans=? WHERE scope=? AND name=? AND status='indexed'",
+               (len(rows) - len(blank), scope_key, name))
+    _mark_changed(db, scope_key, name, rows[0]["revision"])
 
 
 def _source_title(name, path):
@@ -727,14 +878,14 @@ def _source_title(name, path):
 
 
 def invalidate(store, scope_key, name, revision):
-    if store.fts_available:
-        store.db.execute("DELETE FROM evidence_fts WHERE scope=? AND name=? AND revision=?", (scope_key, name, revision))
-        _sidecar_delete(store, scope_key, name, revision)
-    store.db.execute(
+    changed = store.db.execute(
         "UPDATE evidence_index_state SET status='unavailable',reason='invalidated',spans=0 "
         "WHERE scope=? AND name=? AND revision=?",
         (scope_key, name, revision),
-    )
+    ).rowcount
+    if store.fts_available and changed:
+        _delete_spans(store.db, "evidence_fts", scope_key, name, revision)
+        _mark_changed(store.db, scope_key, name, revision)
 
 
 def purge(store, scope_key):
@@ -781,12 +932,14 @@ def status(store, scope):
         "WHERE s.scope=? AND r.phase<>'complete'",
         (scope.key,),
     ).fetchone()[0]
+    health = _sidecar_health(store, _ensure_sidecar(store))
     return {
+        **health,
         "backend": "fts5" if store.fts_available else "unavailable",
         "indexer": INDEXER,
         **counts,
         "directory_pending": directory_pending,
-        "complete": store.fts_available and counts["pending"] == 0 and directory_pending == 0,
+        "complete": health["complete"] and store.fts_available and counts["pending"] == 0 and directory_pending == 0,
         "coverage": "current_readable_utf8_within_declared_limits",
         "reasons": reasons,
     }
@@ -796,9 +949,10 @@ def rebuild_contents(store, scope):
     """Rebuild one partition inside its caller's authorized write transaction."""
     if not store.fts_available:
         raise Unavailable("SQLite FTS5 is unavailable; original evidence remains readable.")
-    store.db.execute("DELETE FROM evidence_fts WHERE scope=?", (scope.key,))
+    _delete_spans(store.db, "evidence_fts", scope.key)
+    store.db.execute("INSERT OR REPLACE INTO trigram_changes(scope,name,revision) "
+                     "SELECT scope,name,revision FROM evidence_index_state WHERE scope=?", (scope.key,))
     store.db.execute("DELETE FROM evidence_index_state WHERE scope=?", (scope.key,))
-    _sidecar_delete(store, scope.key)
     rows = store.db.execute(
         "SELECT a.* FROM heads h JOIN artifacts a "
         "ON a.scope=h.scope AND a.name=h.name AND a.revision=h.revision WHERE h.scope=? ORDER BY a.name",
@@ -819,7 +973,7 @@ def rebuild(store, scope, lease):
         rebuild_contents(store, scope)
         result = status(store, scope)
         store._event(scope, "evidence_index.rebuilt", indexed=result["indexed"], pending=result["pending"], indexer=INDEXER)
-        return result
+    return store.index_status(scope)
 
 
 def source_status(store, scope, refs):
@@ -921,7 +1075,8 @@ def search(store, scope, query, *, limit=20, offset=0, budget=8192, within=None,
         "WHERE evidence_fts MATCH ? AND h.scope=? AND a.sha256=evidence_fts.source_sha256 "
         "AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?)"
     )
-    with (nullcontext() if within is not None and store.db.in_transaction else store.read_transaction()):
+    _reconcile(store)
+    with (nullcontext() if store.db.in_transaction else store.read_transaction()):
         coverage = status(store, scope) if within is None else source_status(store, scope, within)
         if not store.fts_available:
             raise Unavailable("SQLite FTS5 is unavailable; use literal search or exact evidence reads.")
@@ -935,80 +1090,78 @@ def search(store, scope, query, *, limit=20, offset=0, budget=8192, within=None,
         weights = BM25_WEIGHTS_V4 if len(fts_cols) == len(BM25_WEIGHTS_V4) else BM25_WEIGHTS_LEGACY
         weight_sql = ",".join(str(w) for w in weights)
 
-        primary_total = store.db.execute("SELECT COUNT(*)" + joins, args).fetchone()[0]
-        primary_rows = store.db.execute(
-            f"SELECT evidence_fts.*,bm25(evidence_fts,{weight_sql}) AS score" + joins +
-            " ORDER BY score,evidence_fts.name,evidence_fts.start_byte LIMIT ? OFFSET ?",
-            (*args, limit, offset),
-        ).fetchall()
+        # Keep only a lightweight rank record for each distinct span. Fetch
+        # encoded term columns and original bytes only for the selected page.
+        merged = {}
+        factors = {}
 
+        def weight(name, revision):
+            key = (name, revision)
+            if key not in factors:
+                factors[key] = (0.0 if store.is_artifact_quarantined(scope, name, revision)
+                                else store.retrieval_downrank_factor(scope, Ref(name, revision)))
+            return factors[key]
+
+        for rowid, name, revision, start, end, path, rank in store.db.execute(
+            "SELECT evidence_fts.rowid,evidence_fts.name,evidence_fts.revision,start_byte,end_byte,path,"
+            f"bm25(evidence_fts,{weight_sql})" + joins, args,
+        ):
+            factor = weight(name, revision)
+            if factor:
+                merged[name, revision, start, end] = {
+                    "path": path, "score": -float(rank) * factor, "rowid": rowid,
+                }
+
+        trigram_terms = _trigram_query_terms(query, spans, used)
+        if trigram_terms and (not merged or any(han_term(w) and len(w) >= 3 for w in used)):
+            try:
+                candidates = _search_trigram(store, scope.key, trigram_terms, within=within, now=now)
+            except sqlite3.Error as exc:
+                store._trigram_error = str(exc)
+                coverage.update(complete=False, degraded=True, stale=True, status="error")
+                candidates = []
+            primary = bool(merged)
+            for candidate in candidates:
+                name, revision = candidate["name"], candidate["revision"]
+                factor = weight(name, revision)
+                if not factor:
+                    continue
+                key = (name, revision, candidate["start_byte"], candidate["end_byte"])
+                score = -candidate["score"] * factor
+                if key in merged:
+                    merged[key]["score"] += score * 0.25
+                else:
+                    merged[key] = {"path": candidate["path"], "score": score, "rowid": None}
+            if merged and not primary:
+                match_policy = "trigram_substring"
+
+        total = len(merged)
         suggestions = []
         exact_input = query.strip()
-        if (primary_total == 0 and offset == 0 and len(used) == 1 and _FUZZY_WORD.fullmatch(used[0])
+        if (not total and offset == 0 and len(used) == 1 and _FUZZY_WORD.fullmatch(used[0])
                 and exact_input.casefold() == used[0] and not exact_input.isupper()):
             suggestions = _suggestions(store, scope, used[0], joins, args)
 
-        trigram_terms = _trigram_query_terms(query, spans, used)
-        has_long_cjk = any(han_term(w) and len(w) >= 3 for w in used)
-        use_trigram = bool(trigram_terms) and (has_long_cjk or (primary_total == 0 and not suggestions))
-
-        trigram_candidates: list[dict] = []
-        if use_trigram:
-            trigram_candidates = _search_trigram(
-                store, scope.key, trigram_terms, within=within, now=now, limit=min(200, offset + limit + 50)
-            )
-
-        # Combine primary contextual BM25 hits with verified trigram candidates cleanly.
-        merged_entries: list[tuple[float, str, int, dict]] = []
-        seen_keys: set[tuple[str, int, int, int]] = set()
-        trigram_by_key = {
-            (c["name"], c["revision"], c["start_byte"], c["end_byte"]): c for c in trigram_candidates
-        }
-
-        if primary_total > 0:
-            for row in primary_rows:
-                key = (row["name"], row["revision"], row["start_byte"], row["end_byte"])
-                seen_keys.add(key)
-                score = -float(row["score"])
-                if key in trigram_by_key:
-                    # Dual-channel agreement boost (contiguous trigram + contextual BM25)
-                    score += abs(float(trigram_by_key[key]["score"])) * 0.25
-                matched = _row_matched_terms(row, used, raw_by_word, han_term)
-                merged_entries.append((
-                    -score, row["name"], row["start_byte"],
-                    {"row_key": key, "path": row["path"], "score": score, "matched": matched},
-                ))
-            extra_trigram = [c for c in trigram_candidates if (c["name"], c["revision"], c["start_byte"], c["end_byte"]) not in seen_keys]
-            total = primary_total + len(extra_trigram)
-            if len(merged_entries) < limit and extra_trigram:
-                extra_offset = max(0, offset - primary_total)
-                for cand in extra_trigram[extra_offset : extra_offset + (limit - len(merged_entries))]:
-                    key = (cand["name"], cand["revision"], cand["start_byte"], cand["end_byte"])
-                    score = max(0.001, -float(cand["score"]))
-                    merged_entries.append((
-                        -score, cand["name"], cand["start_byte"],
-                        {"row_key": key, "path": cand["path"], "score": score, "matched": list(used)},
-                    ))
-            if has_long_cjk and trigram_candidates:
-                merged_entries.sort(key=lambda item: (item[0], item[1], item[2]))
-        elif trigram_candidates:
-            match_policy = "trigram_substring"
-            total = len(trigram_candidates)
-            for cand in trigram_candidates[offset : offset + limit]:
-                key = (cand["name"], cand["revision"], cand["start_byte"], cand["end_byte"])
-                score = max(0.001, -float(cand["score"]))
-                merged_entries.append((
-                    -score, cand["name"], cand["start_byte"],
-                    {"row_key": key, "path": cand["path"], "score": score, "matched": list(used)},
-                ))
-        else:
-            total = 0
+        # Stable rounds across files: each file's best span is considered
+        # before its second, without dropping any spans from later pages.
+        ranked = sorted(merged, key=lambda key: (-merged[key]["score"], key))
+        positions, rounds = {}, {}
+        for key in ranked:
+            name = key[0]
+            rounds[key] = positions.get(name, 0)
+            positions[name] = rounds[key] + 1
+        ranked.sort(key=rounds.__getitem__)
 
         hits = []
         cached_ref, cached_content = None, None
-        for _, _, _, entry in merged_entries[:limit]:
-            name_val, rev_val, start_b, end_b = entry["row_key"]
-            ref = Ref(name_val, rev_val, start_b, end_b)
+        for key in ranked[offset:offset + limit]:
+            entry = merged[key]
+            ref = Ref(*key)
+            if entry["rowid"] is None:
+                matched = list(used)
+            else:
+                row = store.db.execute("SELECT * FROM evidence_fts WHERE rowid=?", (entry["rowid"],)).fetchone()
+                matched = _row_matched_terms(row, used, raw_by_word, han_term)
             source_ref = Ref(ref.name, ref.revision)
             if source_ref != cached_ref:
                 cached_content = store.get(scope, source_ref).content
@@ -1017,9 +1170,9 @@ def search(store, scope, query, *, limit=20, offset=0, budget=8192, within=None,
                 "ref": asdict(ref),
                 "path": entry["path"],
                 "score": entry["score"],
-                "matched_terms": entry["matched"],
+                "matched_terms": matched,
                 **project_windows(
-                    cached_content, ref, entry["path"], entry["matched"],
+                    cached_content, ref, entry["path"], matched, substring=entry["rowid"] is None,
                     context_chars=context_chars, window_limit=window_limit,
                 ),
             })

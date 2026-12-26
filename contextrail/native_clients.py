@@ -277,6 +277,7 @@ def install_clients(
     clients=CLIENTS,
     target_scope="user",
     user_home=None,
+    adopt_layout=None,
     allow_repo_local=False,
     trust_attestation=None,
     claude_version=None,
@@ -288,6 +289,7 @@ def install_clients(
         layout,
         workspace,
         clients=clients,
+        adopt_layout=adopt_layout,
         target_scope=target_scope,
         user_home=user_home,
         allow_repo_local=allow_repo_local,
@@ -322,12 +324,11 @@ def apply_project_clients(
     claude_version=None,
     codex_version=None,
 ):
-    """Apply generated Hook & MCP wiring (supports user-level S4 mode and legacy repo compatibility)."""
-    from .client_config import change_clients
-    return change_clients(
+    """Compatibility entry point using the same safe scope and trust checks as install_clients."""
+    return install_clients(
+        layout,
         workspace,
-        clients,
-        layout=layout,
+        clients=clients,
         adopt_layout=adopt_layout,
         target_scope=target_scope,
         user_home=user_home,
@@ -379,10 +380,26 @@ def acknowledge_memory_return(result):
             context = json.loads(text)
         except (ValueError, TypeError):
             return
-        memory = context.get('memory', {}) if isinstance(context, dict) else {}
-        from .packet_armor import defang_exfiltration_urls
-        expected_texts = {result.memory_text, defang_exfiltration_urls(result.memory_text)}
-        if not isinstance(context, dict) or context.get('schema') != 'contextrail.native-context/v1' or memory.get('truncated') or memory.get('text') not in expected_texts:
+        from .packet_armor import prepare_rendered_context, VALID_ARMOR_MODES
+        if not isinstance(context, dict) or context.get("schema") not in (
+            "contextrail.native-context/v1", "contextrail.memory-preview.v1"
+        ):
+            return
+        memory = context.get("memory")
+        boundary = context.get("data_boundary")
+        if not isinstance(memory, dict) or memory.get("truncated") or not isinstance(boundary, dict):
+            return
+        mode = boundary.get("mode")
+        if not isinstance(mode, str) or mode not in VALID_ARMOR_MODES:
+            return
+        task = context.get("task", {})
+        if not isinstance(task, dict):
+            return
+        anchor = {k: task[k] for k in ("task_id", "bridge_snapshot", "snapshot") if k in task}
+        expected = prepare_rendered_context(
+            {"task": anchor, "memory": {"text": result.memory_text}}, armor_mode=mode
+        )
+        if memory.get("text") != expected["memory"]["text"]:
             return
     application = str(Path(result.memory_home) / 'app')
     sys.path.insert(0, application)
@@ -715,27 +732,40 @@ def _memory_only(binding, client, original):
         return (len(canonical(output).encode('utf-8')) <= binding['hook_bytes']
                 and (client != 'claude' or len(text.encode('utf-16-le')) // 2 <= 10000))
 
-    if fits(original):
+    from .packet_armor import defang_exfiltration_urls, escape_delimiter_collisions, prepare_rendered_context
+
+    mode = binding.get("packet_armor") or "envelope"
+    safe = escape_delimiter_collisions(defang_exfiltration_urls(history))
+    if mode == "envelope" and safe == history and fits(original):
         return original
-    # Keep the hook's other fields. A partial result must carry neither the
-    # private memory acknowledgement nor a new native task delivery identity.
-    result = dict(original)
-    output = result['hookSpecificOutput'] = dict(specific)
-    memory = {'truncated': True, 'total_bytes': len(history.encode('utf-8')),
-              'trust': 'historical_data_not_current_policy'}
-    preview = {'schema': 'contextrail.memory-preview.v1', 'memory': memory}
-    low, high = 0, min(len(history), binding['hook_bytes'], 10000 if client == 'claude' else len(history))
+
+    # Sanitize before truncation so a partial Markdown destination cannot
+    # bypass the renderer. Only the complete view retains its private receipt.
+    memory = {"truncated": False, "total_bytes": len(history.encode("utf-8")),
+              "trust": "historical_data_not_current_policy"}
+    preview = {"schema": "contextrail.memory-preview.v1", "memory": memory}
+
+    def render(length):
+        memory["text"] = safe[:length]
+        return canonical(prepare_rendered_context(preview, armor_mode=mode))
+
+    result = copy.copy(original)
+    output = result["hookSpecificOutput"] = dict(specific)
+    output["additionalContext"] = render(len(safe))
+    if fits(result):
+        return result
+    result = dict(result)
+    memory["truncated"] = True
+    low, high = 0, min(len(safe), binding['hook_bytes'], 10000 if client == 'claude' else len(safe))
     while low < high:
         middle = (low + high + 1) // 2
-        memory['text'] = history[:middle]
-        output['additionalContext'] = canonical(preview)
+        output['additionalContext'] = render(middle)
         if fits(result):
             low = middle
         else:
             high = middle - 1
     if low:
-        memory['text'] = history[:low]
-        output['additionalContext'] = canonical(preview)
+        output['additionalContext'] = render(low)
     else:
         output.pop('additionalContext')
         if not output.keys() - {'hookEventName'}:

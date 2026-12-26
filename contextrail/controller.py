@@ -216,7 +216,8 @@ class ContextController:
         return upper, max(0, upper - point)
 
     def compile(self, phase: str, *, prefer_frequent_reads: bool = False, query: str | None = None,
-                check_sufficiency: bool = False, auto_escalate_sufficiency: bool = False) -> TurnContext:
+                check_sufficiency: bool = False, auto_escalate_sufficiency: bool = False,
+                **compile_options) -> TurnContext:
         if phase not in _PHASES:
             raise InvalidRequest("Unsupported task phase.")
         if self.recovery_idle_turns is not None:
@@ -232,33 +233,16 @@ class ContextController:
                              tool_reserve=self.budget.tool_reserve)
 
         def _compile_once(compiler_budget: int) -> tuple[Packet, MaskEvaluation | None]:
-            if self.mask_policy is not None and self.mask_policy.enabled:
-                return compile_with_masks(
-                    self.compiler,
-                    self.scope,
-                    self.snapshot,
-                    self.session,
-                    budget=compiler_budget,
-                    requested=requested,
-                    layout=layout,
-                    index=self.index,
-                    prefer_frequent_reads=prefer_frequent_reads,
-                    cold=cold,
-                    query=query,
-                    mask_policy=self.mask_policy,
-                    mask_state=self.mask_state,
-                    observations=self._observations,
-                    at_handoff=(phase == "handoff"),
-                )
-            pkt = self.compiler.compile(
-                self.scope, self.snapshot, self.session,
-                budget=compiler_budget, requested=requested,
-                layout=layout, index=self.index,
+            return compile_with_masks(
+                self.compiler, self.scope, self.snapshot, self.session,
+                budget=compiler_budget, requested=requested, layout=layout, index=self.index,
                 prefer_frequent_reads=prefer_frequent_reads, cold=cold, query=query,
+                mask_policy=self.mask_policy, mask_state=self.mask_state,
+                observations=self._observations, at_handoff=(phase == "handoff"),
                 check_sufficiency=check_sufficiency,
                 auto_escalate_sufficiency=auto_escalate_sufficiency,
+                **compile_options,
             )
-            return pkt, None
 
         try:
             packet, mask_eval = _compile_once(self.budget.compiler_budget)
