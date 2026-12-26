@@ -33,11 +33,20 @@ const PAGES: { id: NavPage; label: string; icon: typeof InboxIcon; section: stri
 const NAV_SECTIONS = [...new Set(PAGES.map((entry) => entry.section))]
 
 
-/** Wireframe-only theme switch: starts from ?theme=dark|light, else the system preference. */
+/** The shell resolves the theme before first paint, even while the work feed loads. */
 function useDarkMode() {
   const dark = useStore((state) => state.view.dark)
-  useEffect(() => { document.documentElement.classList.toggle('dark', dark) }, [dark])
+  useEffect(() => {
+    const sync = () => useStore.getState().setDark(document.documentElement.dataset.theme === 'dark')
+    sync()
+    window.addEventListener('rail-theme-change', sync)
+    return () => window.removeEventListener('rail-theme-change', sync)
+  }, [])
   return dark
+}
+
+function setDark(dark: boolean) {
+  window.dispatchEvent(new CustomEvent('rail-theme-request', { detail: dark ? 'dark' : 'light' }))
 }
 
 /** Small rounded icon tile behind each nav icon, after the fly.io sidebar: a hairline with a soft tile shadow. */
@@ -96,7 +105,7 @@ function LoadedApp() {
   const showSpec = useStore((state) => state.view.showSpec)
   const workspace = useWorkspace()
   const dark = useDarkMode()
-  const { goToPage, goToFocus, selectFocus, openRequestDrawer, closeRequestDrawer, setWorkspace, setShowSpec, setDark, playSampleDemo } = useStore.getState()
+  const { goToPage, goToFocus, selectFocus, openRequestDrawer, closeRequestDrawer, setWorkspace, setShowSpec, playSampleDemo } = useStore.getState()
   const focusAreaId = shownFocusAreaId({ section: 'work', focusChoice }, focusAreas)
   const yourMoveCount = requests.filter(needsYou).length
   // The drawer always shows the current record of today's requests; an older goal-only request shows as it was passed.
