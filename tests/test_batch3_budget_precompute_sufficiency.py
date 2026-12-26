@@ -542,8 +542,8 @@ class E8SufficiencyGateTests(_RailFixtureBase):
         intro = self.put("README.md", "Project overview and general architecture notes.\n")
         req_doc = self.put("docs/req01.md", "REQ-01: Preserve exact byte recovery across every cold read.\n")
         test_doc = self.put(
-            "tests/test_recovery.py",
-            "def test_recovery_exact_bytes():\n    assert b'exact' == b'exact'\n    # verification passed\n",
+            "reports/test_recovery.log",
+            "pytest tests/test_recovery.py\n1 passed, 0 failed in 0.04s\nexit code 0\n",
         )
         sid = self.store.snapshot(
             self.scope,
@@ -603,7 +603,7 @@ class E8SufficiencyGateTests(_RailFixtureBase):
         self.assertEqual(suff_esc["missing_acceptance"], [])
         self.assertEqual(suff_esc["remaining_gaps"], [])
         escalated_names = {r["name"] for r in suff_esc["escalated_refs"]}
-        self.assertEqual(escalated_names, {"docs/req01.md", "tests/test_recovery.py"})
+        self.assertEqual(escalated_names, {"docs/req01.md", "reports/test_recovery.log"})
         self.assertIn(req_doc, escalated.included)
         self.assertIn(test_doc, escalated.included)
         self.assertLessEqual(escalated.units + escalated.reserved, escalated.budget)
@@ -651,7 +651,10 @@ class E8SufficiencyGateTests(_RailFixtureBase):
 
     def test_auto_escalation_respects_atomic_selection_groups(self) -> None:
         intro = self.put("README.md", "REQ-01: Preserve exact byte recovery.\n")
-        test_a = self.put("tests/test_recovery.py", "def test_recovery():\n    assert helper() == 1\n")
+        test_a = self.put(
+            "reports/test_recovery.log",
+            "pytest tests/test_recovery.py\n1 passed, 0 failed in 0.04s\nexit code 0\n",
+        )
         helper_b = self.put("tests/helper.py", "def helper():\n    return 1\n")
         sid = self.store.snapshot(
             self.scope,
@@ -679,7 +682,10 @@ class E8SufficiencyGateTests(_RailFixtureBase):
     def test_layered_compile_brief_sufficiency_and_auto_escalation(self) -> None:
         intro = self.put("README.md", "Overview without requirement details.\n")
         req_doc = self.put("docs/req01.md", "REQ-01: Preserve exact byte recovery across snapshots.\n" + ("details " * 40))
-        test_doc = self.put("tests/test_recovery.py", "def test_recovery():\n    assert 1 == 1\n")
+        test_doc = self.put(
+            "reports/test_recovery.log",
+            "pytest tests/test_recovery.py\n1 passed, 0 failed in 0.04s\nexit code 0\n",
+        )
         sid = self.store.snapshot(
             self.scope,
             self.lease,
@@ -1125,7 +1131,10 @@ class M5OutOfScopeRejectionTests(_RailFixtureBase):
             "required_ids": ["R101"],
         }
         man_ref = self.put(f"{manifest_prefix}/manifest", canonical(manifest), media_type="application/json")
-        test_ref = self.put("tests/test_recovery.py", "def test_recovery():\n    assert 1 == 1\n", rev=1)
+        test_ref = self.put(
+            "reports/test_recovery.log",
+            "pytest tests/test_recovery.py\n1 passed, 0 failed in 0.04s\nexit code 0\n",
+        )
         b_sid = self.store.snapshot(
             self.scope,
             self.lease,

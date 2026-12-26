@@ -279,17 +279,27 @@ class Batch5RailUITests(unittest.TestCase):
         self.assertEqual(check["checked_count"], 1)
 
     def test_focused_read_distinguishes_omission_partial_signature_and_miss(self):
-        for query, budget, reason in (("R001", 1, "budget_omitted"), ("R001", 60, "partial_signature"),
-                                      ("nonexistent_quantum_symbol_xyz", 60, "no_match")):
+        # A match in the source is distinct from a matched line delivered to the caller.
+        for query, budget, outcome, reason in (
+            ("R001", 1, "omitted_by_budget", "budget_omitted"),
+            ("R001", 60, "matched", "partial_signature"),
+            ("R001", 512, "matched", None),
+            ("nonexistent_quantum_symbol_xyz", 60, "no_match", "no_match"),
+        ):
             with self.subTest(reason=reason):
                 qs = urlencode(dict(ref="src/billing/refund_retry.py", focus=query, max_bytes=budget))
                 status, data, _ = self.request(f"/api/rail/focused-read?{qs}")
                 self.assertEqual(status, 200, data)
                 self.assertEqual(data.get("reason"), reason)
-                self.assertEqual(data["matched"], reason != "no_match")
-                self.assertEqual(data["budget_omitted"], reason == "budget_omitted")
+                self.assertEqual(data["status"], outcome)
+                self.assertEqual(data["source_matched_lines"], int(outcome != "no_match"))
+                self.assertEqual(data["matched_lines"], int(outcome == "matched"))
+                self.assertEqual(data["matched"], outcome == "matched")
+                self.assertEqual(data["abstained"], outcome != "matched")
+                self.assertEqual(data["omitted_excerpts"], int(outcome == "omitted_by_budget"))
+                self.assertEqual(data["budget_omitted"], reason in ("budget_omitted", "partial_signature"))
                 self.assertEqual(data["partial_signature"], reason == "partial_signature")
-                self.assertEqual(bool(data["excerpts"]), reason == "partial_signature")
+                self.assertEqual(bool(data["excerpts"]), outcome == "matched")
                 self.assertLessEqual(data["bytes_returned"], budget)
 
     def test_governance_preserves_none_and_computes_cache_ratios_by_transport(self) -> None:

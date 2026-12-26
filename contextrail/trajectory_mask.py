@@ -29,11 +29,20 @@ import re
 import sqlite3
 from typing import Any, Iterable, Literal, Sequence
 
-from .context import Compiler, authorized_artifact
+from .context import Compiler
 from .errors import AccessDenied, InvalidRequest, RailError, Unavailable
 from .experience import _action as _experience_action
 from .models import CacheLayout, IndexPolicy, Packet, Ref, Scope, canonical, digest, integer, ref_sort_key
 from .store import Store
+
+try:
+    from .context import authorized_artifact
+except ImportError:
+    # Rollback releases can still use their Compiler. Masking requires the
+    # full revision, lineage and grant checks that only newer releases expose.
+    def authorized_artifact(store: Store, scope: Scope, ref: Ref, *, active_grants=None):
+        raise Unavailable("This runtime cannot authorize evidence for trajectory masking.")
+
 
 MaskRule = Literal["expired_revision", "superseded_test", "redundant_echo"]
 

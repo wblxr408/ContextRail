@@ -24,27 +24,6 @@ STATIC=Path(__file__).with_name('ui_static')
 def now():return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 def version(value):return sha256(canonical(value).encode()).hexdigest()
 
-def _missing_focused_headers(excerpts, artifact, ref, base_line):
-    """Check whether the bounded selection dropped any enclosing signature."""
-    if not any(ex.get('enclosing_symbols') for ex in excerpts):
-        return False
-    from .focused_read import _extract_scopes
-
-    text = artifact.content.decode('utf-8')
-    scopes = _extract_scopes(ref, text, text.splitlines(keepends=True), artifact.media_type)
-    selected = {line for ex in excerpts
-                for line in range(ex['line_start'] - base_line, ex['line_end'] - base_line + 1)}
-    # Header and body offsets are zero-based with exclusive ends. A header
-    # returned in a separate excerpt still counts toward the same selection.
-    from bisect import bisect_left
-    ordered = sorted(selected)
-    for start, header_end, end, _, _ in scopes:
-        i = bisect_left(ordered, start)
-        if i < len(ordered) and ordered[i] < end and not selected.issuperset(range(start, header_end)):
-            return True
-    return False
-
-
 class Backend:
     def __init__(self,registry,memory_root=None):
         self.path=Path(registry).resolve();value=read_registry(self.path)
@@ -575,27 +554,11 @@ class Backend:
                 base_line=base_line,
             )
 
-        budget_omitted = bool(extracted.get('budget_omitted') or extracted.get('omitted_excerpts')
-                              or (extracted['matched'] and not extracted['excerpts']))
-        partial_signature = extracted.get('partial_signature')
-        if partial_signature is None:
-            partial_signature = _missing_focused_headers(extracted['excerpts'], artifact, resolved_ref, base_line)
-        reason = extracted.get('reason')
-        if not extracted['matched']:
-            reason = 'empty_source' if reason == 'empty_source' else 'no_match'
-        elif budget_omitted:
-            reason = 'budget_omitted'
-        elif partial_signature:
-            reason = 'partial_signature'
-
         bytes_original = extracted['source_bytes']
         bytes_returned = extracted['returned_bytes']
         reduction_pct = round((1.0 - (bytes_returned / bytes_original)) * 100.0, 2) if bytes_original > 0 else None
         result = {
             **extracted,
-            'reason': reason,
-            'budget_omitted': budget_omitted,
-            'partial_signature': partial_signature,
             'bytes_original': bytes_original,
             'bytes_returned': bytes_returned,
             'reduction_pct': reduction_pct,

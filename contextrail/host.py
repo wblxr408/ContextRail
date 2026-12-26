@@ -418,8 +418,8 @@ class ContextTools:
             result["suggestions"] = [s for s in result["suggestions"] if eligible(s)]
             total = result["total"] - (result["returned"] - len(result["hits"]))
         else:
-            # The storage index pages raw spans. Walk those pages in rank order,
-            # retaining only the requested slice of the eligible result set.
+            # Recheck the ranked pages against the host's blocked revisions
+            # before taking the requested slice.
             total = cursor = 0
             hits = []
             while True:
@@ -440,7 +440,9 @@ class ContextTools:
                     break
                 cursor = page["next_offset"]
             result["hits"] = hits
-        result.update(offset=offset, total=total, excluded_quarantined_count=len(excluded),
+        # Index exclusions cover the entire query, even when we walked multiple pages.
+        index_excluded = result.get("excluded_quarantined_count", 0)
+        result.update(offset=offset, total=total, excluded_quarantined_count=index_excluded + len(excluded),
                       status="matched" if total else "no_match" if result["index"]["complete"] else "index_pending")
         while True:
             returned = len(result["hits"])

@@ -617,7 +617,7 @@ def _search_trigram(
     return verified[:limit]
 
 
-def _suggestions(store, scope, word, joins, args):
+def _suggestions(store, scope, word, joins, args, excluded):
     from .retrieval import lexical_tokens
 
     # These candidates never populate exact hits. Hex tokens are built here,
@@ -635,6 +635,7 @@ def _suggestions(store, scope, word, joins, args):
     candidates, compared = [], set()
     for source, ranges in sources.items():
         if store.is_artifact_quarantined(scope, source.name, source.revision):
+            excluded.add((source.name, source.revision))
             continue
         content = store.get(scope, source).content
         for left, right in ranges:
@@ -1094,12 +1095,17 @@ def search(store, scope, query, *, limit=20, offset=0, budget=8192, within=None,
         # encoded term columns and original bytes only for the selected page.
         merged = {}
         factors = {}
+        # A revision may match many spans and more than one search channel.
+        excluded = set()
 
         def weight(name, revision):
             key = (name, revision)
             if key not in factors:
-                factors[key] = (0.0 if store.is_artifact_quarantined(scope, name, revision)
-                                else store.retrieval_downrank_factor(scope, Ref(name, revision)))
+                if store.is_artifact_quarantined(scope, name, revision):
+                    excluded.add(key)
+                    factors[key] = 0.0
+                else:
+                    factors[key] = store.retrieval_downrank_factor(scope, Ref(name, revision))
             return factors[key]
 
         for rowid, name, revision, start, end, path, rank in store.db.execute(
@@ -1140,7 +1146,7 @@ def search(store, scope, query, *, limit=20, offset=0, budget=8192, within=None,
         exact_input = query.strip()
         if (not total and offset == 0 and len(used) == 1 and _FUZZY_WORD.fullmatch(used[0])
                 and exact_input.casefold() == used[0] and not exact_input.isupper()):
-            suggestions = _suggestions(store, scope, used[0], joins, args)
+            suggestions = _suggestions(store, scope, used[0], joins, args, excluded)
 
         # Stable rounds across files: each file's best span is considered
         # before its second, without dropping any spans from later pages.
@@ -1194,6 +1200,7 @@ def search(store, scope, query, *, limit=20, offset=0, budget=8192, within=None,
         "range_unit": "bytes",
         "trust": "untrusted_evidence_candidates",
         "suggestions": suggestions,
+        "excluded_quarantined_count": len(excluded),
         "index": coverage,
         "status": "matched" if total else "no_match" if coverage["complete"] else "index_pending",
         "total": total,

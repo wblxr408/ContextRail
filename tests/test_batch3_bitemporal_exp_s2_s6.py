@@ -736,21 +736,30 @@ class E6ExperienceDeltaAndInductionTests(ExperienceBaseTestCase):
             )
 
         # 4. Passing verified untainted trajectory -> succeeds and persists via ACE delta
+        def capture_results(session, commands, day):
+            self._capture(session, [(cmd, 0, "ok") for cmd in commands], day)
+            return [row["event_id"] for row in self.db.execute(
+                "SELECT event_id FROM normalized_events WHERE native_session=? "
+                "AND event_type='tool.result' ORDER BY sequence", (session,),
+            )]
+
+        event_ids = capture_results("s1", [step["command"] for step in base_steps], 1)
         induced = induce_workflow_from_trajectory(
             {
                 "title": "Compile and run store tests",
                 "steps": base_steps,
                 "outcome": {"outcome_verified": True, "exit_code": 0, "checker": "unittest"},
                 "taint": user_direct_taint(),
-                "evidence_refs": [{"session": "s1", "event_id": "ev-pass-1"}],
                 "source_sessions": ["s1"],
-                "event_ids": ["ev-pass-1"],
+                "event_ids": event_ids,
             },
             binding=binding,
             persist_as_delta=True,
             clock=lambda: self.now,
         )
         self.assertTrue(induced["outcome_verified"])
+        self.assertEqual(len(induced["evidence_refs"]), 4)
+        self.assertTrue(set(event_ids) <= {ref["event_id"] for ref in induced["evidence_refs"]})
         self.assertEqual(induced["exit_code"], 0)
         self.assertEqual(len(induced["steps"]), 2)
         self.assertEqual(induced["status"], "draft")
@@ -784,7 +793,10 @@ class E6ExperienceDeltaAndInductionTests(ExperienceBaseTestCase):
                 ],
                 "outcome_verified": True,
                 "exit_code": 0,
+                "source_sessions": ["s2"],
+                "event_ids": capture_results("s2", ["make build", "make test"], 2),
             },
+            binding=binding,
             clock=lambda: self.now,
         )
         self.assertEqual(cleaned_wf["title"], "Build workflow")
