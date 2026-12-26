@@ -23,7 +23,8 @@ def explain(db, workspace, states, *, now=None):
         rows = db.execute("""SELECT c.reason,c.next_retry,c.stage,j.state,count(*) AS jobs,max(c.updated) AS observed_at
             FROM jobs j JOIN job_control c ON c.job_id=j.id
             WHERE lower(replace(json_extract(j.payload,'$.cwd'),'\\','/'))=?
-            AND j.state NOT IN ('saved','cancelled','discarded')
+            AND j.state NOT IN ('saved','cancelled','discarded','filtered','skipped',
+                                'reviewed_reference','review_rejected')
             GROUP BY c.reason,c.next_retry,c.stage,j.state ORDER BY c.next_retry LIMIT 12""", (workspace,)).fetchall()
         observations = [{'reason':r['reason'] if r['reason'] in REASONS else 'unknown',
             'until':r['next_retry'] if type(r['next_retry']) in (int,float) else 0,
@@ -43,6 +44,7 @@ def explain(db, workspace, states, *, now=None):
             for value, observed in zip(classified, observations):
                 code = value['code']
                 diagnostics.append({'code':code,'source':observed['source'],
+                    'jobs':observed.get('jobs'),
                     'scope':observed.get('scope','workspace_jobs_not_task'),
                     'next_retry':observed['until'] or None,
                     'observed_at':observed.get('observed_at'),

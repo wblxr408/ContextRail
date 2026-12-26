@@ -48,7 +48,7 @@ export function PromptCard({ prompt }: PromptCardProps) {
         </button>
       )}
       <div className="card-meta">
-        <span className="meta-date">#{prompt.id} • {date}</span>
+        <span className="meta-date">{date}</span>
       </div>
     </div>
   );

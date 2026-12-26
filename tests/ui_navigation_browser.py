@@ -1,6 +1,7 @@
 """Run with python -m unittest tests.ui_navigation_browser (Playwright Chromium and Pillow)."""
 import base64
 import io
+import json
 import os
 import threading
 import unittest
@@ -45,6 +46,19 @@ class Navigation(unittest.TestCase):
         f.prepare()
         vault = f.root / 'main'
         vault.mkdir()
+        for revision in (1, 2):
+            bundle = f.workspace / '.context-rail' / 'bridge' / 'draft' / f'revision-{revision}'
+            bundle.mkdir(parents=True)
+            goal = f'归档第 {revision} 份报告'
+            (bundle / 'user.md').write_text(goal, encoding='utf-8')
+            (bundle / 'requirements.json').write_text(json.dumps({
+                'schema': 1, 'task_id': 'draft-031705', 'snapshot_id': f'draft-031705/revision-{revision}',
+                'requirements': [{'id': 'R1', 'revision': 1, 'kind': 'goal', 'scope': 'global',
+                                  'status': 'active', 'statement': goal, 'progress': 'pending',
+                                  'source': {'path': 'user.md', 'quote': goal}, 'evidence': []}]
+            }), encoding='utf-8')
+        (vault/'lesson.md').write_text(
+            '---\ntitle: 文件归档\npermalink: main/internal-2026\n---\n# 文件归档\n\n项目说明保存在文档目录。', encoding='utf-8')
         server = make_server(f.registry, port=0, memory_root=vault)
         cls.addClassCleanup(server.server_close)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -182,6 +196,81 @@ class Navigation(unittest.TestCase):
         p.go_forward()
         self.settle()
         self.assertNotEqual(self.frame()['color'], dark)
+
+    def test_archive_shows_readable_content_and_keeps_original(self):
+        p = self.page
+        self.nav.locator('a[href="/viewer"]').click()
+        card = p.locator('.rail-memory-grid .card').first
+        card.wait_for(timeout=8000)
+        self.assertIn('项目说明保存在文档目录。', card.inner_text())
+        self.assertNotIn('main/internal-2026', card.inner_text())
+        link = card.locator('a[href*="/api/rail/note"]')
+        note_id = link.get_attribute('href').split('id=')[1]
+        self.assertNotIn(note_id, card.inner_text())
+        with p.expect_popup() as opened:
+            link.click()
+        original = opened.value
+        self.assertIn('main/internal-2026', original.locator('body').inner_text())
+        original.close()
+        search = p.get_by_role('searchbox', name='搜索记忆档案')
+        search.fill('missing-file.md')
+        card.wait_for(state='hidden')
+        search.fill('lesson.md')
+        card.wait_for(timeout=4000)
+        card.locator('.archive-source summary').click()
+        self.assertIn('lesson.md', card.inner_text())
+        search.clear()
+        p.locator('.view-tab').last.click()
+        p.locator('.session-card').first.wait_for()
+        self.assertNotIn('codex-native', p.locator('body').inner_text())
+
+    def test_archive_recovers_after_temporary_status_failure(self):
+        p = self.page
+        calls = []
+
+        def status(route):
+            from urllib.parse import parse_qs, urlsplit
+            ids = parse_qs(urlsplit(route.request.url).query)['id']
+            calls.append(ids)
+            if len(calls) == 1:
+                route.fulfill(status=503, json={'error': '暂时无法核对笔记状态。'})
+            else:
+                route.fulfill(json={key: {'state': 'superseded', 'usable_as_current': False} for key in ids})
+
+        p.route('**/api/rail/note-status?*', status)
+        self.nav.locator('a[href="/viewer"]').click()
+        card = p.locator('.archive-entry').first
+        card.wait_for()
+        self.assertIn('项目说明保存在文档目录。', card.inner_text())
+        self.assertEqual(p.get_by_role('alert').count(), 0)
+        card.locator('.archive-caution').filter(has_text='已有更新版本').wait_for(timeout=6000)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0], calls[1])
+        self.assertEqual(p.get_by_role('alert').count(), 0)
+
+    def test_workbench_prioritizes_files_and_keeps_diagnostics_available(self):
+        p = self.page
+        self.assertTrue(p.locator('#history-form').is_visible())
+        self.assertTrue(p.locator('#products').is_visible())
+        self.assertFalse(p.locator('#metric-schema').is_visible())
+        self.assertFalse(p.locator('#governance').is_visible())
+        self.assertNotIn('compact-task', p.locator('main').inner_text())
+        p.locator('details:has(#governance) > summary').first.click()
+        self.assertTrue(p.locator('#governance').is_visible())
+        self.assertTrue(p.locator('#metric-schema').is_visible())
+        p.locator('#gov-kpi-grid .gov-kpi-tile').first.wait_for()
+
+    def test_handoffs_show_goals_and_reveal_id_only_on_request(self):
+        p = self.page
+        self.nav.locator('a[href="/bridge"]').click()
+        choice = p.locator('.bundle-choice').filter(has_text='归档第 2 份报告')
+        choice.click(timeout=6000)
+        p.locator('#goal').filter(has_text='归档第 2 份报告').wait_for()
+        self.assertNotIn('draft-031705', p.locator('main').inner_text())
+        p.locator('#version-details summary').click()
+        self.assertIn('draft-031705/revision-2', p.locator('#version-details').inner_text())
+        p.locator('#files button').first.click()
+        p.locator('#source-content').filter(has_text='归档第 2 份报告').wait_for()
 
     def test_views_and_compact_navigation(self):
         p = self.page

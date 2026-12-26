@@ -25,12 +25,24 @@ function formatTimestamp(value) {
   }
   return String(value);
 }
+function versionLabel(item) {
+  const revision = /^revision-(\d+)$/.exec(item.snapshot_id.split('/').pop());
+  return revision ? '版本 ' + revision[1] : '交接版本';
+}
+function clearVersion() {
+  byId('version-details').hidden = true;
+  byId('version-details').open = false;
+  byId('detail-title').textContent = '已保存目标';
+  byId('source-title').textContent = '原文查看';
+  for (const id of ['version-label', 'selection-meta', 'source-meta', 'copy-status']) byId(id).textContent = '';
+}
 function choices() {
   const text = byId('filter').value.trim().toLocaleLowerCase();
   const items = library.filter(item => [item.task_id, item.snapshot_id, item.goal].join(' ').toLocaleLowerCase().includes(text));
   byId('bundles').replaceChildren(...items.map(item => {
     const button = element('button', '', 'bundle-choice'); button.type = 'button'; button.setAttribute('aria-pressed', String(item.id === selectedId));
-    button.append(element('strong', item.task_id), element('small', item.snapshot_id), element('p', item.goal || '此版本未记录有效目标'));
+    button.append(element('strong', item.goal || '此版本未记录有效目标'),
+      element('p', versionLabel(item) + ' · ' + item.active_count + ' 项有效要求'));
     button.onclick = () => loadBundle(item.id); return button;
   }));
   if (!items.length) byId('bundles').append(element('p', library.length ? '没有匹配的交接版本。' : '本项目还没有保存 Bridge 交接包。', 'panel-caption'));
@@ -40,8 +52,13 @@ function requirements() {
   const kinds = {goal:'目标',constraint:'约束',deliverable:'交付物'}, progress = {pending:'待处理',in_progress:'进行中',done:'记录为完成'};
   for (const row of selected.requirements.filter(row => byId('show-history').checked || row.status === 'active')) {
     const card = element('article', '', 'requirement' + (row.status === 'active' ? '' : ' superseded'));
-    const heading = element('div', '', 'requirement-header'); heading.append(element('strong', row.id),element('span', 'rev ' + row.revision),element('span', kinds[row.kind] || row.kind),element('span', row.status === 'active' ? progress[row.progress] || '状态未知' : '已替代 → ' + (row.superseded_by || '未标注')));
+    const heading = element('div', '', 'requirement-header');
+    heading.append(element('strong', kinds[row.kind] || row.kind),
+      element('span', row.status === 'active' ? progress[row.progress] || '状态未知' : '已替代'));
     card.append(heading);
+    const info = element('details', '', 'source-details');
+    info.append(element('summary', '要求详情'), element('p', row.id + ' · 修订 ' + row.revision +
+      (row.superseded_by ? ' · 替代项 ' + row.superseded_by : '')));
     const hasBt = row.valid_from !== undefined && row.valid_from !== null
       || row.valid_to !== undefined && row.valid_to !== null
       || (typeof row.invalidated_by === 'string' && row.invalidated_by);
@@ -51,12 +68,17 @@ function requirements() {
       if (row.valid_to !== undefined && row.valid_to !== null) btBar.append(element('span', 'valid_to: ' + formatTimestamp(row.valid_to), 'bt-pill invalidated'));
       else if (row.valid_from !== undefined && row.valid_from !== null) btBar.append(element('span', 'valid_to: 当前有效', 'bt-pill'));
       if (typeof row.invalidated_by === 'string' && row.invalidated_by) btBar.append(element('span', 'invalidated_by: ' + row.invalidated_by, 'bt-pill invalidated'));
-      card.append(btBar);
+      info.append(btBar);
     }
     card.append(element('h3', row.statement));
     if (row.acceptance) card.append(element('p', '验收约定：' + row.acceptance));
-    const quote = element('p', row.source.quote || '来源未记录摘录', 'quote'); card.append(quote);
-    if (row.source.path) { const source = element('button', '查看来源 · ' + row.source.path); source.onclick = () => loadSource(row.source.path); card.append(source); }
+    if (row.source.quote) info.append(element('p', row.source.quote, 'quote'));
+    if (row.source.path) {
+      const source = element('button', '查看来源 · ' + row.source.path);
+      source.onclick = () => loadSource(row.source.path);
+      info.append(source);
+    }
+    card.append(info);
     target.append(card);
   }
   if (!target.childElementCount) target.append(element('p','此版本没有有效要求。','panel-caption'));
@@ -204,15 +226,17 @@ async function loadSource(name) {
   } catch (error) { if (generation === sourceGeneration) { byId('source-content').textContent = '此材料当前不可读。'; say('error',String(error)); } }
 }
 async function loadBundle(id) {
-  const generation = ++detailGeneration; ++sourceGeneration; selectedId = id; selected = null; choices();
+  const generation = ++detailGeneration; ++sourceGeneration; selectedId = id; selected = null; clearVersion(); choices();
   byId('copy-resume').disabled = byId('copy-path').disabled = true;
   resetVerifyPanel(false);
-  byId('goal').textContent = '正在读取选中的交接版本…'; byId('requirements').replaceChildren(); byId('files').replaceChildren(); byId('copy-status').textContent = ''; byId('source-content').textContent = '选择材料查看脱敏原文。'; byId('source-meta').textContent = ''; say('error','');
+  byId('goal').textContent = '正在读取选中的交接版本…'; byId('requirements').replaceChildren(); byId('files').replaceChildren(); byId('source-content').textContent = '选择材料查看脱敏原文。'; say('error','');
   try {
     const data = await read('/api/bridge/bundle',{bundle:id}); if (generation !== detailGeneration) return; selected = data;
-    byId('detail-title').textContent = data.task_id; byId('version-label').textContent = data.snapshot_id;
+    byId('detail-title').textContent = '已保存目标 · ' + versionLabel(data);
+    byId('version-label').textContent = [data.task_id, data.snapshot_id, data.bundle_path].join(' · ');
+    byId('version-details').hidden = false;
     byId('goal').textContent = data.goals.join('\n') || '此版本没有有效目标。';
-    byId('selection-meta').textContent = `${data.active_count} 项有效要求 · ${data.superseded_count} 项历史要求 · ${data.bundle_path}`;
+    byId('selection-meta').textContent = `${data.active_count} 项有效要求 · ${data.superseded_count} 项历史要求`;
     byId('copy-resume').disabled = byId('copy-path').disabled = false; requirements();
     resetVerifyPanel(true);
     byId('files').replaceChildren(...data.files.map(name => { const button = element('button',name); button.onclick = () => loadSource(name); return button; }));
@@ -224,11 +248,11 @@ async function refresh() {
   const generation = ++refreshGeneration; byId('refresh').disabled = true; say('error','');
   try {
     const data = await read('/api/bridge/bundles'); if (generation !== refreshGeneration) return; library = data.items;
-    byId('workspace').textContent = data.workspace + ' · 本项目交接包'; byId('bundle-count').textContent = library.length + ' VERSIONS'; choices();
+    byId('workspace').textContent = data.workspace.split(/[\\/]/).pop(); byId('bundle-count').textContent = library.length; choices();
     say('notice',[data.errors.length ? `${data.errors.length} 个交接账本暂不可读，其他版本仍可查看。` : '',data.truncated ? '目录已达到查看上限，当前列表有省略。' : ''].filter(Boolean).join(' '));
     if (selectedId && library.some(item => item.id === selectedId)) await loadBundle(selectedId);
     else if (!selectedId && library.length) await loadBundle(library[0].id);
-    else if (selectedId) { ++detailGeneration; ++sourceGeneration; selected = null; selectedId = null; byId('goal').textContent = '此前选择的版本已不可读。请重新选择。'; byId('requirements').replaceChildren(); byId('files').replaceChildren(); byId('source-content').textContent = ''; byId('copy-resume').disabled = byId('copy-path').disabled = true; resetVerifyPanel(false); }
+    else if (selectedId) { ++detailGeneration; ++sourceGeneration; selected = null; selectedId = null; clearVersion(); byId('goal').textContent = '此前选择的版本已不可读。请重新选择。'; byId('requirements').replaceChildren(); byId('files').replaceChildren(); byId('source-content').textContent = ''; byId('copy-resume').disabled = byId('copy-path').disabled = true; resetVerifyPanel(false); }
   } catch (error) { say('error',String(error) + '。此前显示内容来自上次读取。'); }
   finally { if (generation === refreshGeneration) byId('refresh').disabled = false; }
 }

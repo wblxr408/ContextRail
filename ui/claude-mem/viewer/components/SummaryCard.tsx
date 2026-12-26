@@ -59,8 +59,6 @@ export function SummaryCard({ summary, onDeleted }: SummaryCardProps) {
       </div>
 
       <footer className="summary-card-footer">
-        <span className="summary-meta-id">Session #{summary.id}</span>
-        <span className="summary-meta-divider">•</span>
         <time className="summary-meta-date" dateTime={new Date(summary.created_at_epoch).toISOString()}>
           {date}
         </time>

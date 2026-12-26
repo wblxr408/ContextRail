@@ -56,13 +56,10 @@ export function SessionDetailPage({
       {tabs}
       <div className="session-detail-header">
         <button className="session-detail-back" onClick={onBack}>
-          ← Back to sessions
+          ← 返回会话列表
         </button>
         <div className="session-detail-title-group">
           {title && <span className="session-detail-title">{title}</span>}
-          <span className="session-detail-id" title={session.contentSessionId}>
-            {session.platformSource} · {session.contentSessionId}
-          </span>
         </div>
       </div>
       <CategoryFilter

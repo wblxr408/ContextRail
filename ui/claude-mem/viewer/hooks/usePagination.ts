@@ -62,6 +62,7 @@ function usePaginationFor<TItem extends DataItem>(
       limit: UI.PAGINATION_PAGE_SIZE.toString()
     });
 
+    if (dataType === 'observations') params.set('preview', '1');
     if (currentFilter) {
       params.append('project', currentFilter);
     }

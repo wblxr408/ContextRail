@@ -76,29 +76,23 @@ export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore,
         </div>
         {items.length === 0 && !isLoading && !loadError && (
           <div className="memory-empty-state">
-            <h3>No memories to show</h3>
-            <p>{manualLoadMore ? '当前已载入内容没有匹配项。可清除筛选，或在下方继续载入。' : 'Memories appear here as you work. If a filter is selected, try another project or category.'}</p>
+            <h3>{manualLoadMore ? '已载入的内容中没有匹配项' : '暂无记忆记录'}</h3>
           </div>
         )}
         {isLoading && (
           <div style={{ textAlign: 'center', padding: '20px', color: 'var(--color-text-muted)' }}>
             <div className="spinner" style={{ display: 'inline-block', marginRight: '10px' }}></div>
-            Loading more...
+            正在载入…
           </div>
         )}
         {loadError && !isLoading && (
           <div role="alert" style={{ textAlign: 'center', padding: '20px' }}>
             <p>{loadError}</p>
-            <button onClick={onLoadMore}>Retry</button>
+            <button onClick={onLoadMore}>重试</button>
           </div>
         )}
         {hasMore && !isLoading && !loadError && (
           manualLoadMore ? <button className="rail-filter-more" onClick={onLoadMore}>继续载入以扩大筛选范围</button> : <div ref={loadMoreRef} style={{ height: '20px', margin: '10px 0' }} />
-        )}
-        {!hasMore && items.length > 0 && (
-          <div style={{ textAlign: 'center', padding: '20px', color: 'var(--color-text-muted)', fontSize: '14px' }}>
-            No more items to load
-          </div>
         )}
       </div>
     </main>

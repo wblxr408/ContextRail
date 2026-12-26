@@ -15,8 +15,8 @@ export function SessionCard({ session, onOpen, onDelete }: SessionCardProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const name = session.custom_title || session.project;
-  const date = session.started_at_epoch ? formatDate(session.started_at_epoch) : '开始时间未记录';
-  const memoriesLabel = session.platform_source === 'basic-memory' ? `${session.item_count} 篇原 main 笔记` : `${session.item_count} 条已捕获记录`;
+  const date = session.started_at_epoch ? formatDate(session.started_at_epoch) : '';
+  const memoriesLabel = session.platform_source === 'basic-memory' ? `${session.item_count} 篇笔记` : `${session.item_count} 条记录`;
 
   const handleDelete = async () => {
     if (!window.confirm(`Delete this session and everything captured in it (${memoriesLabel})? This cannot be undone.`)) return;
@@ -47,9 +47,6 @@ export function SessionCard({ session, onOpen, onDelete }: SessionCardProps) {
       <div className="session-card-header">
         <div className="session-card-title-group">
           <span className="session-card-name">{name}</span>
-          <span className="session-card-id" title={session.content_session_id}>
-            {session.content_session_id}
-          </span>
         </div>
         <div className="session-card-actions">
           <span className="session-card-count">{memoriesLabel}</span>
@@ -80,7 +77,6 @@ export function SessionCard({ session, onOpen, onDelete }: SessionCardProps) {
       </div>
       <div className="session-card-meta">
         <span className="session-card-project">{session.project}</span>
-        <span className="session-card-platform">{session.platform_source}</span>
         <span className="session-card-date">{date}</span>
       </div>
       {failure && (

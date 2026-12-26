@@ -23,7 +23,7 @@ export function filterMemories(items: FeedItem[], filters: MemoryFilters, now: n
     if (cutoff && (!item.created_at_epoch || item.created_at_epoch < cutoff)) return false;
     if (filters.categories.length && !filters.categories.includes(categoryOf(item))) return false;
     const text = item.itemType === 'observation'
-      ? [item.title, item.subtitle, item.narrative, item.text, item.facts, item.concepts, item.files_read, item.files_modified]
+      ? [item.title, item.subtitle, item.note_path, item.narrative, item.text, item.facts, item.concepts, item.files_read, item.files_modified]
       : item.itemType === 'summary'
         ? [item.request, item.investigated, item.learned, item.completed, item.next_steps, item.notes]
         : [item.prompt_text];

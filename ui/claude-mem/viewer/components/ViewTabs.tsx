@@ -16,14 +16,14 @@ export function ViewTabs({ active, onSelect }: ViewTabsProps) {
         aria-pressed={active === 'timeline'}
         onClick={() => onSelect('timeline')}
       >
-        Timeline
+        时间线
       </button>
       <button
         className={`view-tab${active === 'sessions' ? ' active' : ''}`}
         aria-pressed={active === 'sessions'}
         onClick={() => onSelect('sessions')}
       >
-        Sessions
+        会话
       </button>
     </nav>
   );

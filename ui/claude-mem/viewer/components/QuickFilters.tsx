@@ -32,7 +32,7 @@ export function QuickFilters({ value, onChange, onClear, counts, matched, loaded
     <div className="rail-filter-search">
       <span aria-hidden="true">⌕</span>
       <input ref={input} type="search" aria-label="搜索记忆档案" value={value.query}
-        placeholder={sessions ? '搜会话标题、项目或会话 ID…' : '搜标题、正文预览或文件路径…'}
+        placeholder={sessions ? '搜索会话或项目…' : '搜标题、正文预览或文件路径…'}
         onChange={event => onChange({ ...value, query: event.target.value })}
         onKeyDown={event => { if (event.key === 'Escape') onChange({ ...value, query: '' }); }} />
       <kbd title="按斜杠聚焦搜索，Esc 清除关键词">/</kbd>
@@ -48,11 +48,10 @@ export function QuickFilters({ value, onChange, onClear, counts, matched, loaded
         <option value="0">全部时间</option><option value="1">最近24小时</option>
         <option value="7">最近7天</option><option value="30">最近30天</option>
       </select></label>
-      <span className="rail-filter-result" role="status" aria-live="polite">当前匹配 {matched} / 已载入 {loaded}{hasMore ? ' · 还有未加载记录' : ''}</span>
+      <span className="rail-filter-result" role="status" aria-live="polite">已载入 {loaded} 条{matched !== loaded && ` · 匹配 ${matched} 条`}{hasMore && ' · 仅筛选已载入内容'}</span>
     </div>
     {!sessions && <CategoryFilter labels={CATEGORY_LABELS} categoryCounts={counts} activeCategories={new Set(value.categories)}
       onToggle={category => onChange({ ...value, categories: value.categories.includes(category) ? value.categories.filter(c => c !== category) : [...value.categories, category] })}
       filteredCount={matched} totalCount={loaded} totalIsPartial={hasMore} />}
-    <p className="rail-filter-scope">{sessions ? '关键词匹配已载入的会话标题、项目和 ID；时间按会话开始时间。' : '关键词与分类匹配已载入的正文预览；时间按来源记录时间，main 笔记按文件修改时间。'}未载入内容可在列表下方继续载入，不代表全库检索。</p>
   </section>;
 }

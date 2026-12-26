@@ -206,6 +206,31 @@ export function App() {
           const retained = retainPageRows(rows, 'observation');
           pagination.observations.noteRemoved(rows.length - retained.length);
           setPaginatedObservations(prev => [...prev, ...retained]);
+          // Enrich only the same page and visit. A slow vault audit must
+          // neither block the originals nor repopulate a previous filter.
+          const notes = retained.filter(row => row.platform_source === 'basic-memory');
+          if (notes.length) {
+            const params = new URLSearchParams();
+            for (const note of notes) params.append('id', String(note.id));
+            const page = new Set(notes);
+            const apply = (states: Record<string, Observation['noteStatus']>) => {
+              if (!isCurrentVisit()) return;
+              setPaginatedObservations(prev => prev.map(row => page.has(row)
+                ? { ...row, noteStatus: states[row.id] ?? null } : row));
+            };
+            const checkStatus = async () => {
+              const url = '/api/rail/note-status?' + params;
+              let response = await fetch(url);
+              if (response.status === 503) {
+                // Retry a transient audit failure once without delaying the feed.
+                await new Promise(resolve => window.setTimeout(resolve, 1500));
+                if (!isCurrentVisit()) return;
+                response = await fetch(url);
+              }
+              apply(response.ok ? await response.json() : {});
+            };
+            void checkStatus().catch(() => apply({}));
+          }
         }),
         pagination.summaries.loadMore().then(rows => {
           if (!isCurrentVisit() || !rows.length) return;
@@ -314,13 +339,7 @@ export function App() {
     <>
       <div className="memory-page-heading">
         <div>
-          <p className="memory-eyebrow">Your saved context</p>
-          <h2>{route.view === 'timeline' ? 'Memory timeline' : route.view === 'sessions' ? 'Sessions' : 'Session memory'}</h2>
-          <p>{route.view === 'timeline'
-            ? 'Browse observations, summaries, and prompts from your work.'
-            : route.view === 'sessions'
-              ? 'Open a session to revisit what happened and what was learned.'
-              : 'Review the context captured during this session.'}</p>
+          <h2>{route.view === 'session' ? '会话记录' : '记忆档案'}</h2>
         </div>
         <ViewTabs
           active={activeTab}
@@ -400,7 +419,7 @@ export function App() {
         showTeamBrainLink={settingsLoaded && !settings.CLAUDE_MEM_TEAMBRAIN_URL?.trim()}
       />
 
-      {sourceIssues.length > 0 && <div role="alert" style={{ padding: 16, margin: "16px auto", maxWidth: 1000, border: "1px solid #b69564" }}>{sourceIssues.join("；")} <a href="/rail">查看来源故障</a></div>}
+      {sourceIssues.length > 0 && <div className="archive-warning" role="alert">{sourceIssues.join("；")}</div>}
       {content}
 
       {!welcomeDismissed && (
@@ -419,7 +438,6 @@ export function App() {
         saveStatus={saveStatus}
       />
 
-      <a className="console-toggle-btn" href="/rail" aria-label="打开故障解释">↗</a>
     </>
   );
 }

@@ -2,6 +2,7 @@
 import http.client,json,threading,unittest,sqlite3,time
 from pathlib import Path
 from dataclasses import asdict
+from unittest.mock import patch
 from contextrail import Store,Lease
 from tests import test_claude_mem_compact as compact_fixture
 
@@ -41,6 +42,55 @@ class LocalUI(unittest.TestCase):
         status,body=self.request('/api/rail/product?ref='+quote(json.dumps(products['items'][0]['ref'])));self.assertEqual(status,200,body)
         self.assertEqual(body.decode(),'真实交付物')
         with Store(self.f.database) as s:self.assertEqual(s.task(self.f.scope),self.before)
+    def test_archive_metadata_does_not_block_or_poison_other_views(self):
+        from contextrail.query_sources import SourceFailure
+        audit = {'records': [{'path': 'lesson.md', 'state': 'superseded', 'usable_as_current': False}]}
+        backend = self.server.backend
+        calls = []
+
+        def lookup(name, args, kwargs, deadline):
+            calls.append(name)
+            if deadline - time.monotonic() < 6 or len(calls) == 1:
+                raise SourceFailure('deadline_exceeded')
+            return audit
+
+        with patch('contextrail.query_sources.ExistingMemory.invoke', side_effect=lookup):
+            _, page = self.request('/api/observations?preview=1')
+            note = page['items'][0]
+            self.assertIn('保留原服务。', note['narrative'])
+            self.assertFalse(note['usable_as_current'])
+            self.assertEqual(calls, [], 'Reading the archive must not wait for a full catalog audit')
+            url = '/api/rail/note-status?id=' + str(note['id'])
+            self.assertEqual(self.request(url)[0], 503)
+            self.assertEqual(backend.source_summary()['source_errors'], [])
+            self.assertEqual(self.request('/api/observations?platformSource=codex')[1]['source_errors'], [])
+            status, info = self.request(url)
+            self.assertEqual(status, 200)
+            self.assertEqual(info[str(note['id'])]['state'], 'superseded')
+            self.assertFalse(info[str(note['id'])]['usable_as_current'])
+            self.assertEqual(self.request(url)[1], info)
+            self.assertEqual(calls, ['governance', 'governance'])
+
+    def test_completed_filters_are_not_waiting_jobs(self):
+        with sqlite3.connect(self.f.home/'state.sqlite') as db:
+            db.executescript("""
+                CREATE TABLE jobs(id INTEGER, payload TEXT, state TEXT);
+                CREATE TABLE job_control(job_id INTEGER,reason TEXT,next_retry REAL,stage TEXT,updated REAL);
+                CREATE TABLE meta(key TEXT,value TEXT);
+                CREATE TABLE source_event_conflicts(id INTEGER,event_id TEXT,reason TEXT,changed_fields TEXT,first_seen REAL,incoming TEXT);
+            """)
+            for i, state in enumerate(['filtered', 'skipped', 'saved', 'retry', 'retry']):
+                db.execute('INSERT INTO jobs VALUES(?,?,?)', (i,json.dumps({'cwd':str(self.f.workspace)}),state))
+                db.execute('INSERT INTO job_control VALUES(?,?,?,?,?)', (i,'quota_guard' if state=='retry' else None,1,'waiting',1))
+        _, view = self.request('/api/rail/status')
+        self.assertEqual(view['learning']['pending_jobs'], 2)
+        self.assertEqual([(d['code'],d.get('jobs')) for d in view['diagnostics']], [('quota_deferred',2)])
+        with sqlite3.connect(self.f.home/'state.sqlite') as db:
+            db.execute("UPDATE jobs SET state='filtered' WHERE state='retry'")
+        _, view = self.request('/api/rail/status')
+        self.assertEqual(view['learning']['pending_jobs'], 0)
+        self.assertEqual(view['diagnostics'], [])
+
     def test_checked_version_persists_and_new_task_version_reopens_review(self):
         _,v=self.request('/api/work-view');r=v['humanRequests'][0]
         status,v=self.request('/api/work-view/review',{'requestId':r['id'],'expectedFingerprint':r['contentFingerprint'],'checked':True})
@@ -100,5 +150,17 @@ class LocalUI(unittest.TestCase):
         self.assertEqual(status,200,data)
         self.assertIn('界面正文上限',data['items'][0]['narrative'])
         self.assertEqual(data['items'][1]['narrative'],'原生已记录结果')
+
+    def test_timeline_focuses_on_replies_and_session_preserves_tools(self):
+        from contextrail.source_events import workspace_key
+        with sqlite3.connect(self.f.home/'state.sqlite') as db:
+            db.execute('CREATE TABLE source_events(id TEXT PRIMARY KEY,content TEXT)')
+            for event in ['assistant.final','tool.call','tool.result']:
+                db.execute('INSERT INTO source_events VALUES(?,?)',(event,json.dumps({'final':{'text':event}})))
+                db.execute('INSERT INTO normalized_events(event_id,workspace,client,native_session,role,event_type,metadata) VALUES(?,?,?,?,?,?,?)',
+                           (event,workspace_key(self.f.workspace),'codex','codex-native','assistant',event,json.dumps({'event_type':event,'observed_at':time.time()})))
+        url = '/api/observations?preview=1&platformSource=codex'
+        self.assertEqual([r['narrative'] for r in self.request(url)[1]['items']], ['assistant.final'])
+        self.assertEqual(len(self.request(url+'&contentSessionId=codex-native')[1]['items']), 3)
 
 if __name__=='__main__':unittest.main()

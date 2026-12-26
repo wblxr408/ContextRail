@@ -36,7 +36,9 @@ class Backend:
         self.query = QueryBinding.load(source, self.scope.task, self.root) if source is not None else None
         self.native_sessions = self.query.native_sessions if self.query else ()
         self.memory_bound = bool(self.query and self.query.memory_home)
-        self.admission_error = None
+        self.knowledge_guard = threading.Lock()
+        self.knowledge_index = {}
+        self.knowledge_until = 0
         self.vault=Path(memory_root or Path.home()/'basic-memory').resolve()
         # Running clients keep the source they opened. Only reuse one that
         # loaded the same release and the same immutable startup options.
@@ -149,7 +151,7 @@ class Backend:
         """Stream source status without fetching note or event bodies."""
         if not self.memory_bound:
             return {'projects':[self.root.name], 'source_errors':[], 'memory':'not_configured'}
-        errors = [self.admission_error] if self.admission_error else []
+        errors = []
         try:
             with os.scandir(self.vault):
                 pass
@@ -169,22 +171,44 @@ class Backend:
                 errors.append({'source':'native events','reason':'Original listener source unavailable'})
         return {'projects':[self.root.name,'Basic Memory main'], 'source_errors':errors, 'last_sequence':latest}
 
-    def observations(self,offset=0,limit=30,project=None,session=None,platform=None):
+    def knowledge(self):
+        """Share one audit across concurrent archive pages, never across source bindings."""
+        from .query_sources import ExistingMemory, SourceFailure
+        with self.knowledge_guard:
+            if time.monotonic() < self.knowledge_until:
+                return self.knowledge_index
+            try:
+                deadline = time.monotonic() + self.query.timeout_seconds
+                audit = ExistingMemory(self.query).invoke('governance', [], {}, deadline)
+                index = {row['path']: row for row in audit['records']}
+            except (SourceFailure, KeyError, TypeError, ValueError) as exc:
+                raise Unavailable('暂时无法核对笔记状态。') from exc
+            self.knowledge_index = index
+            self.knowledge_until = time.monotonic() + 30
+            return index
+
+    def note_status(self, ids):
+        notes = self.notes()
+        if any(key not in notes for key in ids):
+            raise AccessDenied('Note is outside the original bound main vault.')
+        index = self.knowledge()
+        result = {}
+        for key in ids:
+            entry = index.get(notes[key].relative_to(self.vault).as_posix(), {})
+            result[str(key)] = {'state': entry.get('state', 'unknown_source'),
+                                'usable_as_current': entry.get('usable_as_current') is True}
+        return result
+
+    def observations(self,offset=0,limit=30,project=None,session=None,platform=None,*,preview=False):
         if not self.memory_bound:
             return {'items':[], 'hasMore':False, 'source_errors':[], 'coverage':'not_configured','model_calls':0}
         rows=[];errors=[];knowledge={}
-        try:
-            from .query_sources import ExistingMemory
-            stamp=time.monotonic()
-            if stamp-getattr(self,'knowledge_at',0)>30:
-                audit=ExistingMemory(self.query).invoke('governance',[],{},stamp+min(5,self.query.timeout_seconds))
-                self.knowledge_index={r['path']:r for r in audit['records']};self.knowledge_at=stamp
-                self.admission_error = None
-            knowledge=getattr(self,'knowledge_index',{})
-        except Exception:
-            self.admission_error = {'source':'main admission','reason':'当前准入状态暂不可读；下面仅展示原文资料。'}
-            errors.append(self.admission_error)
         if project in (None,'','Basic Memory main') and session in (None,'','main') and platform in (None,'','basic-memory'):
+            if not preview:
+                try:
+                    knowledge = self.knowledge()
+                except Unavailable as exc:
+                    errors.append({'source':'main admission','reason':str(exc)})
             try:
                 paths=sorted(self.notes().items(),key=lambda p:p[1].stat().st_mtime,reverse=True)
                 for key,path in paths[:300]:
@@ -199,7 +223,8 @@ class Backend:
                             '当前知识可用：'+str(bool(governance.get('usable_as_current',False)))+'。明确读取可保留历史证据。',
                             '显示时间是文件修改时间，不是验证日期。']
                         rows.append({'id':key,'memory_session_id':'main','content_session_id':'main','project':'Basic Memory main','platform_source':'basic-memory',
-                            'type':'discovery','title':title,'subtitle':'原文资料 · '+state+' · '+path.relative_to(self.vault).as_posix(),
+                            'type':'discovery','title':title,'note_path':path.relative_to(self.vault).as_posix(),
+                            'subtitle':None if preview else '原文资料 · '+state+' · '+path.relative_to(self.vault).as_posix(),
                             'knowledge_state':state,'knowledge_scope':governance.get('scope','unknown'),'usable_as_current':bool(governance.get('usable_as_current',False)),
                             'narrative':text[:6144],'text':None,'facts':json.dumps(state_facts,ensure_ascii=False),
                             'concepts':'[]','files_read':'[]','files_modified':'[]','prompt_number':None,'created_at':now(),'created_at_epoch':int(path.stat().st_mtime*1000)})
@@ -213,7 +238,11 @@ class Backend:
                 try:
                     for client,se in self.native_sessions:
                         if session and se!=session or platform and client!=platform:continue
-                        events=db.execute("SELECT sequence,event_id,metadata FROM normalized_events WHERE workspace=? AND client=? AND native_session=? AND event_type IN ('assistant.final','tool.call','tool.result') ORDER BY sequence DESC LIMIT 35",(workspace_key(self.root),client,se)).fetchall()
+                        events=db.execute("""SELECT sequence,event_id,metadata FROM normalized_events
+                            WHERE workspace=? AND client=? AND native_session=?
+                            AND (event_type='assistant.final' OR (? AND event_type IN ('tool.call','tool.result')))
+                            ORDER BY sequence DESC LIMIT 35""",
+                            (workspace_key(self.root),client,se,not preview or bool(session))).fetchall()
                         for seq,eid,meta in events:
                             m=json.loads(meta)
                             try:
@@ -228,7 +257,8 @@ class Backend:
                                         data=json.loads(original[0])['final'];text=(data.get('text') or canonical(data)) if isinstance(data,dict) else str(data)
                             except (ValueError,KeyError,sqlite3.Error):text='原来源正文不可用，保留事件身份。'
                             rows.append({'id':seq,'memory_session_id':se,'content_session_id':se,'project':self.root.name,'platform_source':client,'type':'discovery',
-                                'title':m['event_type']+' · '+se[:8],'subtitle':'原 normalized_events · '+eid,'narrative':text[:6144],'text':None,
+                                'title':{'assistant.final':'会话回复','tool.call':'工具调用','tool.result':'工具结果'}.get(m['event_type'],'会话记录'),
+                                'event_type':m['event_type'],'subtitle':None,'narrative':text[:6144],'text':None,
                                 'facts':'[]','concepts':'[]','files_read':'[]','files_modified':'[]','prompt_number':None,'created_at':m.get('observed_at'),
                                 'created_at_epoch':self._epoch(m.get('observed_at'))})
                 finally:db.close()
@@ -245,15 +275,15 @@ class Backend:
         if not self.memory_bound:
             return {'sessions':[], 'hasMore':False, 'source_errors':[], 'coverage':'not_configured'}
         if project in (None,'','Basic Memory main'):
-            try:result.append({'platform_source':'basic-memory','content_session_id':'main','project':'Basic Memory main','custom_title':'原 Basic Memory main','started_at_epoch':0,'item_count':len(self.notes())})
+            try:result.append({'platform_source':'basic-memory','content_session_id':'main','project':'Basic Memory main','custom_title':'记忆笔记','started_at_epoch':0,'item_count':len(self.notes())})
             except (OSError,RailError):errors.append({'source':'main','reason':'Original main vault unavailable'})
         if project in (None,'',self.root.name):
             from .source_events import workspace_key
             try:
                 with closing(sqlite3.connect((self.query.memory_home/'state.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)) as db:
                     for c,se in self.native_sessions:
-                        count=db.execute('SELECT count(*) FROM normalized_events WHERE workspace=? AND client=? AND native_session=?',(workspace_key(self.root),c,se)).fetchone()[0]
-                        result.append({'platform_source':c,'content_session_id':se,'project':self.root.name,'custom_title':'已绑定原生会话 '+se[:8],'started_at_epoch':0,'item_count':count})
+                        count,started=db.execute("SELECT count(*),min(json_extract(metadata,'$.observed_at')) FROM normalized_events WHERE workspace=? AND client=? AND native_session=?",(workspace_key(self.root),c,se)).fetchone()
+                        result.append({'platform_source':c,'content_session_id':se,'project':self.root.name,'custom_title':c.capitalize()+' 会话','started_at_epoch':self._epoch(started),'item_count':count})
             except (OSError,sqlite3.Error,AttributeError):errors.append({'source':'native events','reason':'Original listener source unavailable'})
         return {'sessions':result[offset:offset+limit],'hasMore':len(result)>offset+limit,'source_errors':errors}
     def task(self):
@@ -792,7 +822,11 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/rail/note':
             if set(q)!={'id'}:raise InvalidRequest('Supply an exact original note id.')
             p,text,truncated=b.note(int(q['id'][0]));return self.send(200,text.encode(),'text/plain')
-        if path=='/api/observations':return self.send(200,b.observations(number('offset',0),min(number('limit',30),60),q.get('project',[None])[0],q.get('contentSessionId',[None])[0],q.get('platformSource',[None])[0]))
+        if path=='/api/rail/note-status':
+            if set(q) != {'id'} or len(q['id']) > 60:
+                raise InvalidRequest('Select at most 60 notes.')
+            return self.send(200, b.note_status([int(key) for key in q['id']]))
+        if path=='/api/observations':return self.send(200,b.observations(number('offset',0),min(number('limit',30),60),q.get('project',[None])[0],q.get('contentSessionId',[None])[0],q.get('platformSource',[None])[0],preview=q.get('preview')==['1']))
         if path in ('/api/summaries','/api/prompts'):return self.send(200,{'items':[],'hasMore':False,'reason':'No synthetic summaries or prompt copies were created.'})
         if path=='/api/projects':
             projects=[b.root.name,'Basic Memory main'] if b.memory_bound else [b.root.name]

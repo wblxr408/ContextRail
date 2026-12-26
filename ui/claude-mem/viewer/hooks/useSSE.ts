@@ -123,7 +123,9 @@ export function useSSE(handlers: StreamHandlers) {
       eventSource.addEventListener('heartbeat', () => setSourceIssues(['原来源读取失败，保留上次资料；请在工作台核对。']));
       eventSource.onmessage = (event) => {
         const data: StreamEvent & { source_errors?: { source: string; reason: string }[] } = JSON.parse(event.data);
-        setSourceIssues((data.source_errors || []).map(item => item.source + ': ' + item.reason));
+        setSourceIssues((data.source_errors || []).map(item =>
+          item.source === 'main' ? '笔记库暂时无法读取，请检查本机目录。' :
+          item.source === 'native events' ? '会话记录暂时无法读取，请稍后重试。' : item.reason));
 
         switch (data.type) {
           case 'initial_load':

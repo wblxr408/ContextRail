@@ -6,8 +6,11 @@ export interface Observation {
   merged_into_project?: string | null;
   platform_source: string;
   type: string;
+  event_type?: string;
+  noteStatus?: { state: string; usable_as_current: boolean } | null;
   title: string | null;
   subtitle: string | null;
+  note_path?: string;
   narrative: string | null;
   text: string | null;
   facts: string | null;
