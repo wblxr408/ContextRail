@@ -13,9 +13,11 @@ from .bridge import BridgeEvidence, CapturedBundle, MAX_BYTES, MAX_FILES, _json
 from .errors import AccessDenied, Conflict, IntegrityError, InvalidRequest
 from .models import Lease, Ref, canonical, digest, identifier
 from .sanitization import CaptureError, REDACTED, require_safe_identity, sanitize_capture
+from .taint import DEFAULT_UNTRUSTED_TAINT, TaintLabel, join
 
 
-SCHEMA = "contextrail.portable-task/v1"
+LEGACY_SCHEMA = "contextrail.portable-task/v1"
+SCHEMA = "contextrail.portable-task/v2"
 INDEX = "manifest.json"
 MAX_MANIFEST = 1024 * 1024
 MAX_ARCHIVE = MAX_BYTES + 4 * 1024 * 1024
@@ -110,6 +112,27 @@ def _inventory(content):
     return {"bytes": len(content), "sha256": digest(content)}
 
 
+def _material_taint(raw):
+    """Accept only transferable labels. Never transfer approval or declassification."""
+    if (not isinstance(raw, dict) or set(raw) != {"integrity", "confidentiality", "lineage"}
+            or not isinstance(raw["integrity"], str)):
+        raise IntegrityError("Invalid portable taint.")
+    for key in ("confidentiality", "lineage"):
+        tags = raw[key]
+        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags) or len(set(tags)) != len(tags):
+            raise IntegrityError("Invalid portable taint labels.")
+        for tag in tags:
+            _safe_identity(tag)
+    try:
+        return TaintLabel.from_dict({**raw, "observation_provenance": "foreign_agent_handoff"})
+    except InvalidRequest as exc:
+        raise IntegrityError("Invalid portable taint.") from exc
+
+
+def _material_digest(row):
+    return digest(canonical(row).encode("utf-8"))
+
+
 def _entry_names(names):
     aliases = set()
     for name in names:
@@ -173,7 +196,11 @@ def export_bundle(store, config, args):
         member = f"evidence/{index}"
         _safe_identity(artifact.media_type)
         contents[member] = artifact.content
-        materials.append({"member": member, "source_ref": asdict(artifact.ref), "media_type": artifact.media_type})
+        label = artifact.taint.to_dict()
+        taint = {field: label[field] for field in ("integrity", "confidentiality", "lineage")}
+        _material_taint(taint)
+        materials.append({"member": member, "source_ref": asdict(artifact.ref),
+                          "media_type": artifact.media_type, "taint": taint})
     if sum(map(len, contents.values())) > MAX_BYTES:
         raise InvalidRequest("Portable evidence exceeds the 64 MiB total limit.")
     _entry_names(contents)
@@ -183,6 +210,8 @@ def export_bundle(store, config, args):
             "bridge_scope": publication["bridge_scope"], "source_snapshot": args.snapshot, "dependencies": dependencies,
             "knowledge_links": links, "materials": materials,
             "inventory": {name: _inventory(raw) for name, raw in contents.items()}}
+    for row in materials:
+        info["inventory"][row["member"]]["material_sha256"] = _material_digest(row)
     raw = canonical(info).encode("utf-8")
     if len(raw) > MAX_MANIFEST:
         raise InvalidRequest("Portable archive manifest exceeds 1 MiB.")
@@ -211,13 +240,22 @@ def _read_archive(path):
                 info = _json(raw)
                 keys = {"schema", "task_id", "bridge_snapshot", "bridge_scope", "source_snapshot",
                         "dependencies", "knowledge_links", "materials", "inventory"}
-                if not isinstance(info, dict) or set(info) != keys or info["schema"] != SCHEMA:
+                if not isinstance(info, dict) or set(info) != keys or info["schema"] not in (LEGACY_SCHEMA, SCHEMA):
                     raise IntegrityError("Unsupported portable task manifest.")
                 inventory = info["inventory"]
                 if not isinstance(inventory, dict) or set(inventory) != set(names) - {INDEX}:
                     raise IntegrityError("Portable archive contents differ from the inventory.")
                 contents = {name: archive.read(name) for name in inventory}
-                if any(inventory[name] != _inventory(data) for name, data in contents.items()):
+                expected = {name: _inventory(data) for name, data in contents.items()}
+                if info["schema"] == SCHEMA:
+                    if not isinstance(info["materials"], list) or len(info["materials"]) > MAX_MATERIALS:
+                        raise IntegrityError("Invalid portable material inventory.")
+                    for i, material in enumerate(info["materials"]):
+                        name = f"evidence/{i}"
+                        if name not in expected:
+                            raise IntegrityError("Missing portable material.")
+                        expected[name]["material_sha256"] = _material_digest(material)
+                if inventory != expected:
                     raise IntegrityError("Portable archive contains changed evidence.")
     except (zipfile.BadZipFile, OSError, UnicodeError, EOFError, RuntimeError):
         raise IntegrityError("Cannot read the portable task archive.") from None
@@ -229,14 +267,20 @@ def _portable_materials(info, contents):
     if not isinstance(rows, list) or len(rows) > MAX_MATERIALS:
         raise IntegrityError("Portable archive material list is invalid.")
     results = []
+    fields = {"member", "source_ref", "media_type"}
+    if info["schema"] == SCHEMA:
+        fields.add("taint")
     for index, row in enumerate(rows):
         expected = f"evidence/{index}"
-        if (not isinstance(row, dict) or set(row) != {"member", "source_ref", "media_type"}
+        if (not isinstance(row, dict) or set(row) != fields
                 or row["member"] != expected or expected not in contents):
             raise IntegrityError("Portable archive material does not match its member.")
         ref = _source_ref(row["source_ref"])
         _safe_identity(row["media_type"])
-        results.append(({"source_ref": asdict(ref), "media_type": row["media_type"]}, contents.pop(expected)))
+        label = _material_taint(row["taint"]) if "taint" in row else DEFAULT_UNTRUSTED_TAINT
+        taint = join(DEFAULT_UNTRUSTED_TAINT, label, provenance="foreign_agent_handoff")
+        results.append(({"source_ref": asdict(ref), "media_type": row["media_type"], "taint": taint},
+                        contents.pop(expected)))
     return results
 
 
@@ -283,6 +327,9 @@ def import_bundle(store, config, args):
     with store.read_transaction():
         store._lease(config.scope, lease)
     archive_id, info, contents = _read_archive(args.archive)
+    expected = getattr(args, "expected_archive_id", None)
+    if expected is not None and archive_id != expected:
+        raise IntegrityError("Portable archive differs from the expected inventory.")
     for key in ("task_id", "bridge_snapshot", "bridge_scope", "source_snapshot"):
         _safe_identity(info[key])
     if info["task_id"] != config.scope.task:

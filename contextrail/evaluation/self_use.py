@@ -106,8 +106,9 @@ def _measure(store, config, case):
     reader = ContextTools(store, config.scope, case["session"], max_read_bytes=config.read_bytes)
     read = reader.call("context.get", asdict(cold))
     elapsed = _milliseconds(start)
-    refs = {_ref_key(Ref(**row["ref"])) for key in ("evidence", "stable_evidence")
-            for row in packet["context"][key] if "text" in row}
+    context = packet["context"]
+    refs = {_ref_key(Ref(**row["ref"])) for rows in (context["evidence"], context.get("stable_evidence", []))
+            for row in rows if "text" in row}
     inline = {name for name, req in manifest["requirements"].items() if _ref_key(Ref(**req["ref"])) in refs}
     delivered = len(canonical(packet).encode("utf-8")) + len(canonical(read).encode("utf-8"))
     exact = read["encoding"] == "utf-8" and read["content"] == expected_cold

@@ -4,6 +4,8 @@ The installed Bridge validator remains authoritative. Nothing in this adapter
 writes the source bundle, attests alignment for a receiver, or acquires ownership.
 """
 
+from contextlib import nullcontext
+from copy import copy
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path, PurePosixPath
@@ -13,16 +15,18 @@ import tempfile
 import uuid
 
 from .context import Compiler
-from .errors import AccessDenied, BudgetExceeded, Conflict, InvalidRequest, NotFound, StaleSnapshot, Unavailable
+from .errors import AccessDenied, BudgetExceeded, Conflict, IntegrityError, InvalidRequest, NotFound, StaleSnapshot, Unavailable
 from .local_process import run_local
-from .models import IndexPolicy, Lease, Ref, Scope, Selection, canonical, identifier, integer
+from .models import IndexPolicy, Lease, Ref, Scope, Selection, canonical, digest, identifier, integer
 from .store import Store
+from .taint import DEFAULT_UNTRUSTED_TAINT, host_attested_taint, join
 
 
 MAX_BYTES = 64 * 1024 * 1024
 MAX_LEDGER = 2 * 1024 * 1024
 MAX_FILES = 1024
 MANIFEST_TYPE = "application/vnd.contextrail.bridge-manifest+json"
+SIGNED_SCHEMA = "contextrail.bridge-signed/v2"
 
 
 def _json(raw):
@@ -62,9 +66,10 @@ class CapturedBundle:
     sources: dict[str, bytes]
 
     @classmethod
-    def capture(cls, root):
+    def capture(cls, root, *, raw=None):
         root = Path(root).resolve()
-        raw = _read(_inside(root, "requirements.json"), MAX_LEDGER)
+        if raw is None:
+            raw = _read(_inside(root, "requirements.json"), MAX_LEDGER)
         data = _json(raw)
         if not isinstance(data, dict) or not isinstance(data.get("requirements"), list):
             raise InvalidRequest("A Bridge bundle needs a requirements array.")
@@ -83,6 +88,17 @@ class CapturedBundle:
             sources[name] = _read(_inside(root, name), MAX_BYTES - used)
             used += len(sources[name])
         return cls(root, raw, data, sources)
+
+    def bindings(self):
+        return {"task_id": self.ledger["task_id"], "snapshot_id": self.ledger["snapshot_id"],
+                "bridge_snapshot_id": self.ledger["snapshot_id"], "requirements_sha256": digest(self.raw),
+                "source_digests": {name: digest(content) for name, content in self.sources.items()}}
+
+    @classmethod
+    def from_store(cls, store, scope, manifest):
+        raw = store.get(scope, Ref(**manifest["ledger_ref"])).content
+        sources = {name: store.get(scope, Ref(**ref)).content for name, ref in manifest["sources"].items()}
+        return cls(Path(manifest["bundle_path"]), raw, _json(raw), sources)
 
     def materialize(self, root):
         root.mkdir(parents=True, exist_ok=True)
@@ -148,9 +164,7 @@ class BridgeEvidence:
         return value
 
     def _bundle(self, manifest):
-        raw = self.store.get(self.scope, Ref(**manifest["ledger_ref"])).content
-        sources = {name: self.store.get(self.scope, Ref(**ref)).content for name, ref in manifest["sources"].items()}
-        return CapturedBundle(Path(manifest["bundle_path"]), raw, _json(raw), sources)
+        return CapturedBundle.from_store(self.store, self.scope, manifest)
 
     def _publication(self, manifest_ref):
         for row in self.store.db.execute("SELECT metadata FROM events WHERE scope=? AND kind='context.published' ORDER BY sequence DESC",
@@ -217,9 +231,11 @@ class BridgeEvidence:
             identifier(row["id"])
             integer(row["revision"], 1)
         items, selections = [], []
-        def artifact(name, content, *, media="application/json", required=False, priority=0, selected=True):
+        def artifact(name, content, *, media="application/json", required=False, priority=0, selected=True,
+                     taint=DEFAULT_UNTRUSTED_TAINT):
             ref = Ref(name, 1)
-            items.append({"name": name, "content": content, "expected_revision": 0, "media_type": media})
+            items.append({"name": name, "content": content, "expected_revision": 0, "media_type": media,
+                          "taint": taint})
             if selected:
                 selections.append(Selection(ref, required=required, priority=priority))
             return asdict(ref)
@@ -248,8 +264,11 @@ class BridgeEvidence:
         if portable is not None:
             materials = []
             for index, (source, content) in enumerate(portable["materials"]):
-                ref = artifact(prefix + "/portable/evidence/" + str(index), content, media=source["media_type"])
-                materials.append({"source_ref": source["source_ref"], "ref": ref})
+                label = join(DEFAULT_UNTRUSTED_TAINT, source.get("taint", DEFAULT_UNTRUSTED_TAINT),
+                             provenance="foreign_agent_handoff")
+                ref = artifact(prefix + "/portable/evidence/" + str(index), content, media=source["media_type"],
+                               taint=label)
+                materials.append({"source_ref": source["source_ref"], "ref": ref, "taint": label.to_dict()})
             portable_info = {key: value for key, value in portable.items() if key != "materials"}
             portable_info["materials"] = materials
             portable_info["inventory_ref"] = artifact(prefix + "/portable/inventory", canonical(portable_info).encode("utf-8"))
@@ -263,10 +282,50 @@ class BridgeEvidence:
         constraints = tuple(dict.fromkeys([*baseline["constraints"],
                                           *(row["statement"] for row in active if row["kind"] == "constraint")]))
         acceptance = tuple(dict.fromkeys([*baseline["acceptance"], *(row["acceptance"] for row in active)]))
-        sid = self.store.publish_context(self.scope, lease, items, tuple(selections), objective=objective,
-                                         constraints=constraints, acceptance=acceptance, expected_version=version,
-                                         source_ref=manifest_ref)
+        with self.store.transaction():
+            owner = self.store._lease(self.scope, lease)
+            if owner["version"] != version:
+                raise Conflict("Task changed during Bridge validation.")
+            # Store operations normally open independent BEGIN IMMEDIATE blocks.
+            # Join only this private view to the outer transaction. The original
+            # Store retains its normal transaction and rollback behavior.
+            tx = copy(self.store)
+            tx.transaction = nullcontext
+            now = float(tx.clock())
+            approval = host_attested_taint(lineage=(snapshot,))
+            self._record_history(tx, lease, active, requirements, now, approval)
+            # E5 writes advance the task version. Snapshot only after all of them.
+            sid = tx.publish_context(self.scope, lease, items, tuple(selections), objective=objective,
+                                     constraints=constraints, acceptance=acceptance,
+                                     expected_version=tx.task(self.scope)["version"],
+                                     source_ref=manifest_ref, source_taint=approval)
+            tx._event(self.scope, "bridge.trust_transition", source_revision=snapshot,
+                      source_ref=ledger_ref, requirements_sha256=digest(bundle.raw), snapshot_id=sid,
+                      approving_principal=owner["owner"], epoch=lease.epoch, bridge_scope=bridge_scope,
+                      from_integrity=DEFAULT_UNTRUSTED_TAINT.integrity_name, to_authority_role="task_requirements",
+                      timestamp=now, revisions={row["id"]: row["revision"] for row in active})
         return self._describe(manifest, manifest_ref, sid)
+
+    def _record_history(self, tx, lease, active, requirements, now, approval):
+        prefix = self.prefix + "/requirements/"
+        previous = {r["item_key"]: r for r in tx.active_bitemporal_items(self.scope)
+                    if r["item_key"].startswith(prefix)}
+        for row in active:
+            key = prefix + row["id"]
+            old = previous.pop(key, None)
+            # The exact Ref is created by publish_context in the same transaction.
+            params = dict(valid_from=now, source_ref=requirements[row["id"]]["ref"], source_taint=approval)
+            if old is None:
+                tx.record_bitemporal_item(self.scope, lease, item_key=key, kind=row["kind"],
+                                          text=row["statement"], **params)
+            else:
+                prior = _json(tx.get(self.scope, Ref(**old["source_ref"])).content)
+                if prior["revision"] != row["revision"] or old["text"] != row["statement"]:
+                    tx.supersede_item(self.scope, lease, old["id"], row["statement"], new_kind=row["kind"],
+                                      **params)
+        for old in previous.values():
+            tx.invalidate_item(self.scope, lease, old["id"], valid_to=now, invalidated_by=lease.session,
+                               reason="No longer selected by the current Bridge publication")
 
     def _describe(self, manifest, ref, sid):
         from .learning_origin import origin
@@ -344,7 +403,7 @@ class BridgeEvidence:
                 working_budget-=max(1,size-budget)
                 if working_budget<=0:raise BudgetExceeded('Required intent envelope exceeds the context budget')
 
-    def receipt(self, sid, path, *, verify_mode=None, predictor=None):
+    def receipt(self, sid, path, *, verify_mode=None, predictor=None, allow_auto_activate=False):
         with self.store.read_transaction():
             manifest, bundle, _ = self._resolve(sid)
             proof = _read(path, MAX_LEDGER)
@@ -367,6 +426,7 @@ class BridgeEvidence:
                 receipt_data,
                 sources=bundle.sources,
                 predictor=effective_predictor,
+                allow_auto_activate=allow_auto_activate,
             )
             return {
                 "status": report["status"],
@@ -408,6 +468,13 @@ class BridgeEvidence:
                               source_ref=asdict(source_ref))
             return sid
 
+    @staticmethod
+    def _signed_manifest(manifest, bundle, sid, epoch):
+        # The unchanged Bridge S7 wire signature uses the Bridge namespace.
+        # Its manifest digest also binds Rail identity and any portable inventory.
+        return {**manifest, **bundle.bindings(), "schema": SIGNED_SCHEMA,
+                "rail_snapshot_id": sid, "epoch": epoch}
+
     def export_signed_bundle(
         self,
         sid,
@@ -428,19 +495,22 @@ class BridgeEvidence:
         effective_key = load_or_create_hmac_key(key_path=key_path, key=key)
         with self.store.read_transaction():
             self.store._lease(self.scope, lease)
-            manifest, _, ref = self._resolve(sid)
-            manifest_bytes = self.store.get(self.scope, ref).content
+            manifest, bundle, ref = self._resolve(sid)
+            manifest = self._signed_manifest(manifest, bundle, sid, lease.epoch)
+            manifest_bytes = canonical(manifest).encode("utf-8")
         signature = sign_bundle(
             manifest_bytes,
             receipt_bytes=receipt_bytes,
             key=effective_key,
             epoch=lease.epoch,
             task_id=self.scope.task,
-            snapshot_id=sid,
+            snapshot_id=manifest["bridge_snapshot_id"],
         )
         return {
             "task_id": self.scope.task,
             "snapshot": sid,
+            "rail_snapshot_id": sid,
+            "bridge_snapshot_id": manifest["bridge_snapshot_id"],
             "bridge_snapshot": manifest["snapshot_id"],
             "epoch": lease.epoch,
             "manifest_ref": asdict(ref),
@@ -459,23 +529,27 @@ class BridgeEvidence:
         expected_epoch: int | None = None,
         verify_mode=None,
         predictor=None,
+        allow_auto_activate=False,
     ):
         """Opt-in S7 HMAC-SHA256 verification before structural/machine receipt checks."""
         from .bundle_integrity import load_or_create_hmac_key, verify_bundle
 
         effective_key = load_or_create_hmac_key(key_path=key_path, key=key)
         with self.store.read_transaction():
-            manifest, bundle, ref = self._resolve(sid)
-            manifest_bytes = self.store.get(self.scope, ref).content
+            manifest, bundle, _ = self._resolve(sid)
+            epoch = self.store.task(self.scope)["epoch"]
+            if expected_epoch is not None and (type(expected_epoch) is not int or epoch != expected_epoch):
+                raise IntegrityError("Expected epoch differs from the current host lease.")
+            manifest_bytes = canonical(self._signed_manifest(manifest, bundle, sid, epoch)).encode("utf-8")
             proof = _read(path, MAX_LEDGER)
             verified = verify_bundle(
                 manifest_bytes,
                 signature,
                 receipt_bytes=proof,
                 key=effective_key,
-                expected_epoch=expected_epoch,
+                expected_epoch=epoch,
                 expected_task_id=self.scope.task,
-                expected_snapshot_id=sid,
+                expected_snapshot_id=manifest["snapshot_id"],
             )
             structural = self.validator.call("receipt", bundle, scope=manifest["bridge_scope"], receipt=proof)
             effective_predictor = predictor if predictor is not None else self.predictor
@@ -497,6 +571,7 @@ class BridgeEvidence:
                     receipt_data,
                     sources=bundle.sources,
                     predictor=effective_predictor,
+                    allow_auto_activate=allow_auto_activate,
                 )
                 receipt_result = {
                     "status": report["status"],

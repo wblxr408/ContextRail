@@ -135,6 +135,13 @@ def _scrub(text, secrets):
     return text
 
 
+def _finite_json_float(token):
+    number = float(token)
+    if not math.isfinite(number):
+        raise ValueError('Non-finite JSON number')
+    return number
+
+
 def sanitize_capture(value, role='document'):
     if role not in ROLES:
         raise CaptureError('unsupported_capture_role')
@@ -157,7 +164,7 @@ def sanitize_capture(value, role='document'):
             # complete JSON value; prose/malformed JSON uses text rules.
             if item.lstrip().startswith(('{', '[')):
                 try:
-                    parsed = json.loads(item)
+                    parsed = json.loads(item, parse_constant=_finite_json_float, parse_float=_finite_json_float)
                 except (ValueError, RecursionError):
                     parsed = None
                 if isinstance(parsed, (dict, list)):

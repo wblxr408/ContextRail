@@ -3,46 +3,72 @@ from dataclasses import asdict
 import json
 from uuid import uuid4
 
+from .errors import AccessDenied, InvalidRequest, Unavailable
 from .fidelity import validate
 from .models import Ref,canonical
-from .taint import IntegrityTaint, TaintLabel, detect_role_forgery, fold
+from .taint import (IntegrityTaint, TaintLabel, detect_role_forgery, fold,
+                    is_eligible_for_normal_retrieval, join)
 
 SCHEMA='''CREATE TABLE IF NOT EXISTS compaction_drafts(
  scope TEXT,id TEXT,compaction TEXT,snapshot TEXT,title TEXT,text TEXT,spans TEXT,status TEXT,
  report TEXT,summary_id TEXT,created REAL,PRIMARY KEY(scope,id));'''
 
 
+def _source(store, scope, ref):
+    artifact = store.get(scope, ref)
+    if not is_eligible_for_normal_retrieval(artifact.taint):
+        raise Unavailable("Quarantined evidence cannot be used in a summary.")
+    return artifact
+
+
 def sources(store,scope,spans):
     result=[]
     for ref in spans:
-        artifact=store.get(scope,ref)
+        artifact=_source(store,scope,ref)
         try:text=artifact.content.decode('utf-8')
         except UnicodeError:raise ValueError('Summary source must be exact UTF-8 text') from None
         result.append({'source':asdict(ref),'start':ref.start,'text':text})
     return result
 
 
-def taint_for_spans(store, scope, spans, *, parent_summaries=(), base=IntegrityTaint.DERIVED_MIXED) -> TaintLabel:
+def taint_for_spans(store, scope, spans, *, parent_summaries=(), base=IntegrityTaint.DERIVED_MIXED,
+                    draft_taint=None) -> TaintLabel:
     """Compute monotonic taint across all cited artifact spans and parent summaries."""
     labels = []
     lineage = []
     for ref in spans:
-        artifact = store.get(scope, ref)
+        artifact = _source(store, scope, ref)
         labels.append(artifact.taint)
         lineage.append(f"artifact:{ref.name}@{ref.revision}:{artifact.sha256[:16]}")
     for summary_id in parent_summaries:
         parent = store.summary(scope, summary_id)
+        if not is_eligible_for_normal_retrieval(parent.taint):
+            raise Unavailable("Quarantined summaries cannot be used as parents.")
         labels.append(parent.taint)
         lineage.append(f"summary:{parent.id[:16]}:{parent.sha256[:16]}")
-    return fold(labels, provenance="model_summary", base=base, extra_lineage=lineage)
+    derived = fold(labels, provenance="model_summary", base=base, extra_lineage=lineage)
+    if draft_taint is not None:
+        if not isinstance(draft_taint, TaintLabel):
+            raise InvalidRequest("Summary draft taint must be a TaintLabel.")
+        if draft_taint.declassified_by is not None or draft_taint.integrity < derived.integrity:
+            raise AccessDenied("Summary draft cannot declare a declassification or downgrade its sources.")
+        derived = join(derived, draft_taint, provenance="model_summary")
+        labels.append(draft_taint)
+    # The public lattice bounds lineage. A durable summary must never silently
+    # truncate the inherited union to fit that bound.
+    if not set(lineage).union(*(label.lineage for label in labels)).issubset(derived.lineage):
+        raise InvalidRequest("Summary lineage exceeds the label capacity.")
+    if not is_eligible_for_normal_retrieval(derived):
+        raise Unavailable("Quarantined drafts cannot be used in a summary.")
+    return derived
 
 
-def report(store,scope,state,text,spans,*,parent_summaries=()):
+def report(store,scope,state,text,spans,*,parent_summaries=(),summary_taint=None):
     required=[*state['constraints'],*state['acceptance']]
     for entry in state['evidence']:
         ref=Ref(**entry['ref'])
         if not entry['required'] and not ref.name.endswith('/resume-intent'):continue
-        try:value=json.loads(store.get(scope,ref).content)
+        try:value=json.loads(_source(store,scope,ref).content)
         except (UnicodeError,ValueError):continue
         if not isinstance(value,dict):continue
         if value.get('schema')=='contextrail.resume-intent.v1':
@@ -51,7 +77,8 @@ def report(store,scope,state,text,spans,*,parent_summaries=()):
                 if item:required.append(item['statement'])
         elif entry['required'] and isinstance(value.get('statement'),str) and value.get('status')=='active':
             required.append(value['statement'])
-    summary_taint = taint_for_spans(store, scope, spans, parent_summaries=parent_summaries)
+    if summary_taint is None:
+        summary_taint = taint_for_spans(store, scope, spans, parent_summaries=parent_summaries)
     laundering = detect_role_forgery(text) if summary_taint.integrity >= IntegrityTaint.EXTERNAL_UNTRUSTED else []
     result = validate(text,sources(store,scope,spans),required=required)
     return {**result, 'taint': summary_taint.to_dict(), 'laundering_matches': len(laundering)}
@@ -83,7 +110,7 @@ def material(store,scope,summary_id):
     else:
         from .fidelity import residue
         result={'accepted':None,'coverage':'legacy_summary_not_prevalidated','residue':residue(sources(store,scope,summary.spans))}
-    return {'summary':summary.id,'snapshot_current':store.summary_is_current(scope,summary),'taint':summary.taint.to_dict(),**result}
+    return {**result,'summary':summary.id,'snapshot_current':store.summary_is_current(scope,summary),'taint':summary.taint.to_dict()}
 
 
 def page(store,scope,summary_id,*,offset=0,limit=20,budget=8192):

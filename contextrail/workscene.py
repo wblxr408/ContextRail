@@ -160,7 +160,7 @@ class WorkScene:
             self.store._lease(self.scope,self.lease);self.ensure();self.store.get(self.scope,source)
             row=self.store.db.execute('SELECT state FROM actions WHERE scope=? AND id=?',(self.scope.key,identity)).fetchone()
             if row:return {'action':identity,'execute_once':False,'automatic_retry':False,'state':row[0]}
-            self.store.db.execute("INSERT INTO actions VALUES(?,?,'pending')",(self.scope.key,identity))
+            self.store.db.execute("INSERT INTO actions(scope,id,state) VALUES(?,?,'pending')",(self.scope.key,identity))
             self.store.db.execute('INSERT INTO scene_jobs VALUES(?,?,?,?,?,?,?,?,?,?)',(self.scope.key,identity,self.lease.session,canonical(request),'{}','reserved',0,'[]',canonical([asdict(source)]),self.store.clock()))
             self.store._event(self.scope,'action.reserved',action=identity,execution_mode='background' if background else 'foreground')
         return {'action':identity,'execute_once':True,'automatic_retry':False}

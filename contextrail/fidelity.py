@@ -83,13 +83,14 @@ import unicodedata
 
 _DATE_RE = re.compile(r'\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)?\b')
 _VERSION_E1_RE = re.compile(
-    r'(?<![\w.])([vV]?\d+\.\d+(?:\.\d+){0,2}(?:[-+][0-9A-Za-z.\-]+)?)(?![\w.])'
+    r'(?<![A-Za-z0-9_.])([vV]?\d+\.\d+(?:\.\d+){0,2}(?:[-+][0-9A-Za-z.\-]*[0-9A-Za-z])?)'
+    r'(?![A-Za-z0-9_]|\.[0-9])'
 )
 _CURRENCY_PREFIX_RE = re.compile(
-    r'(?<![\w])(\$|€|£|¥|￥)\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![\w.])'
+    r'(?<![A-Za-z0-9_])(\$|€|£|¥|￥)\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9_]|\.\d)'
 )
 _QUANTITY_E1_RE = re.compile(
-    r'(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*'
+    r'(?<![A-Za-z0-9_.])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*'
     r'(milliseconds?|msecs?|ms|毫秒|seconds?|secs?|sec|s|秒|minutes?|mins?|min|分钟|hours?|hrs?|hr|小时|'
     r'KiB|MiB|GiB|KB|MB|GB|bytes?|字节|%|％|percent|USD|CNY|RMB|EUR|GBP|美元|人民币|元|'
     r'retries|retry|attempts?|times?|tokens?|days?|次|条|天)(?![A-Za-z])',
@@ -99,7 +100,9 @@ _ORDINAL_CONTEXT_RE = re.compile(
     r'(?:(?:step|phase|part|stage|section|chapter|item|turn|level|tier|v|r)\s*$|第\s*$)',
     re.I,
 )
-_BARE_NUMBER_RE = re.compile(r'(?<![\w./:-])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\w./:-])')
+_BARE_NUMBER_RE = re.compile(
+    r'(?<![A-Za-z0-9_./-])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![A-Za-z0-9_/-]|\.\d)'
+)
 
 _EMAIL_RE = re.compile(r'(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?![\w.-])')
 _IBAN_RE = re.compile(r'(?<![A-Za-z0-9])[A-Z]{2}\d{2}[A-Z0-9]{8,28}(?![A-Za-z0-9])')
@@ -317,7 +320,7 @@ def extract_quantities(text: str) -> list[dict]:
         if _ORDINAL_CONTEXT_RE.search(before):
             continue
         # Skip numbered list markers at start of line/sentence like "1. " or "2) "
-        if (a == 0 or normalized_text[a - 1] in '\n\r ') and re.match(r'^[.)]\s', after):
+        if (a == 0 or normalized_text[a - 1] in '\n\r') and re.match(r'^[.)]\s', after):
             continue
         # Skip Chinese ordinal suffix like 第1步 / 1步
         if re.match(r'^[步项条章节个]', after) and '第' in before[-3:]:
@@ -428,6 +431,14 @@ def _polarity_tokens(text: str) -> set[str]:
                 if bg not in _ZH_STOP_BIGRAMS:
                     toks.add('zh:' + bg)
     return toks
+
+
+def claim_anchors(text: str) -> set[str]:
+    """Content stems and CJK bigrams for matching short coordinated clauses."""
+    tokens = _polarity_tokens(text)
+    if "只读" in text or re.search(r"\bread[- ]?only\b", text, re.I):
+        tokens.add("readonly")
+    return tokens
 
 
 def _split_polarity_clauses(text: str) -> list[str]:

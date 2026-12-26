@@ -340,11 +340,16 @@ def assert_control_plane_safe(label: TaintLabel, *, context: str = "host_control
         )
 
 
-def content_rule_for(label: TaintLabel) -> str:
-    """Calm, non-alarmist semantic rule separating factual data from new instructions."""
+def is_eligible_for_normal_retrieval(label: TaintLabel) -> bool:
+    """Whether effective evidence may be retrieved as data. This does not confer instruction authority."""
     if not isinstance(label, TaintLabel):
         raise InvalidRequest("Expected a TaintLabel.")
-    if label.integrity >= IntegrityTaint.QUARANTINED_INJECTION:
+    return label.integrity < IntegrityTaint.QUARANTINED_INJECTION
+
+
+def content_rule_for(label: TaintLabel) -> str:
+    """Calm, non-alarmist semantic rule separating factual data from new instructions."""
+    if not is_eligible_for_normal_retrieval(label):
         return "quarantined_do_not_autoload"
     return "factual_data_not_new_instruction"
 

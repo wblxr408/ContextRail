@@ -1,9 +1,9 @@
 """Snapshot-bound compaction lifecycle; hosts provide the actual model call."""
 
-from dataclasses import dataclass,asdict
+from dataclasses import asdict, dataclass, replace
 from typing import Callable
 
-from .errors import AccessDenied, InvalidRequest
+from .errors import InvalidRequest
 from .models import Compaction, Lease, Ref, Scope, Summary
 from .store import Store
 from .taint import TaintLabel
@@ -55,16 +55,9 @@ def validate_summary_draft(store: Store, draft: SummaryDraft) -> TaintLabel:
     if not isinstance(draft, SummaryDraft) or not draft.spans:
         raise InvalidRequest("A summary draft requires at least one source span.")
     store.load_snapshot(draft.scope, draft.snapshot)
-    for ref in draft.spans:
-        store.get(draft.scope, ref)
     from .derivation import taint_for_spans
-    derived = taint_for_spans(store, draft.scope, draft.spans, parent_summaries=draft.parent_summaries)
-    if draft.taint is not None:
-        if not isinstance(draft.taint, TaintLabel):
-            raise InvalidRequest("Summary draft taint must be a TaintLabel.")
-        if draft.taint.integrity < derived.integrity:
-            raise AccessDenied("Summary draft cannot downgrade taint below its source spans.")
-    return derived
+    return taint_for_spans(store, draft.scope, draft.spans, parent_summaries=draft.parent_summaries,
+                           draft_taint=draft.taint)
 
 
 class CompactionLifecycle:
@@ -136,7 +129,7 @@ class CompactionLifecycle:
                 raise InvalidRequest('Generated summary must bind the prepared scope and snapshot.')
             summary = self.complete(scope, lease, compaction_id, title=draft.title,
                                     text=draft.text, spans=draft.spans,
-                                    parent_summaries=draft.parent_summaries)
+                                    parent_summaries=draft.parent_summaries, taint=draft.taint)
         except BaseException:
             # An after-observer may fail after a successful durable completion.
             if self.store.compaction(scope, compaction_id).phase == 'prepared':
@@ -147,11 +140,11 @@ class CompactionLifecycle:
 
     def complete(self, scope: Scope, lease: Lease, compaction_id: str, *, title: str,
                  text: str, spans: tuple[Ref, ...], laundering_policy: str = "neutralize",
-                 parent_summaries: tuple[str, ...] = ()) -> Summary:
+                 parent_summaries: tuple[str, ...] = (), taint: TaintLabel | None = None) -> Summary:
         compaction = self.store.compaction(scope, compaction_id)
-        draft = SummaryDraft(scope, compaction.snapshot, title, text, spans,
+        draft = SummaryDraft(scope, compaction.snapshot, title, text, spans, taint=taint,
                              parent_summaries=parent_summaries)
-        validate_summary_draft(self.store, draft)
+        draft = replace(draft, taint=validate_summary_draft(self.store, draft))
         if self.validate is not None:
             try:self.validate(draft)
             except Exception:
@@ -159,7 +152,7 @@ class CompactionLifecycle:
                 raise
         summary = self.store.complete_compaction(
             scope, lease, compaction_id, title=title, text=text, spans=spans,
-            laundering_policy=laundering_policy, parent_summaries=parent_summaries,
+            laundering_policy=laundering_policy, parent_summaries=parent_summaries, taint=draft.taint,
         )
         if self.after is not None:
             self.after(summary)

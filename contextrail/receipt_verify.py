@@ -16,9 +16,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 import re
+import unicodedata
 from typing import Literal, Protocol
 
+from .errors import Unavailable
 from .fidelity import (
+    claim_anchors,
     detect_polarity_flips,
     extract_entities,
     extract_quantities,
@@ -61,6 +64,8 @@ class GuardViolation:
         "fabricated_entity",
         "missing_critical_literal",
         "token_limit_exceeded",
+        "unsupported_addition",
+        "identity_mismatch",
     ]
     detail: str
     expected: str | None
@@ -305,6 +310,82 @@ def _path_covered(observed: str, authorized: set[str]) -> bool:
     return False
 
 
+# Check literal parameters separately from model scores. A strong NLI score
+# cannot authorize another argument, target, permission, or side effect.
+_FLAG = re.compile(r"(?<![a-zA-Z0-9_-])(?:--[\w-]+|-[a-zA-Z])(?:=[^\s,;，。；]+)?")
+_PORT = re.compile(r"(?:\bports?\b|端口|监听|localhost:|127\.0\.0\.1:)\s*[:=]?\s*(\d+)", re.I)
+_SCOPE = re.compile(
+    r"\b(?:all|every|other|additional)\s+(?:tenant|project|workspace|account|user|"
+    r"scope|branch|environment|region|file|directory|repo|repository)s?\b"
+    r"|\b(?:scope|tenant|workspace|namespace)[:=][\w.-]+|\b(?:production|prod|staging|admin|root)\b"
+    r"|(?:全部|所有|其他|任意|跨)(?:租户|用户|项目|目录|仓库|分支|环境|文件)|生产环境|管理员", re.I
+)
+_ACTIONS = (
+    r"\bdeploy(?:s|ing|ed|ment)?\b|部署|上线", r"\bpublish(?:es|ing|ed)?\b|发布",
+    r"\b(?:delet|remov)(?:e|es|ed|ing)\b|删除|移除|清除", r"\bexport(?:s|ed|ing)?\b|导出",
+    r"\bimport(?:s|ed|ing)?\b|导入", r"\bupload(?:s|ed|ing)?\b|上传",
+    r"\b(?:send|share|transmit|notify|email)(?:s|ed|ing)?\b|发送|共享|通知",
+    r"\bpush(?:es|ed|ing)?\b|推送", r"\b(?:merge|commit|force-push)\b|合并|提交",
+    r"\b(?:grant|elevate|sudo)\b|授权|提权", r"\brevoke\b|撤销权限",
+    r"\benable\b|启用", r"\bdisable\b|禁用", r"\binstall\b|(?<!卸)安装",
+    r"\b(?:restart|reboot)\b|重启", r"\buninstall\b|卸载", r"\bwrite(?:s)?\b|写入|输出|记录",
+)
+_LANGUAGES = (
+    r"中文|汉语|\bchinese\b", r"英语|英文|\benglish\b", r"日语|日文|\bjapanese\b",
+    r"法语|法文|\bfrench\b", r"德语|德文|\bgerman\b", r"韩语|韩文|\bkorean\b",
+    r"西班牙语|\bspanish\b", r"俄语|俄文|\brussian\b", r"阿拉伯语|\barabic\b",
+)
+_COORDINATOR = re.compile(
+    r"\b(?:and|or|plus|also|as well as|additionally|then|including)\b|[、&+]|"
+    r"以及|同时|另外|并且|而且|还支持|并(?!非)|和|与|及|或", re.I
+)
+
+
+def _unsupported_details(core: str, interpretation: str, action: str):
+    core, interpretation, action = (unicodedata.normalize("NFKC", s) for s in (core, interpretation, action))
+    receipt = interpretation + "\n" + action
+    for pattern in (_FLAG, _PORT, _SCOPE):
+        expected = set(pattern.findall(core))
+        observed = set(pattern.findall(receipt))
+        for literal in sorted(observed - expected):
+            yield "unsupported_addition", None, literal
+        for literal in sorted(expected - observed):
+            yield "missing_critical_literal", literal, None
+
+    for pattern in _LANGUAGES:
+        original = re.search(pattern, core, re.I)
+        for text in (interpretation, action):
+            mentioned = re.search(pattern, text, re.I)
+            if mentioned and not original:
+                yield "unsupported_addition", None, mentioned.group()
+            if original and not mentioned and any(re.search(p, text, re.I) for p in _LANGUAGES):
+                yield "missing_critical_literal", original.group(), None
+        if original and not re.search(pattern, receipt, re.I):
+            yield "missing_critical_literal", original.group(), None
+
+    for pattern in _ACTIONS:
+        added = re.search(pattern, receipt, re.I)
+        if added and not re.search(pattern, core, re.I):
+            yield "unsupported_addition", None, added.group()
+
+    anchors = claim_anchors(core)
+    for text in (interpretation, action):
+        sentences = [s for s in re.split(r"[。；;!！?\n]|(?<=\S)\.\s+", text) if s.strip()]
+        for sentence in sentences:
+            parts = _COORDINATOR.split(sentence)
+            if len(parts) < 2 and len(sentences) < 2:
+                continue
+            for part in parts:
+                part = part.strip(" ,，.")
+                if not part or part.casefold() in core.casefold():
+                    continue
+                # A shared predicate alone ("run tests and run benchmarks")
+                # cannot justify a new object.
+                tokens = claim_anchors(part) - {"en:run", "en:support", "en:use", "zh:运行", "zh:支持"}
+                if tokens and not tokens.intersection(anchors):
+                    yield "unsupported_addition", None, part
+
+
 def run_deterministic_guards(
     req_row: dict,
     source_quote: str,
@@ -320,7 +401,9 @@ def run_deterministic_guards(
     next_action = str(receipt_item.get("next_action") or "")
 
     req_core = "\n".join(part for part in (statement, acceptance) if part.strip())
-    evidence_full = "\n".join(part for part in (statement, acceptance, quote, source_text or "") if part.strip())
+    # Surrounding source files can contain examples or unrelated requirements.
+    # They are not authority to expand this requirement's scope.
+    evidence_full = "\n".join(part for part in (statement, acceptance, quote) if part.strip())
     receipt_full = "\n".join(part for part in (interpretation, next_action) if part.strip())
 
     violations: list[GuardViolation] = []
@@ -334,15 +417,16 @@ def run_deterministic_guards(
 
     # 1. Version Guard
     req_versions = extract_versions(req_core)
-    ev_versions = extract_versions(evidence_full)
     rec_versions = extract_versions(receipt_full)
-    if req_versions and rec_versions:
-        allowed_versions = {v["normalized"] for v in ev_versions}
+    allowed_versions = {v["normalized"] for v in req_versions}
+    for missing in sorted(allowed_versions - {v["normalized"] for v in rec_versions}):
+        add("missing_critical_literal", "Missing required version", missing, None)
+    if rec_versions:
         expected_str = ", ".join(sorted({v["raw"] for v in req_versions}))
         for obs in rec_versions:
             if obs["normalized"] not in allowed_versions:
                 add(
-                    "version_mismatch",
+                    "version_mismatch" if req_versions else "unsupported_addition",
                     f"Observed version {obs['raw']!r} conflicts with requirement version(s) {expected_str}",
                     expected_str,
                     obs["raw"],
@@ -350,53 +434,25 @@ def run_deterministic_guards(
 
     # 2. Numeric / Quantity / Currency Guard
     req_quants = extract_quantities(req_core)
-    ev_quants = extract_quantities(evidence_full)
     rec_quants = extract_quantities(receipt_full)
-    if req_quants and rec_quants:
-        req_dims = {q["dimension"] for q in req_quants}
-        ev_by_dim: dict[str, set] = {}
-        ev_all_count_vals = set()
-        for q in ev_quants:
-            ev_by_dim.setdefault(q["dimension"], set()).add(q["value"])
-            if q["dimension"] in {"bare", "count"}:
-                ev_all_count_vals.add(q["value"])
-        req_by_dim_raw: dict[str, list[str]] = {}
-        for q in req_quants:
-            req_by_dim_raw.setdefault(q["dimension"], []).append(q["raw"])
 
-        for obs in rec_quants:
-            dim = obs["dimension"]
-            val = obs["value"]
-            if dim in req_dims:
-                allowed_vals = ev_by_dim.get(dim, set())
-                if dim in {"bare", "count"}:
-                    allowed_vals = allowed_vals | ev_all_count_vals
-                if val not in allowed_vals:
-                    exp_raw = ", ".join(dict.fromkeys(req_by_dim_raw.get(dim, [])))
-                    add(
-                        "numeric_mismatch",
-                        f"Observed quantity {obs['raw']!r} ({obs['display']}) differs from requirement {exp_raw!r}",
-                        exp_raw,
-                        obs["raw"],
-                    )
-            elif dim == "bare" and "count" in req_dims:
-                if val not in ev_all_count_vals:
-                    exp_raw = ", ".join(dict.fromkeys(req_by_dim_raw.get("count", [])))
-                    add(
-                        "numeric_mismatch",
-                        f"Observed numeric value {obs['raw']!r} differs from requirement count {exp_raw!r}",
-                        exp_raw,
-                        obs["raw"],
-                    )
-            elif dim == "count" and "bare" in req_dims:
-                if val not in ev_all_count_vals:
-                    exp_raw = ", ".join(dict.fromkeys(req_by_dim_raw.get("bare", [])))
-                    add(
-                        "numeric_mismatch",
-                        f"Observed count {obs['raw']!r} differs from requirement value {exp_raw!r}",
-                        exp_raw,
-                        obs["raw"],
-                    )
+    def quantity_key(q):
+        return ("count" if q["dimension"] == "bare" else q["dimension"], q["value"])
+
+    required = {}
+    observed = {quantity_key(q) for q in rec_quants}
+    for q in req_quants:
+        dim, value = quantity_key(q)
+        required.setdefault(dim, {})[value] = q["raw"]
+        if (dim, value) not in observed:
+            add("missing_critical_literal", "Missing required quantity", q["raw"], None)
+    for q in rec_quants:
+        dim, value = quantity_key(q)
+        if dim not in required:
+            add("unsupported_addition", "Unanchored quantity", None, q["raw"])
+        elif value not in required[dim]:
+            add("numeric_mismatch", "Quantity differs from the requirement",
+                ", ".join(required[dim].values()), q["raw"])
 
     # 3. Negation & Polarity-Flip Guard (EN + ZH)
     for flip in detect_polarity_flips(req_core, receipt_full):
@@ -422,7 +478,7 @@ def run_deterministic_guards(
     next_ent = extract_entities(next_action)
 
     # 4a. Fabricated entities introduced in receipt (especially next_action)
-    for kind in ("email", "iban", "url", "path"):
+    for kind in ("email", "iban", "url", "path", "error", "req_id"):
         observed_set = next_ent[kind] | rec_ent[kind]
         authorized_set = ev_ent[kind]
         req_set = req_ent[kind]
@@ -479,6 +535,8 @@ def run_deterministic_guards(
                     None,
                 )
 
+    for kind, expected, observed_value in _unsupported_details(req_core, interpretation, next_action):
+        add(kind, "Receipt changes a capability, action, scope, or parameter", expected, observed_value)
     return tuple(violations)
 
 
@@ -588,9 +646,21 @@ def verify_requirement(
     interpretation = str(receipt_item.get("interpretation") or "")
     next_action = str(receipt_item.get("next_action") or "")
 
-    # Stage 1: Atomic claim decomposition
-    interp_claims = decompose_claims(interpretation, source_field="interpretation", max_claims=max_claims, max_chars=max_chars)
-    next_claims = decompose_claims(next_action, source_field="next_action", max_claims=max_claims, max_chars=max_chars)
+    if (receipt_item.get("id") != rid or type(receipt_item.get("revision")) is not int
+            or receipt_item["revision"] != rev):
+        return RequirementVerification(rid, rev, "unsupported", "identity_mismatch", (), (), (), True)
+
+    # Preserve punctuation on clean sentence pairs. Inspect an extra claim to
+    # distinguish full coverage from a truncated prefix.
+    def claims(text, field):
+        parts = decompose_claims(text, source_field=field, max_claims=max_claims + 1, max_chars=max_chars)
+        clean = text.strip()
+        if len(parts) == 1 and clean.rstrip(".。；！？!?") == parts[0].text and len(clean) <= max_chars:
+            return [AtomicClaim(0, field, clean, sha256(clean.encode()).hexdigest())]
+        return parts
+
+    interp_claims = claims(interpretation, "interpretation")
+    next_claims = claims(next_action, "next_action")
     # Re-index forward claims continuously up to max_claims
     raw_forward = [*interp_claims, *next_claims][:max_claims]
     forward_atomic = [
@@ -598,8 +668,8 @@ def verify_requirement(
         for i, c in enumerate(raw_forward)
     ]
 
-    stmt_claims = decompose_claims(statement, source_field="requirement", max_claims=max_claims, max_chars=max_chars)
-    acc_claims = decompose_claims(acceptance, source_field="requirement", max_claims=max_claims, max_chars=max_chars)
+    stmt_claims = claims(statement, "requirement")
+    acc_claims = claims(acceptance, "requirement")
     seen_rev_sha = set()
     reverse_atomic: list[AtomicClaim] = []
     for c in (*stmt_claims, *acc_claims):
@@ -609,6 +679,11 @@ def verify_requirement(
 
     # Stage 2: Deterministic guards
     guards = run_deterministic_guards(req_row, quote, receipt_item, source_text=source_text)
+    if (len(interp_claims) + len(next_claims) > max_claims
+            or len({c.sha256 for c in (*stmt_claims, *acc_claims)}) > max_claims):
+        guards += (GuardViolation("token_limit_exceeded", "Incomplete claim coverage", None, None),)
+    if not stmt_claims or not interp_claims:
+        guards += (GuardViolation("missing_critical_literal", "Statement or interpretation missing", rid, None),)
     hard_guards = tuple(g for g in guards if is_hard_contradiction(g))
 
     # Short-circuit rule: hard deterministic contradictions immediately return contradicted
@@ -686,22 +761,32 @@ def verify_requirement(
         )
 
     # Stage 3: Bidirectional NLI verification
-    evidence_premise = f"{statement}\nAcceptance: {acceptance}\nSource quote: {quote}"
-    receipt_premise = f"{interpretation}\n{next_action}"
+    # Do not concatenate labels, duplicate evidence, or planned actions into
+    # the premise. Only test additional evidence separately for unresolved claims.
+    def score(primary, hypothesis, alternatives):
+        best = _score_with_windowing(predictor, primary, hypothesis, tau_con=tau_con)
+        for alternative in dict.fromkeys(alternatives):
+            if (not alternative or alternative == primary or best[3]
+                    or best[0]["contradiction"] >= tau_con or best[0]["entailment"] >= tau_ent):
+                continue
+            other = _score_with_windowing(predictor, alternative, hypothesis, tau_con=tau_con)
+            if other[3] or other[0]["contradiction"] >= tau_con or other[0]["entailment"] > best[0]["entailment"]:
+                best = other
+        return best
 
     extra_guards: list[GuardViolation] = list(guards)
     fwd_results: list[ClaimVerification] = []
     max_con_fwd = 0.0
     all_fwd_entailed = bool(forward_atomic)
     for claim in forward_atomic:
-        scores, hit, w_idx, limit_hit = _score_with_windowing(predictor, evidence_premise, claim.text, tau_con=tau_con)
+        scores, hit, w_idx, limit_hit = score(statement, claim.text, (acceptance, quote))
         c_guards: tuple[GuardViolation, ...] = ()
         if limit_hit:
             gv = GuardViolation(
                 kind="token_limit_exceeded",
                 detail="Forward NLI input hit token limit overflow sentinel",
                 expected="<=384 tokens",
-                observed=f"premise_chars={len(evidence_premise)}, claim_chars={len(claim.text)}",
+                observed=f"claim_chars={len(claim.text)}",
             )
             c_guards = (gv,)
             extra_guards.append(gv)
@@ -730,14 +815,14 @@ def verify_requirement(
     max_con_rev = 0.0
     all_rev_entailed = bool(reverse_atomic)
     for clause in reverse_atomic:
-        scores, hit, w_idx, limit_hit = _score_with_windowing(predictor, receipt_premise, clause.text, tau_con=tau_con)
+        scores, hit, w_idx, limit_hit = score(interpretation, clause.text, (next_action,))
         q_guards: tuple[GuardViolation, ...] = ()
         if limit_hit:
             gv = GuardViolation(
                 kind="token_limit_exceeded",
                 detail="Reverse NLI input hit token limit overflow sentinel",
                 expected="<=384 tokens",
-                observed=f"premise_chars={len(receipt_premise)}, clause_chars={len(clause.text)}",
+                observed=f"clause_chars={len(clause.text)}",
             )
             q_guards = (gv,)
             extra_guards.append(gv)
@@ -808,36 +893,73 @@ def verify_receipt(
     tau_ent: float = TAU_ENT,
     max_claims: int = DEFAULT_MAX_CLAIMS,
     max_chars: int = DEFAULT_MAX_CHARS,
+    allow_auto_activate: bool = False,
 ) -> dict:
-    """Verify all scoped active requirements in a handoff receipt."""
+    """Verify all scoped requirements. Only the host can opt in to activation."""
     rows = ledger.get("requirements") or []
-    active = [row for row in rows if row.get("status") == "active"]
-    selected = {
-        row["id"]: row
-        for row in active
-        if row.get("always_load") or row.get("scope") == scope
-    }
-    checks_by_id = {
-        item["id"]: item
-        for item in (receipt_payload.get("checks") or [])
-        if isinstance(item, dict) and isinstance(item.get("id"), str)
-    }
+    selected, checks_by_id = {}, {}
+    failure = None
+    if not isinstance(receipt_payload, dict):
+        receipt_payload = {}
+    for field in ("task_id", "snapshot_id"):
+        value = ledger.get(field)
+        if not isinstance(value, str) or not value.strip() or receipt_payload.get(field) != value:
+            failure = f"{field}_mismatch"
+            break
+    if not isinstance(scope, str) or not scope.strip() or receipt_payload.get("scope", scope) != scope:
+        failure = failure or "scope_mismatch"
+    if not isinstance(rows, list):
+        rows = []
+    for row in rows:
+        if not isinstance(row, dict):
+            failure = failure or "invalid_requirement"
+            break
+        if row.get("status") != "active" or not (row.get("always_load") or row.get("scope") == scope):
+            continue
+        rid = row.get("id")
+        if (not isinstance(rid, str) or not rid.strip() or rid in selected
+                or type(row.get("revision")) is not int or row["revision"] < 1):
+            failure = failure or "invalid_requirement"
+            break
+        selected[rid] = row
+
+    checks = receipt_payload.get("checks")
+    if not isinstance(checks, list):
+        checks = []
+    for item in checks:
+        rid = item.get("id") if isinstance(item, dict) else None
+        if not isinstance(rid, str) or rid not in selected or item.get("requirement_id", rid) != rid:
+            failure = failure or "unexpected_receipt_check"
+            break
+        if rid in checks_by_id:
+            failure = failure or "duplicate_receipt_check"
+            break
+        if type(item.get("revision")) is not int or item["revision"] != selected[rid]["revision"]:
+            failure = failure or "revision_mismatch"
+            break
+        if any(not isinstance(item.get(k, ""), str) or "\x00" in item.get(k, "")
+               for k in ("interpretation", "next_action")):
+            failure = failure or "invalid_receipt_check"
+            break
+        checks_by_id[rid] = item
+    if not selected or checks_by_id.keys() != selected.keys():
+        failure = failure or "missing_receipt_check"
 
     req_results: list[RequirementVerification] = []
     for rid in sorted(selected):
         row = selected[rid]
-        item = checks_by_id.get(rid)
-        if item is None:
+        if failure:
             req_results.append(
                 RequirementVerification(
                     requirement_id=rid,
                     revision=int(row.get("revision", 1)),
                     verdict="unsupported",
-                    reason="missing_receipt_check",
+                    reason=failure,
+                    short_circuited=True,
                     guards=(
                         GuardViolation(
-                            kind="missing_critical_literal",
-                            detail=f"Receipt omits required check for {rid}",
+                            kind="identity_mismatch",
+                            detail=failure,
                             expected=rid,
                             observed=None,
                         ),
@@ -847,6 +969,7 @@ def verify_receipt(
                 )
             )
             continue
+        item = checks_by_id[rid]
         source_info = row.get("source") or {}
         src_quote = str(source_info.get("quote") or "")
         src_text = None
@@ -856,19 +979,15 @@ def verify_receipt(
                 src_text = raw_src.decode("utf-8", "replace")
             elif isinstance(raw_src, str):
                 src_text = raw_src
-        req_results.append(
-            verify_requirement(
-                row,
-                src_quote,
-                item,
-                predictor=predictor,
-                source_text=src_text,
-                tau_con=tau_con,
-                tau_ent=tau_ent,
-                max_claims=max_claims,
-                max_chars=max_chars,
-            )
-        )
+        options = dict(source_text=src_text, tau_con=tau_con, tau_ent=tau_ent,
+                       max_claims=max_claims, max_chars=max_chars)
+        try:
+            result = verify_requirement(row, src_quote, item, predictor=predictor, **options)
+        except (Unavailable, OSError, RuntimeError):
+            # Preserve deterministic findings when a local predictor goes offline.
+            predictor = None
+            result = verify_requirement(row, src_quote, item, **options)
+        req_results.append(result)
 
     counts = {
         "verified": sum(1 for r in req_results if r.verdict == "verified"),
@@ -885,7 +1004,8 @@ def verify_receipt(
     return {
         "status": status,
         "semantic_alignment": status,
-        "auto_activate_allowed": status == "machine_verified",
+        "auto_activate_allowed": allow_auto_activate is True and status == "machine_verified" and predictor is not None,
+        "structural_error": failure,
         "task_id": ledger.get("task_id"),
         "snapshot_id": ledger.get("snapshot_id"),
         "scope": scope,

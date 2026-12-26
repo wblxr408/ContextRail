@@ -81,7 +81,7 @@ def reduce_record(kind, row, context):
             if role == 'user':
                 context['user'] = clean(text, None)
                 context['_native_user_flags'] = {'is_meta':bool(p.get('isMeta') or row.get('isMeta')), 'is_compact_summary':bool(p.get('isCompactSummary') or row.get('isCompactSummary'))}
-            if role == 'assistant' and p.get('phase', p.get('channel')) == 'final':
+            if role == 'assistant' and p.get('phase', p.get('channel')) in ('final', 'final_answer'):
                 context['final'] = clean(text, None)
         if row.get('type') == 'event_msg' and p.get('type') in ('task_complete', 'turn_complete'):
             final = clean(p.get('last_agent_message') or context.get('final', ''), None)
@@ -382,6 +382,22 @@ def verify_files(config, files):
             raise RuntimeError('Saved note not visible through Basic Memory yet')
 
 
+def _sanitize_job(db, job):
+    # A legacy result or error can identify a credential echoed in a summary,
+    # file title or source. Scrub the entire capture before any early return.
+    fields = {name: job[name] for name in ('source', 'result', 'files', 'error')}
+    fields['payload'] = json.loads(job['payload'])
+    processed = sanitize_capture(fields, 'memory')
+    safe = processed.value
+    safe['payload']['_capture'] = processed.provenance()
+    # Serialized results and files are recursively scrubbed as JSON strings.
+    with db:
+        db.execute('UPDATE jobs SET source=?,payload=?,result=?,files=?,error=? WHERE id=?',
+                   (safe['source'], json.dumps(safe['payload'], ensure_ascii=False),
+                    safe['result'], safe['files'], safe['error'], job['id']))
+    return safe
+
+
 class Service:
     def __init__(self, home, config):
         self.home=Path(home); self.config=config; self.store=Store(home)
@@ -446,36 +462,37 @@ class Service:
         pressure=ingest_delivery.backpressure(self.store,now)
         job=db.execute("SELECT * FROM jobs WHERE state IN ('queued','retry','ready_to_save','awaiting_index') AND available<=? AND ((state IN ('queued','retry') AND ?=0) OR (state IN ('ready_to_save','awaiting_index') AND ?=0)) ORDER BY (state='awaiting_index') DESC,(state='ready_to_save') DESC,created LIMIT 1",(now,int(pressure['judge']['active']),int(pressure['index']['active']))).fetchone()
         if not job: return
-        jid=job['id']; payload=json.loads(job['payload'])
+        jid=job['id']
         try:
+            safe=_sanitize_job(db,job)
+            payload=safe['payload']
             if ingest_delivery.checkpoint(self.store,jid,'preparing'):return
-            processed=sanitize_capture(payload,'memory')
-            payload=processed.value
-            payload['_capture']=processed.provenance()
-            with db: db.execute('UPDATE jobs SET payload=? WHERE id=?',(json.dumps(payload,ensure_ascii=False),jid))
             if job['state']=='awaiting_index':
-                verify_files(self.config,json.loads(job['files']))
+                verify_files(self.config,json.loads(safe['files']))
                 with db: db.execute("UPDATE jobs SET state='saved',error=NULL WHERE id=?",(jid,))
                 return
             learning=project_candidate(payload,payload.get('_event',{}).get('id') or jid)
             prior_policy=payload.get('_origin',{}).get('learning_policy')
             payload['_origin']=learning['_origin']
             with db:db.execute('UPDATE jobs SET payload=? WHERE id=?',(json.dumps(payload,ensure_ascii=False),jid))
-            if not learning['_origin']['eligible_for_learning'] or not meaningful(learning['user'],learning['final']):
-                with db:db.execute("UPDATE jobs SET state='filtered',error=NULL WHERE id=?",(jid,))
+            eligible=learning['_origin']['eligible_for_learning']
+            if not eligible or not meaningful(learning['user'],learning['final']):
+                # Excluded history stays filtered. An eligible, already judged
+                # job shortened by redaction needs no further save or model call.
+                state='skipped' if eligible and job['state']=='ready_to_save' else 'filtered'
+                with db:db.execute("UPDATE jobs SET state=?,error=NULL WHERE id=?",(state,jid))
                 return
             # Old results may quote generated history that is absent from the new
             # learning view. Preserve their audit/charges and rejudge once.
             if job['state']=='ready_to_save' and prior_policy!=ORIGIN_POLICY and any(learning[k]!=payload[k] for k in ('user','final')):
                 with db:
                     db.execute('CREATE TABLE IF NOT EXISTS origin_rejudgments(job_id TEXT,prior_result TEXT,rejudged_at REAL)')
-                    db.execute('INSERT INTO origin_rejudgments VALUES(?,?,?)',(jid,job['result'],time.time()))
+                    db.execute('INSERT INTO origin_rejudgments VALUES(?,?,?)',(jid,safe['result'],time.time()))
                     db.execute("UPDATE jobs SET state='queued',result=NULL,available=? WHERE id=?",(time.time(),jid))
                 return
             payload=learning
             if job['state']=='ready_to_save':
-                envelope=sanitize_capture(json.loads(job['result']),'memory').value
-                with db: db.execute('UPDATE jobs SET result=? WHERE id=?',(json.dumps(envelope,ensure_ascii=False),jid))
+                envelope=json.loads(safe['result'])
                 notes=validate_notes(envelope['judgment'],payload,envelope['existing'])
                 if ingest_delivery.checkpoint(self.store,jid,'saving'):return
                 files=save_notes(self.config,jid,payload,notes)
@@ -494,7 +511,7 @@ class Service:
             with db:
                 db.execute("UPDATE jobs SET state='processing',attempts=attempts+1 WHERE id=?",(jid,))
             atomic_json(self.home/'status.json',self.status())
-            existing=existing_notes(self.config['vault'],payload,self.memory)
+            existing=sanitize_capture(existing_notes(self.config['vault'],payload,self.memory),'memory').value
             selected=dict(payload)
             # Full redacted evidence stays in the durable queue. Model windows prioritize final user corrections.
             for role in ('user','final'):
@@ -505,13 +522,14 @@ class Service:
                 result,usage=self.memory.invoke('judge',selected,existing)
             else:
                 result,usage=judge(self.config,self.home,selected,existing)
-            result=sanitize_capture(result,'memory').value
+            processed=sanitize_capture({'judgment':result,'existing':existing},'memory')
+            envelope=processed.value
             total=usage.get('input_tokens',0)+usage.get('output_tokens',0)
             with db:
                 db.execute('UPDATE calls SET tokens=? WHERE id=?',(total or reserve,callid))
-                db.execute("UPDATE jobs SET result=?,state='ready_to_save' WHERE id=?",(json.dumps({'judgment':result,'existing':existing},ensure_ascii=False),jid))
+                db.execute("UPDATE jobs SET result=?,state='ready_to_save' WHERE id=?",(processed.payload,jid))
             if ingest_delivery.checkpoint(self.store,jid,'saving'):return
-            notes=validate_notes(result,payload,existing)
+            notes=validate_notes(envelope['judgment'],payload,envelope['existing'])
             files=save_notes(self.config,jid,payload,notes)
             capture_claims(self.memory,jid,payload,notes)
             with db:

@@ -13,15 +13,18 @@ or test environments and direct injectable key bytes for deterministic tests.
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 import copy
 import ctypes
 from ctypes import wintypes
+import errno
 import hashlib
 import hmac
 import json
 import os
 from pathlib import Path
 import secrets
+import time
 
 from .errors import IntegrityError, InvalidRequest
 from .models import canonical
@@ -137,6 +140,41 @@ def _validate_key(key: bytes) -> bytes:
     return bytes(key)
 
 
+@contextmanager
+def _exclusive(path: Path):
+    """Lock a stable inode across atomic replaces. The OS releases locks on exit."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Never unlink the sidecar: another waiter may already have it open.
+    with path.with_name(path.name + ".lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            deadline = time.monotonic() + 60
+            delay = 0.002
+            while True:
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as exc:
+                    if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK) or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(delay)
+                    delay = min(delay * 2, 0.05)
+            try:
+                yield
+            finally:
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+
 def _write_restricted_file(path: Path, content: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{secrets.token_hex(6)}.tmp")
@@ -170,20 +208,31 @@ def load_or_create_hmac_key(
     dpapi_enabled = (os.name == "nt") if use_dpapi is None else bool(use_dpapi)
 
     if path.exists():
-        try:
-            envelope = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError, UnicodeError) as exc:
-            raise IntegrityError("Stored HMAC key file is unreadable or malformed.") from exc
+        return _read_key(path)
+    with _exclusive(path):
+        return _initialize_key(path, dpapi_enabled)
+
+
+def _read_key(path: Path) -> bytes:
+    try:
+        envelope = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(envelope, dict) or envelope.get("schema") != 1:
             raise IntegrityError("Unsupported HMAC key envelope.")
         protection = envelope.get("protection")
         if protection == "windows_dpapi":
-            raw_ct = base64.b64decode(envelope["ciphertext_b64"])
+            raw_ct = base64.b64decode(envelope["ciphertext_b64"], validate=True)
             return _validate_key(dpapi_unprotect(raw_ct))
         if protection == "file_0600":
-            raw_key = base64.b64decode(envelope["key_b64"])
-            return _validate_key(raw_key)
+            return _validate_key(base64.b64decode(envelope["key_b64"], validate=True))
         raise IntegrityError(f"Unknown HMAC key protection mode: {protection!r}")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise IntegrityError("Stored HMAC key file is unreadable or malformed.") from exc
+
+
+def _initialize_key(path: Path, dpapi_enabled: bool) -> bytes:
+    # Recheck under the lock, even if the fast path saw no key.
+    if path.exists():
+        return _read_key(path)
 
     fresh = secrets.token_bytes(32)
     if dpapi_enabled and os.name == "nt":
@@ -297,8 +346,11 @@ def verify_bundle(
     if (
         not isinstance(sig_mac, str)
         or len(sig_mac) != 64
+        or not sig_mac.isascii()
         or not isinstance(sig_manifest, str)
         or len(sig_manifest) != 64
+        or not sig_manifest.isascii()
+        or (sig_receipt is not None and (not isinstance(sig_receipt, str) or not sig_receipt.isascii()))
         or type(sig_epoch) is not int
         or sig_epoch < 0
         or not isinstance(sig_task, str)
@@ -376,12 +428,24 @@ class HashChainedLedger:
             assert checked["valid"]
             self._entries = copy.deepcopy(list(entries))
         elif self.path is not None and self.path.exists():
+            with _exclusive(self.path):
+                self._reload()
+
+    def _reload(self) -> None:
+        """Read a committed chain while locked. Refuse forks behind our known head."""
+        try:
+            with self.path.open(encoding="utf-8") as stream:
+                loaded = [json.loads(line) for line in stream if line.strip()]
+        except FileNotFoundError:
             loaded = []
-            for raw_line in self.path.read_text(encoding="utf-8").splitlines():
-                if raw_line.strip():
-                    loaded.append(json.loads(raw_line))
-            self.verify_chain(loaded, genesis_hash=genesis_hash, raise_on_error=True)
-            self._entries = loaded
+        except ValueError as exc:
+            raise IntegrityError("Malformed ledger entry.") from exc
+        self.verify_chain(loaded, genesis_hash=self.genesis_hash, raise_on_error=True)
+        if len(loaded) < len(self._entries) or (
+            self._entries and loaded[len(self._entries) - 1]["chain_hash"] != self.head_hash
+        ):
+            raise IntegrityError("Ledger truncated or replaced since last read.")
+        self._entries = loaded
 
     @property
     def head_hash(self) -> str:
@@ -394,6 +458,13 @@ class HashChainedLedger:
         if not isinstance(entry, dict) or not entry:
             raise InvalidRequest("Ledger entry must be a nonempty JSON-serializable dict.")
         normalized = json.loads(canonical(entry))
+        if self.path is None:
+            return self._append(normalized)
+        with _exclusive(self.path):
+            self._reload()
+            return self._append(normalized)
+
+    def _append(self, normalized: dict) -> dict:
         index = len(self._entries)
         prev_hash = self.head_hash
         digest_hex = _chain_hash(prev_hash, normalized)
@@ -404,9 +475,12 @@ class HashChainedLedger:
             "chain_hash": digest_hex,
         }
         if self.path is not None:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a", encoding="utf-8", newline="\n") as stream:
-                stream.write(canonical(record) + "\n")
+            with self.path.open("a+b") as stream:
+                if stream.tell():
+                    stream.seek(-1, os.SEEK_END)
+                    if stream.read(1) != b"\n":
+                        stream.write(b"\n")
+                stream.write((canonical(record) + "\n").encode("utf-8"))
                 stream.flush()
                 os.fsync(stream.fileno())
         self._entries.append(record)
@@ -435,7 +509,7 @@ class HashChainedLedger:
         for idx, record in enumerate(entries):
             if not isinstance(record, dict):
                 return _fail(f"Entry {idx} is not a dict.", idx)
-            if record.get("index") != idx:
+            if type(record.get("index")) is not int or record["index"] != idx:
                 return _fail(f"Index discontinuity at {idx}: observed {record.get('index')!r}.", idx)
             if record.get("prev_hash") != prev_hash:
                 return _fail(f"prev_hash mismatch at index {idx} (deletion/insertion/reordering).", idx)
@@ -444,7 +518,7 @@ class HashChainedLedger:
                 return _fail(f"Entry payload at index {idx} must be a dict.", idx)
             actual_hash = _chain_hash(prev_hash, payload)
             stored_hash = record.get("chain_hash")
-            if not isinstance(stored_hash, str) or not hmac.compare_digest(actual_hash, stored_hash):
+            if not isinstance(stored_hash, str) or not stored_hash.isascii() or not hmac.compare_digest(actual_hash, stored_hash):
                 return _fail(f"chain_hash mismatch at index {idx} (field tampering detected).", idx)
             prev_hash = actual_hash
 

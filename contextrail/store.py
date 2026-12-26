@@ -21,7 +21,7 @@ from .injection_detector import DEFAULT_DOWNRANK_FACTOR, DetectionResult, Inject
 from .models import (Artifact, Compaction, Handoff, Lease, Ref, RequestUsage, Scope, Selection, SelectionGroup,
                      Summary, Target, TaskStateItem, UsageRecord, canonical, digest, identifier, integer, unicode_text)
 from .taint import (DEFAULT_SUMMARY_TAINT, DEFAULT_UNTRUSTED_TAINT, DeclassificationRecord, IntegrityTaint,
-                    TaintLabel, sanitize_compaction_text)
+                    TaintLabel, is_eligible_for_normal_retrieval, join, sanitize_compaction_text)
 
 
 SCHEMA_V1 = """
@@ -191,18 +191,26 @@ CREATE INDEX IF NOT EXISTS completed_reads_scope_artifact
  ON completed_reads(scope,artifact_name,artifact_revision);
 """
 SCHEMA_V13 = """
+CREATE INDEX IF NOT EXISTS trust_events ON events(sequence)
+ WHERE kind IN ('taint.quarantined','taint.declassified');
+CREATE INDEX IF NOT EXISTS grant_expirations ON declassifications(expires_at) WHERE expires_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS requirement_versions (
  id TEXT NOT NULL, scope TEXT NOT NULL REFERENCES tasks(scope),
  item_key TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
  valid_from REAL NOT NULL, valid_to REAL, recorded_at REAL NOT NULL,
  invalidated_by TEXT, superseded_by TEXT, source_ref_json TEXT NOT NULL,
  status TEXT NOT NULL CHECK(status IN ('active','invalidated','superseded')),
- PRIMARY KEY(scope,id)
+ recorded_from REAL NOT NULL, recorded_to REAL,
+ CHECK(recorded_to IS NULL OR recorded_to>=recorded_from)
 );
-CREATE INDEX IF NOT EXISTS requirement_versions_scope_active
- ON requirement_versions(scope,status,valid_from,valid_to);
-CREATE INDEX IF NOT EXISTS requirement_versions_scope_key
+CREATE UNIQUE INDEX IF NOT EXISTS requirement_current_id
+ ON requirement_versions(scope,id) WHERE recorded_to IS NULL;
+CREATE INDEX IF NOT EXISTS requirement_current_valid
+ ON requirement_versions(scope,valid_from,recorded_at) WHERE recorded_to IS NULL;
+CREATE INDEX IF NOT EXISTS requirement_history_key
  ON requirement_versions(scope,item_key,valid_from,recorded_at);
+CREATE INDEX IF NOT EXISTS requirement_history_time
+ ON requirement_versions(scope,recorded_from,recorded_to);
 CREATE TABLE IF NOT EXISTS artifact_injection_flags (
  scope TEXT NOT NULL REFERENCES tasks(scope), name TEXT NOT NULL, revision INTEGER NOT NULL,
  sha256 TEXT NOT NULL, suspicious_injection INTEGER NOT NULL DEFAULT 0,
@@ -222,6 +230,11 @@ SUPPORTED_SNAPSHOT_SCHEMAS = frozenset({"contextrail.snapshot/v1", "contextrail.
 
 
 class Store:
+    # Store owns both connections. Suppress indexing's legacy per-instance close hook.
+    _derived_close_hooked = True
+    _derived_index_conn: sqlite3.Connection | None = None
+    readonly = False
+
     def __init__(self, path: str | Path, *, clock: Callable[[], float] = time.time,
                  auto_detect_injection: bool = False,
                  injection_detector: InjectionDetector | None = None):
@@ -229,12 +242,13 @@ class Store:
         self.auto_detect_injection = bool(auto_detect_injection)
         self._injection_detector = injection_detector
         self.db = sqlite3.connect(str(path), timeout=10, isolation_level=None)
-        self.db.row_factory = sqlite3.Row
-        self.db.execute("PRAGMA foreign_keys=ON")
-        self.db.execute("PRAGMA temp_store=MEMORY")
-        self.db.execute("PRAGMA cache_size=-8000")
-        # One connection per thread. BEGIN IMMEDIATE serializes writers across processes.
         try:
+            self.db.row_factory = sqlite3.Row
+            self.db.execute("PRAGMA synchronous=FULL")
+            self.db.execute("PRAGMA foreign_keys=ON")
+            self.db.execute("PRAGMA temp_store=MEMORY")
+            self.db.execute("PRAGMA cache_size=-8000")
+            # One connection per thread. BEGIN IMMEDIATE serializes writers across processes.
             with self.transaction():
                 version = self.db.execute("PRAGMA user_version").fetchone()[0]
                 application_id = self.db.execute("PRAGMA application_id").fetchone()[0]
@@ -255,7 +269,6 @@ class Store:
                     self._apply_schema(SCHEMA_V10)
                     self._apply_schema(SCHEMA_V11)
                     self._apply_schema_v12()
-                    self._apply_schema_v13()
                     self.db.execute(f"PRAGMA user_version={CORE_SCHEMA_VERSION}")
                     self.db.execute(f"PRAGMA application_id={APPLICATION_ID}")
                 elif application_id != APPLICATION_ID:
@@ -286,27 +299,27 @@ class Store:
                         self._apply_schema(SCHEMA_V11)
                     if version < 12:
                         self._apply_schema_v12()
-                    if version < 13:
-                        self._apply_schema_v13()
                     self.db.execute(f"PRAGMA user_version={CORE_SCHEMA_VERSION}")
+                self._apply_schema_v13()
                 from .indexing import initialize
                 initialize(self)
                 from .timeline import initialize as initialize_timeline
                 initialize_timeline(self)
-        except Exception:
-            self.db.close()
+        except BaseException:
+            self.close()
             raise
 
     @classmethod
     def open_readonly(cls, path: str | Path, *, clock: Callable[[], float] = time.time) -> "Store":
         """Open an already initialized current database without migrations/writes."""
         reader = cls.__new__(cls)
+        reader.readonly = True
         reader.clock = clock
         reader.auto_detect_injection = False
         reader._injection_detector = None
         reader.db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10, isolation_level=None)
-        reader.db.row_factory = sqlite3.Row
         try:
+            reader.db.row_factory = sqlite3.Row
             reader.db.execute("PRAGMA temp_store=MEMORY")
             reader.db.execute("PRAGMA cache_size=-8000")
             reader.db.execute("PRAGMA query_only=ON")
@@ -314,11 +327,27 @@ class Store:
             application = reader.db.execute("PRAGMA application_id").fetchone()[0]
             if application != APPLICATION_ID or version != CORE_SCHEMA_VERSION:
                 raise Conflict("Read workers require an existing current ContextRail database; no migration was attempted.")
+            reader._legacy_requirements = not any(
+                row["name"] == "recorded_from" for row in reader.db.execute("PRAGMA table_info(requirement_versions)")
+            )
             reader.fts_available = reader.db.execute("SELECT 1 FROM sqlite_master WHERE name='evidence_fts'").fetchone() is not None
+            reader.readonly_sidecar()
         except BaseException:
-            reader.db.close()
+            reader.close()
             raise
         return reader
+
+    def readonly_sidecar(self) -> sqlite3.Connection | None:
+        """Borrow the reader's existing derived index (mode=ro), or None. Store closes it."""
+        if not self.readonly:
+            raise InvalidRequest("Read-only index access requires Store.open_readonly().")
+        if self._derived_index_conn is None:
+            from .indexing import _main_db_path, _open_readonly_sidecar, _sidecar_path
+            self._derived_index_conn = _open_readonly_sidecar(self)
+            self.trigram_available = self._derived_index_conn is not None
+            if self.trigram_available:
+                self._derived_index_path = str(_sidecar_path(_main_db_path(self.db)))
+        return self._derived_index_conn
 
     def _apply_schema(self, schema: str) -> None:
         # Executed statement-by-statement (not sqlite3.executescript) on purpose:
@@ -353,9 +382,65 @@ class Store:
                 self.db.execute(f"ALTER TABLE actions ADD COLUMN {col} {col_type}")
         self._apply_schema(SCHEMA_V12)
 
+    _legacy_requirements = False
+
     def _apply_schema_v13(self) -> None:
-        """Idempotent v13 migration: bi-temporal requirement_versions and S6 artifact_injection_flags."""
+        """Expand original v13 inside the migration transaction, including existing v13 stores."""
+        columns = {r["name"] for r in self.db.execute("PRAGMA table_info(requirement_versions)")}
+        legacy = bool(columns) and "recorded_from" not in columns
+        if legacy:
+            # The old (scope,id) primary key cannot hold multiple transaction intervals.
+            self.db.execute("ALTER TABLE requirement_versions RENAME TO legacy_requirements")
         self._apply_schema(SCHEMA_V13)
+        if not any(r["name"] == "parent_ids_json" for r in self.db.execute("PRAGMA table_info(summaries)")):
+            self.db.execute("ALTER TABLE summaries ADD COLUMN parent_ids_json TEXT")
+        if not legacy:
+            return
+        self.db.execute(
+            "INSERT INTO requirement_versions "
+            "SELECT id,scope,item_key,kind,text,valid_from,valid_to,recorded_at,invalidated_by,"
+            "superseded_by,source_ref_json,status,recorded_at,NULL FROM legacy_requirements ORDER BY rowid"
+        )
+        # Old writers overwrote valid_to. Recover the original interval only when
+        # both creation and closure were audited. Never guess a missing boundary.
+        ends = {}
+        for event in self.db.execute(
+            "SELECT scope,kind,at,metadata FROM events WHERE kind IN "
+            "('bitemporal.recorded','bitemporal.superseded','bitemporal.invalidated') ORDER BY sequence"
+        ):
+            data = json.loads(event["metadata"])
+            scope = event["scope"]
+            if event["kind"] == "bitemporal.recorded":
+                ends[scope, data["item_id"]] = data["valid_to"]
+                continue
+            at = event["at"]
+            if event["kind"] == "bitemporal.superseded":
+                ends[scope, data["new_item_id"]] = None
+                item = data["old_item_id"]
+                # The audit event can trail the successor's transaction timestamp.
+                successor = self.db.execute(
+                    "SELECT recorded_at FROM requirement_versions "
+                    "WHERE scope=? AND id=? AND recorded_to IS NULL", (scope, data["new_item_id"]),
+                ).fetchone()
+                if successor is not None:
+                    at = successor["recorded_at"]
+            else:
+                item = data["item_id"]
+            if (scope, item) not in ends:
+                continue
+            self.db.execute(
+                "UPDATE requirement_versions SET recorded_from=? "
+                "WHERE scope=? AND id=? AND recorded_to IS NULL AND status<>'active' AND recorded_at<=?",
+                (at, scope, item, at),
+            )
+            self.db.execute(
+                "INSERT INTO requirement_versions "
+                "SELECT id,scope,item_key,kind,text,valid_from,?,recorded_at,NULL,NULL,source_ref_json,"
+                "'active',recorded_at,? FROM legacy_requirements "
+                "WHERE scope=? AND id=? AND status<>'active' AND recorded_at<=?",
+                (ends.pop((scope, item)), at, scope, item, at),
+            )
+        self.db.execute("DROP TABLE legacy_requirements")
 
     def __enter__(self) -> "Store":
         return self
@@ -363,8 +448,16 @@ class Store:
     def __exit__(self, *args: object) -> None:
         self.close()
 
+    def _close_sidecar(self) -> None:
+        conn, self._derived_index_conn = self._derived_index_conn, None
+        if conn is not None:
+            conn.close()
+
     def close(self) -> None:
-        self.db.close()
+        try:
+            self._close_sidecar()
+        finally:
+            self.db.close()
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
@@ -471,7 +564,7 @@ class Store:
         taints_to_check: list[TaintLabel] = []
         if source_summary is not None:
             if isinstance(source_summary, Summary):
-                summary_obj = source_summary
+                summary_obj = self.summary(scope, source_summary.id)
             elif isinstance(source_summary, str):
                 summary_obj = self.summary(scope, source_summary)
             else:
@@ -825,51 +918,89 @@ class Store:
         if "taint_json" in row.keys():
             TaintLabel.from_json(row["taint_json"])
 
-    def _declassification_rows(self, scope: Scope) -> dict[str, list[sqlite3.Row]]:
+    @property
+    def trust_generation(self) -> int:
+        """Database-wide cache epoch, including committed grants, quarantines and timed expiry."""
+        return self.db.execute(
+            "SELECT (SELECT COALESCE(MAX(sequence),0) FROM events "
+            "WHERE kind IN ('taint.quarantined','taint.declassified')) + "
+            "(SELECT count(*) FROM declassifications WHERE expires_at<=?)", (self.clock(),)
+        ).fetchone()[0]
+
+    def effective_taint_for_artifact(self, scope: Scope, name: str, revision: int) -> TaintLabel:
+        """Resolve live revision metadata without reading the blob. Missing/unavailable revisions raise."""
+        identifier(name)
+        integer(revision, 1)
+        row = self.db.execute(
+            "SELECT sha256,taint_json,expires,invalidated FROM artifacts WHERE scope=? AND name=? AND revision=?",
+            (scope.key, name, revision),
+        ).fetchone()
+        self._check_available(row)
+        return self._resolve_taint(scope, row["sha256"], row["taint_json"])
+
+    def is_artifact_quarantined(self, scope: Scope, name: str, revision: int) -> bool:
+        return not is_eligible_for_normal_retrieval(self.effective_taint_for_artifact(scope, name, revision))
+
+    def _declassification_rows(self, scope: Scope, sha256: str) -> list[sqlite3.Row]:
         cache = getattr(self, "_read_declassifications", None)
         cache_key = (scope.key, self.db.total_changes)
-        if self.db.in_transaction and cache is not None and cache[0] == cache_key:
-            return cache[1]
+        reading = getattr(self, "_read_cache", None) is not None
+        if reading and cache is not None and cache[0] == cache_key:
+            return cache[1].get(sha256, [])
         grouped: dict[str, list[sqlite3.Row]] = {}
+        # Batch once per read snapshot. Standalone lookups use the digest index.
+        target = "" if reading else " AND target_sha256=?"
         try:
             rows = self.db.execute(
                 "SELECT id,target_sha256,from_taint,to_taint,actor,reason,granted_at,expires_at "
-                "FROM declassifications WHERE scope=? ORDER BY granted_at DESC, rowid DESC",
-                (scope.key,),
+                "FROM declassifications WHERE scope=?" + target + " ORDER BY target_sha256,granted_at,rowid",
+                (scope.key,) if reading else (scope.key, sha256),
             ).fetchall()
-        except sqlite3.OperationalError:
+        except sqlite3.OperationalError as exc:
             # Unmigrated legacy database opened via Store.__new__ before Store(path) migration.
-            return grouped
+            if "no such table: declassifications" not in str(exc):
+                raise
+            return []
+        if not reading:
+            return rows
         for row in rows:
             grouped.setdefault(row["target_sha256"], []).append(row)
-        if self.db.in_transaction and hasattr(self, "_read_declassifications"):
-            self._read_declassifications = (cache_key, grouped)
-        return grouped
+        self._read_declassifications = (cache_key, grouped)
+        return grouped.get(sha256, [])
 
-    def _resolve_taint(self, scope: Scope, sha256: str, raw_taint_json: Any) -> TaintLabel:
-        base = TaintLabel.from_json(raw_taint_json)
-        candidates = self._declassification_rows(scope).get(sha256)
+    @staticmethod
+    def _granted_label(current: TaintLabel, target: TaintLabel, grant_id: str) -> TaintLabel:
+        # Construct the entire union so label limits reject an unrepresentable
+        # grant before it is recorded, rather than silently losing provenance.
+        return TaintLabel(
+            integrity=target.integrity,
+            confidentiality=current.confidentiality | target.confidentiality,
+            observation_provenance=target.observation_provenance,
+            lineage=tuple(dict.fromkeys((*current.lineage, *target.lineage))),
+            declassified_by=f"human:{grant_id}",
+        )
+
+    def _resolve_taint(self, scope: Scope, sha256: str, raw_taint_json: str | TaintLabel) -> TaintLabel:
+        current = raw_taint_json if isinstance(raw_taint_json, TaintLabel) else TaintLabel.from_json(raw_taint_json)
+        candidates = self._declassification_rows(scope, sha256)
         if not candidates:
-            return base
+            return current
         now = self.clock()
         for row in candidates:
-            if row["actor"] != "human":
+            if row["actor"] != "human" or row["granted_at"] > now:
                 continue
             expires_at = row["expires_at"]
             if expires_at is not None and expires_at <= now:
                 continue
             from_taint = TaintLabel.from_json(row["from_taint"])
-            if from_taint.integrity != base.integrity:
+            # Match the actual predecessor grant, not just another label with the same rank.
+            if from_taint != current:
                 continue
             to_taint = TaintLabel.from_json(row["to_taint"])
-            return TaintLabel(
-                integrity=to_taint.integrity,
-                confidentiality=base.confidentiality | to_taint.confidentiality,
-                observation_provenance=to_taint.observation_provenance,
-                lineage=base.lineage,
-                declassified_by=f"human:{row['id']}",
-            )
-        return base
+            if to_taint.integrity >= current.integrity or to_taint.declassified_by is not None:
+                continue
+            current = self._granted_label(current, to_taint, row["id"])
+        return current
 
     @staticmethod
     def _check_range(ref, size):
@@ -1041,14 +1172,23 @@ class Store:
         downranked.sort(key=lambda item: (-item[0], item[1]))
         return (normal + [item[2] for item in downranked])[:limit]
 
-    def _current_rows(self, scope, limit=-1):
-        # Walk the ordered heads index so SQLite need not sort a copy of all payloads.
-        return self.db.execute(
-            "SELECT a.name,a.revision,a.sha256,a.size,a.expires,a.invalidated,a.media_type,a.taint_json,b.content "
+    def _current_rows(self, scope, *, metadata_only=False):
+        # Apply eligibility before limits. Metadata-only callers never load blobs.
+        content = "" if metadata_only else ",b.content"
+        blobs = "" if metadata_only else "LEFT JOIN blobs b ON b.scope=a.scope AND b.sha256=a.sha256 "
+        rows = self.db.execute(
+            f"SELECT a.name,a.revision,a.sha256,a.size,a.expires,a.invalidated,a.media_type,a.taint_json{content} "
             "FROM heads h JOIN artifacts a ON a.scope=h.scope AND a.name=h.name AND a.revision=h.revision "
-            "LEFT JOIN blobs b ON b.scope=a.scope AND b.sha256=a.sha256 "
-            "WHERE h.scope=? AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?) "
-            "ORDER BY h.name LIMIT ?", (scope.key, self.clock(), limit))
+            f"{blobs}WHERE h.scope=? AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?) "
+            "ORDER BY h.name", (scope.key, self.clock()))
+        default = DEFAULT_UNTRUSTED_TAINT.to_json()
+        for row in rows:
+            # Human grants can only lower rank. Only a quarantined base could change eligibility.
+            raw = row["taint_json"]
+            base = DEFAULT_UNTRUSTED_TAINT if raw == default else TaintLabel.from_json(raw)
+            if (is_eligible_for_normal_retrieval(base)
+                    or is_eligible_for_normal_retrieval(self._resolve_taint(scope, row["sha256"], base))):
+                yield row
 
     def search_indexed(self, scope: Scope, query: str, **options) -> dict:
         from .indexing import search
@@ -1074,25 +1214,13 @@ class Store:
         if limit > 10_000:
             raise InvalidRequest("Current artifact limit exceeds 10000.")
         self._task(scope)
-        rows = self.db.execute(
-            "SELECT a.name,a.revision FROM heads h JOIN artifacts a "
-            "ON h.scope=a.scope AND h.name=a.name AND h.revision=a.revision "
-            "WHERE a.scope=? AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?) "
-            "ORDER BY a.name LIMIT ?",
-            (scope.key, self.clock(), limit),
-        )
+        rows = islice(self._current_rows(scope, metadata_only=True), limit)
         return [Ref(row["name"], row["revision"]) for row in rows]
 
     def current_ref_count(self, scope: Scope) -> int:
         """Count readable current artifact heads without materializing content."""
         self._task(scope)
-        row = self.db.execute(
-            "SELECT COUNT(*) AS count FROM heads h JOIN artifacts a "
-            "ON h.scope=a.scope AND h.name=a.name AND h.revision=a.revision "
-            "WHERE a.scope=? AND a.invalidated=0 AND (a.expires IS NULL OR a.expires>?)",
-            (scope.key, self.clock()),
-        ).fetchone()
-        return int(row["count"])
+        return sum(1 for _ in self._current_rows(scope, metadata_only=True))
 
     def declassify(
         self,
@@ -1128,11 +1256,11 @@ class Store:
             elif isinstance(target, str):
                 identifier(target)
                 sum_row = self.db.execute(
-                    "SELECT sha256,taint_json FROM summaries WHERE scope=? AND id=?", (scope.key, target)
+                    "SELECT sha256 FROM summaries WHERE scope=? AND id=?", (scope.key, target)
                 ).fetchone()
                 if sum_row is not None:
                     target_sha = sum_row["sha256"]
-                    from_taint = self._resolve_taint(scope, target_sha, sum_row["taint_json"])
+                    from_taint = self.summary(scope, target).taint
                 else:
                     self._sha256(target)
                     art_row = self.db.execute(
@@ -1149,7 +1277,10 @@ class Store:
             if to_taint.integrity >= from_taint.integrity:
                 raise InvalidRequest("Declassification must target a strictly lower integrity taint rank.")
             rec_id = uuid.uuid4().hex
+            self._granted_label(from_taint, to_taint, rec_id)
             granted_at = self.clock()
+            if expires_at is not None and expires_at <= granted_at:
+                raise InvalidRequest("Declassification expired before it could be granted.")
             self.db.execute(
                 "INSERT INTO declassifications(id,scope,target_sha256,from_taint,to_taint,actor,reason,granted_at,expires_at) "
                 "VALUES(?,?,?,?,?,?,?,?,?)",
@@ -1182,7 +1313,10 @@ class Store:
             raise NotFound("Declassification record not found in this scope.")
         if row["actor"] != "human":
             raise AccessDenied("Declassification record was not authorized by a human actor.")
-        if row["expires_at"] is not None and row["expires_at"] <= self.clock():
+        now = self.clock()
+        if row["granted_at"] > now:
+            raise Unavailable("Declassification record is not yet active.")
+        if row["expires_at"] is not None and row["expires_at"] <= now:
             raise Unavailable("Declassification record has expired.")
         return DeclassificationRecord(
             id=row["id"], scope=row["scope"], target_sha256=row["target_sha256"],
@@ -1240,23 +1374,35 @@ class Store:
             raise InvalidRequest("Completed read args exceed 4096 bytes.")
         with self.transaction():
             self._lease(scope, lease)
-            art = self.get(scope, ref)
             rec_id = read_id or uuid.uuid4().hex
-            now = self.clock()
+            payload = (tool, args_json, ref.name, ref.revision, ref.start, ref.end)
+            previous = self.db.execute(
+                "SELECT tool,args_json,artifact_name,artifact_revision,artifact_start,artifact_end,sha256 "
+                "FROM completed_reads WHERE scope=? AND id=?", (scope.key, rec_id),
+            ).fetchone()
+            if previous is not None:
+                if previous[:6] != payload:
+                    raise Conflict("Completed read ID already belongs to a different read in this scope.")
+                # Replay the original receipt even after expiry. completed_reads() reports live status.
+                return self._read_receipt(rec_id, *previous)
+            art = self.get(scope, ref)
             self.db.execute(
                 "INSERT INTO completed_reads"
                 "(scope,id,tool,args_json,artifact_name,artifact_revision,artifact_start,artifact_end,sha256,recorded_at) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?) "
-                "ON CONFLICT(scope,id) DO NOTHING",
-                (scope.key, rec_id, tool, args_json, ref.name, ref.revision, ref.start, ref.end, art.sha256, now),
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (scope.key, rec_id, *payload, art.sha256, self.clock()),
             )
             self._event(scope, "read.recorded", tool=tool, sha256=art.sha256)
+            return self._read_receipt(rec_id, *payload, art.sha256)
+
+    @staticmethod
+    def _read_receipt(rec_id, tool, args_json, name, revision, start, end, sha256):
         return {
             "id": rec_id,
             "tool": tool,
             "args": json.loads(args_json),
-            "ref": asdict(ref),
-            "sha256": art.sha256,
+            "ref": {"name": name, "revision": revision, "start": start, "end": end},
+            "sha256": sha256,
             "current": True,
         }
 
@@ -1394,7 +1540,7 @@ class Store:
         bound_taints: dict[tuple[str, int], str] = {}
         for selection in selections:
             artifact = self.get(scope, selection.ref)
-            if artifact.taint.integrity >= IntegrityTaint.QUARANTINED_INJECTION:
+            if not is_eligible_for_normal_retrieval(artifact.taint):
                 raise Unavailable("Quarantined artifact cannot be captured in a snapshot.")
             if selection.current:
                 self._check_head(scope, selection.ref)
@@ -1467,7 +1613,7 @@ class Store:
         for row in self._revision_rows(scope, by_revision, sid=sid):
             self._verify_row(row)
             current_taint = self._resolve_taint(scope, row["sha256"], row["taint_json"])
-            if current_taint.integrity >= IntegrityTaint.QUARANTINED_INJECTION:
+            if not is_eligible_for_normal_retrieval(current_taint):
                 raise Unavailable("Snapshot artifact has been quarantined.")
             if require_current and row["snapshot_taint_sha256"] is not None:
                 if digest(current_taint.to_json().encode("utf-8")) != row["snapshot_taint_sha256"]:
@@ -1672,6 +1818,8 @@ class Store:
             "valid_from": float(row["valid_from"]),
             "valid_to": None if row["valid_to"] is None else float(row["valid_to"]),
             "recorded_at": float(row["recorded_at"]),
+            "recorded_from": row["recorded_from"] if "recorded_from" in row.keys() else row["recorded_at"],
+            "recorded_to": row["recorded_to"] if "recorded_to" in row.keys() else None,
             "invalidated_by": row["invalidated_by"],
             "superseded_by": row["superseded_by"],
             "source_ref": json.loads(row["source_ref_json"]),
@@ -1729,15 +1877,13 @@ class Store:
                 raise InvalidRequest("valid_to cannot precede valid_from.")
             source_ref_json = self._encode_bitemporal_source_ref(scope, source_ref)
             rec_id = item_id or uuid.uuid4().hex
-            if self.db.execute(
-                "SELECT 1 FROM requirement_versions WHERE scope=? AND id=?", (scope.key, rec_id)
-            ).fetchone():
+            if self._current_requirement(scope, rec_id) is not None:
                 raise Conflict("Bi-temporal item ID already exists in this scope.")
             self.db.execute(
                 "INSERT INTO requirement_versions"
-                "(id,scope,item_key,kind,text,valid_from,valid_to,recorded_at,invalidated_by,superseded_by,source_ref_json,status) "
-                "VALUES(?,?,?,?,?,?,?,?,NULL,NULL,?,?)",
-                (rec_id, scope.key, item_key, kind, text, vf, vt, now, source_ref_json, "active"),
+                "(id,scope,item_key,kind,text,valid_from,valid_to,recorded_at,recorded_from,source_ref_json,status) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,'active')",
+                (rec_id, scope.key, item_key, kind, text, vf, vt, now, now, source_ref_json),
             )
             self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
             self._event(
@@ -1749,10 +1895,33 @@ class Store:
                 valid_from=vf,
                 valid_to=vt,
             )
-            row = self.db.execute(
-                "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, rec_id)
-            ).fetchone()
-            return self._bitemporal_row_to_dict(row)
+            return self._bitemporal_row_to_dict(self._current_requirement(scope, rec_id))
+
+    def _current_requirement(self, scope: Scope, item_id: str) -> sqlite3.Row | None:
+        current = "" if self._legacy_requirements else " AND recorded_to IS NULL"
+        return self.db.execute(
+            "SELECT * FROM requirement_versions WHERE scope=? AND id=?" + current, (scope.key, item_id)
+        ).fetchone()
+
+    def _close_requirement(self, row: sqlite3.Row, now: float, end: float,
+                           invalidated_by: str, successor: str | None = None) -> None:
+        """Close only transaction time. The bounded assertion is a separate knowledge row."""
+        if now < row["recorded_from"]:
+            raise Conflict("Cannot close a requirement before it was recorded.")
+        if row["valid_to"] is not None:
+            end = min(end, row["valid_to"])
+        self.db.execute(
+            "UPDATE requirement_versions SET recorded_to=? WHERE scope=? AND id=? AND recorded_to IS NULL",
+            (now, row["scope"], row["id"]),
+        )
+        self.db.execute(
+            "INSERT INTO requirement_versions "
+            "(id,scope,item_key,kind,text,valid_from,valid_to,recorded_at,invalidated_by,superseded_by,"
+            "source_ref_json,status,recorded_from) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (row["id"], row["scope"], row["item_key"], row["kind"], row["text"], row["valid_from"],
+             end, row["recorded_at"], invalidated_by, successor, row["source_ref_json"],
+             "superseded" if successor else "invalidated", now),
+        )
 
     def invalidate_item(
         self,
@@ -1773,9 +1942,7 @@ class Store:
             unicode_text(reason)
         with self.transaction():
             self._lease(scope, lease)
-            row = self.db.execute(
-                "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, item_id)
-            ).fetchone()
+            row = self._current_requirement(scope, item_id)
             if row is None:
                 raise NotFound("Bi-temporal item not found in this scope.")
             if row["status"] != "active":
@@ -1784,11 +1951,8 @@ class Store:
             vt = now if valid_to is None else self._finite_timestamp(valid_to, "valid_to")
             if vt < float(row["valid_from"]):
                 raise InvalidRequest("valid_to cannot precede valid_from.")
-            self.db.execute(
-                "UPDATE requirement_versions SET valid_to=?, invalidated_by=?, status='invalidated' "
-                "WHERE scope=? AND id=? AND status='active'",
-                (vt, invalidated_by, scope.key, item_id),
-            )
+            self._close_requirement(row, now, vt, invalidated_by)
+            updated = self._current_requirement(scope, item_id)
             self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
             self._event(
                 scope,
@@ -1796,11 +1960,8 @@ class Store:
                 item_id=item_id,
                 item_key=row["item_key"],
                 invalidated_by=invalidated_by,
-                valid_to=vt,
+                valid_to=updated["valid_to"],
             )
-            updated = self.db.execute(
-                "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, item_id)
-            ).fetchone()
             return self._bitemporal_row_to_dict(updated)
 
     def supersede_item(
@@ -1838,9 +1999,7 @@ class Store:
         )
         with self.transaction():
             self._lease(scope, lease)
-            old_row = self.db.execute(
-                "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, old_item_id)
-            ).fetchone()
+            old_row = self._current_requirement(scope, old_item_id)
             if old_row is None:
                 raise NotFound("Bi-temporal item to supersede not found in this scope.")
             if old_row["status"] != "active":
@@ -1850,24 +2009,18 @@ class Store:
             if vf < float(old_row["valid_from"]):
                 raise InvalidRequest("Superseding valid_from cannot precede prior item's valid_from.")
             new_id = new_item_id or uuid.uuid4().hex
-            if self.db.execute(
-                "SELECT 1 FROM requirement_versions WHERE scope=? AND id=?", (scope.key, new_id)
-            ).fetchone():
+            if self._current_requirement(scope, new_id) is not None:
                 raise Conflict("Superseding bi-temporal item ID already exists in this scope.")
             inv_by = invalidated_by or new_id
             source_ref_json = self._encode_bitemporal_source_ref(scope, source_ref)
-            self.db.execute(
-                "UPDATE requirement_versions SET valid_to=?, invalidated_by=?, superseded_by=?, status='superseded' "
-                "WHERE scope=? AND id=? AND status='active'",
-                (vf, inv_by, new_id, scope.key, old_item_id),
-            )
+            self._close_requirement(old_row, now, vf, inv_by, new_id)
             self.db.execute(
                 "INSERT INTO requirement_versions"
-                "(id,scope,item_key,kind,text,valid_from,valid_to,recorded_at,invalidated_by,superseded_by,source_ref_json,status) "
-                "VALUES(?,?,?,?,?,?,NULL,?,NULL,NULL,?,?)",
+                "(id,scope,item_key,kind,text,valid_from,recorded_at,recorded_from,source_ref_json,status) "
+                "VALUES(?,?,?,?,?,?,?,?,?,'active')",
                 (
                     new_id, scope.key, old_row["item_key"], new_kind or old_row["kind"],
-                    new_text, vf, now, source_ref_json, "active",
+                    new_text, vf, now, now, source_ref_json,
                 ),
             )
             self.db.execute("UPDATE tasks SET version=version+1 WHERE scope=?", (scope.key,))
@@ -1880,10 +2033,7 @@ class Store:
                 invalidated_by=inv_by,
                 valid_from=vf,
             )
-            created = self.db.execute(
-                "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, new_id)
-            ).fetchone()
-            return self._bitemporal_row_to_dict(created)
+            return self._bitemporal_row_to_dict(self._current_requirement(scope, new_id))
 
     def active_bitemporal_items(
         self,
@@ -1894,25 +2044,21 @@ class Store:
         kind: str | None = None,
         recorded_as_of: float | None = None,
     ) -> list[dict[str, Any]]:
-        """Return currently active items (as_of=None) or point-in-time valid items at as_of."""
+        """Intersect half-open valid and transaction intervals. By default use now and latest knowledge."""
         self._task(scope)
-        where = ["scope=?"]
-        params: list[Any] = [scope.key]
-        if as_of is None:
-            now = float(self.clock())
-            where.append("status='active'")
-            where.append("valid_from<=?")
-            where.append("(valid_to IS NULL OR valid_to>?)")
-            params.extend([now, now])
-        else:
-            ts = self._finite_timestamp(as_of, "as_of")
-            where.append("valid_from<=?")
-            where.append("(valid_to IS NULL OR valid_to>?)")
-            params.extend([ts, ts])
+        ts = float(self.clock()) if as_of is None else self._finite_timestamp(as_of, "as_of")
+        where = ["scope=?", "valid_from<=?", "(valid_to IS NULL OR valid_to>?)"]
+        params: list[Any] = [scope.key, ts, ts]
         if recorded_as_of is not None:
             rec_ts = self._finite_timestamp(recorded_as_of, "recorded_as_of")
-            where.append("recorded_at<=?")
-            params.append(rec_ts)
+            if self._legacy_requirements:
+                where.append("recorded_at<=?")
+                params.append(rec_ts)
+            else:
+                where.extend(["recorded_from<=?", "(recorded_to IS NULL OR recorded_to>?)"])
+                params.extend([rec_ts, rec_ts])
+        elif not self._legacy_requirements:
+            where.append("recorded_to IS NULL")
         if item_key is not None:
             identifier(item_key)
             where.append("item_key=?")
@@ -1935,10 +2081,12 @@ class Store:
         *,
         kind: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Return full immutable version history (active, invalidated, superseded) in this scope."""
+        """Return the latest known interval for each logical ID, including superseded and invalidated IDs."""
         self._task(scope)
         where = ["scope=?"]
         params: list[Any] = [scope.key]
+        if not self._legacy_requirements:
+            where.append("recorded_to IS NULL")
         if item_key is not None:
             identifier(item_key)
             where.append("item_key=?")
@@ -1958,9 +2106,7 @@ class Store:
         """Look up a single bi-temporal item version by ID."""
         identifier(item_id)
         self._task(scope)
-        row = self.db.execute(
-            "SELECT * FROM requirement_versions WHERE scope=? AND id=?", (scope.key, item_id)
-        ).fetchone()
+        row = self._current_requirement(scope, item_id)
         if row is None:
             raise NotFound("Bi-temporal item not found in this scope.")
         return self._bitemporal_row_to_dict(row)
@@ -2070,7 +2216,7 @@ class Store:
 
     def complete_compaction(self, scope: Scope, lease: Lease, compaction_id: str, *, title: str,
                             text: str, spans: tuple[Ref, ...], laundering_policy: str = "neutralize",
-                            parent_summaries: tuple[str, ...] = ()) -> Summary:
+                            parent_summaries: tuple[str, ...] = (), taint: TaintLabel | None = None) -> Summary:
         identifier(compaction_id)
         identifier(title)
         if laundering_policy not in ("neutralize", "reject"):
@@ -2093,7 +2239,8 @@ class Store:
             state = self.load_snapshot(scope, row["snapshot"])
             self._validate_spans(scope, state, spans)
             from .derivation import record, report, taint_for_spans
-            summary_taint = taint_for_spans(self, scope, spans, parent_summaries=parent_summaries)
+            summary_taint = taint_for_spans(self, scope, spans, parent_summaries=parent_summaries,
+                                            draft_taint=taint)
             sanitized_text, laundering_matches = sanitize_compaction_text(text, summary_taint)
             if laundering_matches:
                 self._event(
@@ -2117,27 +2264,35 @@ class Store:
                 else:
                     text = sanitized_text
             if not laundering_rejected:
-                quality = report(self, scope, state, text, spans, parent_summaries=parent_summaries)
+                quality = report(self, scope, state, text, spans, summary_taint=summary_taint)
                 if not quality['accepted']:
                     record(self, scope, compaction_id, title=title, text=text, spans=spans, status='rejected', report=quality)
                 else:
                     return self._commit_compaction_summary(
-                        scope, compaction_id, row, title, text, spans, quality, summary_taint
+                        scope, compaction_id, row, title, text, spans, quality, summary_taint, parent_summaries
                     )
         if laundering_rejected:
             raise AccessDenied("Compaction summary blocked due to forged role/approval headers from untrusted spans.")
         raise InvalidRequest('Summary rejected by literal fidelity gate; inspect compaction_attempts for draft and reasons.')
 
-    def _commit_compaction_summary(self, scope, compaction_id, row, title, text, spans, quality, summary_taint: TaintLabel):
+    @staticmethod
+    def _summary_digest(snapshot, title, text, spans, parents):
+        body = {"snapshot": snapshot, "title": title, "text": text, "spans": [asdict(ref) for ref in spans]}
+        if parents:
+            body["parent_summaries"] = parents
+        return digest(canonical(body).encode("utf-8"))
+
+    def _commit_compaction_summary(self, scope, compaction_id, row, title, text, spans, quality,
+                                   summary_taint: TaintLabel, parent_summaries):
         from .derivation import record
         summary_id = uuid.uuid4().hex
-        summary_sha = digest(canonical({"snapshot": row["snapshot"], "title": title, "text": text,
-                                        "spans": [asdict(ref) for ref in spans]}).encode("utf-8"))
+        summary_sha = self._summary_digest(row["snapshot"], title, text, spans, parent_summaries)
         self.db.execute(
-            "INSERT INTO summaries(scope,id,snapshot,title,text,spans_json,sha256,created_at,taint_json) "
-            "VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO summaries(scope,id,snapshot,title,text,spans_json,sha256,created_at,taint_json,parent_ids_json) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
             (scope.key, summary_id, row["snapshot"], title, text,
-             canonical([asdict(ref) for ref in spans]), summary_sha, self.clock(), summary_taint.to_json()),
+             canonical([asdict(ref) for ref in spans]), summary_sha, self.clock(), summary_taint.to_json(),
+             canonical(parent_summaries)),
         )
         self.db.execute("UPDATE compactions SET phase='completed',summary_id=? WHERE scope=? AND id=?",
                         (summary_id, scope.key, compaction_id))
@@ -2182,16 +2337,67 @@ class Store:
     def summary(self, scope: Scope, summary_id: str) -> Summary:
         identifier(summary_id)
         self._task(scope)
+        return self._load_summary(scope, summary_id, {})
+
+    def _legacy_summary_parents(self, scope: Scope, label: TaintLabel) -> Iterator[str]:
+        """Resolve original v13's shortened parent IDs only with a unique scoped digest match."""
+        for entry in label.lineage:
+            parts = entry.split(":")
+            if len(parts) != 3 or parts[0] != "summary" or len(parts[2]) != 16:
+                continue
+            rows = self.db.execute(
+                "SELECT id FROM summaries WHERE scope=? AND substr(id,1,16)=? AND substr(sha256,1,16)=? LIMIT 2",
+                (scope.key, parts[1], parts[2]),
+            ).fetchall()
+            if len(rows) != 1:
+                raise Unavailable("Legacy summary parent cannot be resolved uniquely.")
+            yield rows[0]["id"]
+
+    @staticmethod
+    def _merge_live_source(label: TaintLabel, source: TaintLabel) -> TaintLabel:
+        if not is_eligible_for_normal_retrieval(source):
+            raise Unavailable("Summary source has been quarantined.")
+        try:
+            merged = join(label, source, provenance="model_summary")
+        except InvalidRequest as exc:
+            raise Unavailable("Live source restrictions exceed summary label capacity.") from exc
+        if not set(source.lineage).issubset(merged.lineage):
+            raise Unavailable("Live source lineage exceeds summary label capacity.")
+        return merged
+
+    def _load_summary(self, scope: Scope, summary_id: str, loaded: dict[str, Summary | None]) -> Summary:
+        if summary_id in loaded:
+            cached = loaded[summary_id]
+            if cached is None:
+                raise IntegrityError("Cyclic summary provenance.")
+            return cached
+        loaded[summary_id] = None
         row = self.db.execute("SELECT * FROM summaries WHERE scope=? AND id=?", (scope.key, summary_id)).fetchone()
         if row is None:
             raise NotFound("Summary not found in this scope.")
         spans = tuple(Ref(**item) for item in json.loads(row["spans_json"]))
-        expected = digest(canonical({"snapshot": row["snapshot"], "title": row["title"], "text": row["text"],
-                                     "spans": [asdict(ref) for ref in spans]}).encode("utf-8"))
+        raw_parents = row["parent_ids_json"] if "parent_ids_json" in row.keys() else None
+        parents = json.loads(raw_parents) if raw_parents is not None else []
+        expected = self._summary_digest(row["snapshot"], row["title"], row["text"], spans, parents)
         if expected != row["sha256"]:
             raise IntegrityError("Summary integrity check failed.")
-        taint = self._resolve_taint(scope, row["sha256"], row["taint_json"])
-        return Summary(row["id"], row["snapshot"], row["title"], row["text"], spans, row["sha256"], taint)
+        # Recheck live ancestors before applying grants on this exact summary.
+        # Stored restrictions remain a floor even when a source is later declassified.
+        label = TaintLabel.from_json(row["taint_json"])
+        if raw_parents is None:
+            parents = self._legacy_summary_parents(scope, label)
+        for name, revision in dict.fromkeys((ref.name, ref.revision) for ref in spans):
+            source = self.effective_taint_for_artifact(scope, name, revision)
+            label = self._merge_live_source(label, source)
+        for parent_id in parents:
+            parent = self._load_summary(scope, parent_id, loaded)
+            label = self._merge_live_source(label, parent.taint)
+        taint = self._resolve_taint(scope, row["sha256"], label)
+        if not is_eligible_for_normal_retrieval(taint):
+            raise Unavailable("Summary has been quarantined.")
+        result = Summary(row["id"], row["snapshot"], row["title"], row["text"], spans, row["sha256"], taint)
+        loaded[summary_id] = result
+        return result
 
     def snapshot_summaries(self, scope: Scope, sid: str) -> tuple[Summary, ...]:
         identifier(sid)
@@ -2200,7 +2406,13 @@ class Store:
             "SELECT id FROM summaries WHERE scope=? AND snapshot=? ORDER BY created_at, id",
             (scope.key, sid),
         ).fetchall()
-        return tuple(self.summary(scope, row["id"]) for row in rows)
+        results = []
+        for row in rows:
+            try:
+                results.append(self.summary(scope, row["id"]))
+            except Unavailable:
+                continue
+        return tuple(results)
 
     def search_summaries(self, scope: Scope, query: str, *, limit: int = 20) -> list[Summary]:
         if not isinstance(query, str) or not query.strip():
@@ -2212,7 +2424,10 @@ class Store:
         self._task(scope)
         matches = []
         for row in self.db.execute("SELECT id,title,text FROM summaries WHERE scope=? ORDER BY created_at DESC,id", (scope.key,)):
-            literals=self.summary_evidence(scope,row['id'])['residue']['entries']
+            try:
+                literals = self.summary_evidence(scope, row["id"])["residue"]["entries"]
+            except Unavailable:
+                continue
             if query.casefold() in row["title"].casefold() or query.casefold() in row["text"].casefold() or any(query.casefold() in e['text'].casefold() for e in literals):
                 matches.append(self.summary(scope, row["id"]))
                 if len(matches) == limit:
@@ -2222,7 +2437,7 @@ class Store:
     def summary_is_current(self, scope: Scope, summary: Summary) -> bool:
         try:
             self.load_snapshot(scope, summary.snapshot)
-            return True
+            return self.summary(scope, summary.id).taint == summary.taint
         except (StaleSnapshot, Unavailable):
             return False
 
