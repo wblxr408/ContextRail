@@ -265,6 +265,100 @@ class LocalUI(unittest.TestCase):
             manifest.write_text(json.dumps(data), encoding='utf-8')
             self.assertEqual(len(self.request(url+'&memoryScope=project')[1]['items']), 1)
 
+    def test_archive_preview_of_new_notes_excludes_frontmatter_before_truncation(self):
+        clean = '# 选型规则\n\n只在临时目录使用镜像。'
+        notes = {
+            'bom.md': '\ufeff---\ntitle: 选型规则\nmemory_payload: |\n  旧方案甲\n  ---\n  旧方案乙\n'
+                      'source_event: opaque-id\nscope: global\n---\n'+clean,
+            'plain.md': '\ufeff'+clean,
+            'large.md': '---\ntitle: 选型规则\nmemory_payload: '+('对话证据'*3000)+'\n...\n'+clean,
+            'unclosed.md': '---\ntitle: 标头未写完\nsource_event: sensitive',
+            'truncated.md': '---\ntitle: 超长标头\nmemory_payload: '+('对话证据'*15000)+'\n---\n'+clean,
+            'divider.md': '---\n正文里的水平线。\n---\n保留这一段。',
+        }
+        for name, content in notes.items():
+            (self.vault/name).write_text(content, encoding='utf-8')
+        url = '/api/observations?platformSource=basic-memory'
+        with patch('contextrail.query_sources.ExistingMemory.invoke', return_value={'records':[]}):
+            _, page = self.request(url+'&preview=1')
+            rows = {row['note_path']:row for row in page['items']}
+            self.assertEqual(rows['bom.md']['narrative'].splitlines(), clean.splitlines())
+            for field in ('memory_payload', 'source_event', '旧方案', 'opaque-id', 'sensitive', '对话证据'):
+                self.assertNotIn(field, json.dumps(rows, ensure_ascii=False))
+            for name in ('bom.md', 'plain.md', 'large.md'):
+                self.assertEqual(rows[name]['title'], '选型规则')
+                self.assertEqual(rows[name]['narrative'].splitlines(), clean.splitlines())
+            self.assertEqual(rows['bom.md']['memory_scope'], 'global')
+            for name in ('unclosed.md', 'truncated.md'):
+                self.assertIn('打开原文', rows[name]['narrative'])
+            self.assertEqual(rows['divider.md']['narrative'].splitlines(), notes['divider.md'].splitlines())
+            _, full = self.request(url)
+            old = next(row for row in full['items'] if row['note_path']=='bom.md')
+            self.assertEqual(old['narrative'].splitlines(), notes['bom.md'].splitlines())
+            _, raw = self.request('/api/rail/note?id='+str(old['id']))
+            self.assertEqual(raw.decode().splitlines(), notes['bom.md'].splitlines())
+
+    def test_archive_conclusion_keeps_audit_and_original_separate(self):
+        path = self.vault/'lesson.md'
+        raw = '# 数据源选择\n\n最初选择镜像，后来更正。\n\n- [source] 在会议上明确了主数据源。'
+        path.write_text(raw, encoding='utf-8')
+        stat = path.stat()
+        conclusion = '处理日结报表时，优先使用主数据源。'
+        item = dict(mtime_ns=stat.st_mtime_ns, size=stat.st_size, memory_scope='project',
+                    project_key='project:atlas', scope_label='Atlas', display_content=conclusion)
+        data = dict(version=1, vault=str(self.vault), entries={path.name:item})
+        (self.f.home/'archive-classification.json').write_text(json.dumps(data), encoding='utf-8')
+        audit = {'records':[dict(path=path.name, scope='unknown', state='candidate', usable_as_current=False)]}
+        with patch('contextrail.query_sources.ExistingMemory.invoke', return_value=audit):
+            for suffix in ('&preview=1', '&memoryScope=project&preview=1', ''):
+                status, page = self.request('/api/observations?platformSource=basic-memory'+suffix)
+                self.assertEqual(status, 200)
+                row, = page['items']
+                self.assertEqual(row['narrative'], conclusion)
+                self.assertNotIn('镜像', json.dumps(row, ensure_ascii=False))
+                self.assertNotIn('会议', json.dumps(row, ensure_ascii=False))
+                self.assertEqual((row['title'], row['scope_label']), ('数据源选择', 'Atlas'))
+                self.assertFalse(row['usable_as_current'])
+            self.assertEqual((row['knowledge_scope'], row['knowledge_state']), ('unknown', 'candidate'))
+            status, original = self.request('/api/rail/note?id='+str(row['id']))
+            self.assertEqual(status, 200)
+            self.assertEqual(original.decode().splitlines(), raw.splitlines())
+
+    def test_invalid_conclusion_never_supplies_stale_or_unreviewed_body(self):
+        path = self.vault/'lesson.md'
+        stat = path.stat()
+        item = dict(mtime_ns=stat.st_mtime_ns, size=stat.st_size, memory_scope='global',
+                    display_content='旧的结论。')
+        manifest = self.f.home/'archive-classification.json'
+        url = '/api/observations?platformSource=basic-memory&preview=1'
+        def publish(**change):
+            data = dict(version=1, vault=str(self.vault), entries={path.name:{**item, **change}})
+            manifest.write_text(json.dumps(data), encoding='utf-8')
+            status, page = self.request(url)
+            self.assertEqual(status, 200)
+            row, = page['items']
+            return row
+        for change in [dict(size=stat.st_size+1), dict(mtime_ns=stat.st_mtime_ns+1),
+                       dict(display_content=['无效']), dict(display_content='  '),
+                       dict(display_content='\ud800')]:
+            with self.subTest(change=change):
+                shown = publish(**change)
+                self.assertEqual(shown['title'], '已有工程记忆')
+                self.assertNotIn('保留原服务', shown['narrative'])
+                self.assertNotIn('旧的结论', shown['narrative'])
+                self.assertIn('打开原文', shown['narrative'])
+                self.assertIn('保留原服务', self.request('/api/rail/note?id='+str(shown['id']))[1].decode())
+        self.assertEqual(publish(display_content='新结论。')['narrative'], '新结论。')
+        manifest.write_text('{"version":1,"entries":', encoding='utf-8')
+        self.assertIn('打开原文', self.request(url)[1]['items'][0]['narrative'])
+        self.assertEqual(publish(display_content='恢复后的结论。')['narrative'], '恢复后的结论。')
+        item.pop('display_content')
+        self.assertIn('保留原服务', publish()['narrative'])
+        item['display_content'] = '旧的结论。'
+        other = dict(version=1, vault=str(self.f.workspace), entries={path.name:item})
+        manifest.write_text(json.dumps(other), encoding='utf-8')
+        self.assertNotIn('旧的结论', self.request(url)[1]['items'][0]['narrative'])
+
     def test_removing_one_old_record_does_not_hide_other_folders_during_cache_window(self):
         old = self.vault/'old.md'
         old.write_text('# 单次验收', encoding='utf-8')

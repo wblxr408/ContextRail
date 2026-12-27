@@ -30,10 +30,11 @@ function stripProjectRoot(filePath: string): string {
   return parts.length > 3 ? parts.slice(-3).join('/') : filePath;
 }
 
-function noteBody(text: string, title: string) {
-  // Strip the file header from the preview only. The original stays verbatim.
+function noteBody(text: string, title: string, bodyOnly = false) {
+  // Only older/full Markdown rows still carry frontmatter. A preview can
+  // legitimately begin with a divider around a condition or exception.
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
-  if (lines[0]?.trim() === '---') {
+  if (!bodyOnly && lines[0]?.trim() === '---') {
     const end = lines.findIndex((line, i) => i > 0 && ['---', '...'].includes(line.trim()));
     if (end > 0) lines.splice(0, end + 1);
   }
@@ -47,7 +48,7 @@ export function ObservationCard({ observation }: ObservationCardProps) {
   const isNote = observation.platform_source === 'basic-memory';
   const title = observation.title || '未命名记录';
   const text = observation.narrative || observation.text || '';
-  const body = isNote ? noteBody(text, title) : text.trim();
+  const body = isNote ? noteBody(text, title, observation.note_body_only) : text.trim();
   const status = observation.noteStatus;
   const date = observation.created_at_epoch ? formatDate(observation.created_at_epoch) : '';
   const source = isNote ? 'Basic Memory' : observation.platform_source === 'codex' ? 'Codex' : 'Claude';

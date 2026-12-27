@@ -329,6 +329,71 @@ class Navigation(unittest.TestCase):
         p.locator('.session-card').first.wait_for()
         self.assertNotIn('codex-native', p.locator('body').inner_text())
 
+    def test_unclassified_note_search_ignores_yaml_but_preserves_markdown_dividers(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from playwright.sync_api import expect
+
+        p = self.page
+        with TemporaryDirectory() as folder:
+            vault = Path(folder)
+            body = '---\n重试只适用于幂等请求。\n---\n发送前检查幂等键。\n对账失败则中止。'
+            (vault/'fresh.md').write_text('\ufeff---\ntitle: 重试条件\nsource_event: send-456\n'
+                                          'memory_payload: 旧的发送配置\n---\n'+body, encoding='utf-8')
+            with patch.multiple(self.backend, vault=vault, note_index={}, notes_at=0, scope_hints={}), \
+                    patch.object(self.backend, 'knowledge', return_value={}):
+                self.nav.locator('a[href="/viewer"]').click()
+                card = p.locator('.archive-entry').filter(has_text='重试条件')
+                expect(card.locator('.archive-body')).to_have_text(body)
+                card.get_by_role('button', name='展开正文').click()
+                expect(card.locator('.archive-body')).to_have_text(body)
+                search = p.get_by_role('searchbox', name='搜索记忆档案')
+                search.fill('send-456')
+                expect(card).to_have_count(0)
+                search.fill('幂等请求')
+                expect(card).to_have_count(1)
+                search.fill('旧的发送配置')
+                expect(card).to_have_count(0)
+                search.fill('对账失败')
+                expect(card).to_have_count(1)
+                with p.expect_popup() as opened:
+                    card.get_by_role('link', name='打开原文').click()
+                original = opened.value
+                expect(original.locator('body')).to_contain_text('旧的发送配置')
+                original.close()
+
+    def test_archive_search_and_expansion_use_conclusion_but_original_is_verbatim(self):
+        from playwright.sync_api import expect
+        from unittest.mock import patch
+
+        p = self.page
+        path = self.backend.vault/'lesson.md'
+        stat = path.stat()
+        conclusion = '文档放在资料区。\n按主题分组。\n保留 <strong>引用</strong> 关系。\n财务资料仅限授权查看。'
+        manifest = self.backend.query.memory_home/'archive-classification.json'
+        data = dict(version=1, vault=str(self.backend.vault), entries={path.name:dict(
+            size=stat.st_size, mtime_ns=stat.st_mtime_ns, memory_scope='global', display_content=conclusion)})
+        manifest.write_text(json.dumps(data), encoding='utf-8')
+        self.addCleanup(manifest.unlink)
+        with patch.object(self.backend, 'knowledge', return_value={}):
+            self.nav.locator('a[href="/viewer"]').click()
+            card = p.locator('.archive-entry').filter(has_text='文件归档')
+            expect(card.locator('.archive-body')).to_have_text(conclusion)
+            card.get_by_role('button', name='展开正文').click()
+            expect(card.locator('.archive-body')).to_have_text(conclusion)
+            expect(card.locator('.archive-body strong')).to_have_count(0)
+            search = p.get_by_role('searchbox', name='搜索记忆档案')
+            search.fill('项目说明保存在文档目录')
+            expect(card).to_have_count(0)
+            search.fill('财务资料')
+            expect(card).to_have_count(1)
+            with p.expect_popup() as opened:
+                card.get_by_role('link', name='打开原文').click()
+            original = opened.value
+            expect(original.locator('body')).to_contain_text('项目说明保存在文档目录。')
+            original.close()
+
     def test_archive_recovers_after_temporary_status_failure(self):
         p = self.page
         calls = []

@@ -57,6 +57,40 @@ def _archive_scope(value, roots=None, label=None):
             'memory_project': version(['project',scope.casefold()])}
 
 
+def _archive_revision(item, stat):
+    return (isinstance(item, dict) and type(item.get('mtime_ns')) is int
+            and type(item.get('size')) is int and item['mtime_ns'] == stat.st_mtime_ns
+            and item['size'] == stat.st_size)
+
+
+def _archive_preview(text):
+    """Separate YAML before applying the card limit, including long capture evidence."""
+    text = text.removeprefix('\ufeff')
+    start = re.match(r'---[ \t]*\r?\n', text)
+    if not start:
+        return '', text
+    # Indented separators can occur in multiline payloads and are not header boundaries.
+    end = re.compile(r'^(?:---|\.\.\.)[ \t]*(?:\r?\n|$)', re.M).search(text, start.end())
+    header = text[start.end():end.start() if end else len(text)]
+    if not re.search(r'^[^\s:][^\r\n:]*:(?:[ \t]|\r?$)', header, re.M):
+        return '', text  # A Markdown divider, not a metadata block.
+    if not end:
+        return header, '文件头不完整，可打开原文查看。'
+    return header, text[end.end():]
+
+
+def _archive_narrative(text, item, stat):
+    """Preview, expansion and search share one plain-text body. The original has its own route."""
+    if isinstance(item, dict) and 'display_content' not in item:
+        return text[:6144]
+    summary = item.get('display_content') if isinstance(item, dict) else None
+    if (_archive_revision(item, stat) and isinstance(summary, str) and summary.strip()
+            and not re.search(r'[\x00\ud800-\udfff]', summary)):
+        return summary[:6144]
+    # A reviewed note cannot silently revert to its raw history on the card.
+    return '正文待核对，可打开原文查看。'
+
+
 def _with_folder(group, folder, *, native=False):
     if group['memory_scope'] != 'project':
         return group
@@ -263,7 +297,9 @@ class Backend:
                 stat = file.stat()
                 stamp = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
                 if self.classification_stamp != stamp:
-                    entries = {}
+                    # Distinguish an unreadable manifest from an installation
+                    # without one. Never serve unreviewed text during a bad update.
+                    entries = None
                     if stat.st_size <= 16*1024*1024 and file.resolve().parent == self.query.memory_home.resolve():
                         data = json.loads(file.read_text(encoding='utf-8-sig'))
                         if (isinstance(data, dict) and data.get('version') == 1
@@ -272,8 +308,11 @@ class Backend:
                             entries = data['entries']
                     self.classification_entries = entries
                     self.classification_stamp = stamp
-            except (ValueError, OSError):
+            except FileNotFoundError:
                 self.classification_entries = {}
+                self.classification_stamp = None
+            except (ValueError, OSError, RecursionError):
+                self.classification_entries = None
                 self.classification_stamp = None
             return self.archive_roots, self.classification_entries
 
@@ -290,10 +329,10 @@ class Backend:
         roots, classifications = context
         relative = path.relative_to(self.vault)
         folder = relative.parent.as_posix()
-        item = classifications.get(relative.as_posix())
+        item = (classifications or {}).get(relative.as_posix())
         if isinstance(item, dict):
             stat = stat or path.stat()
-            if item.get('mtime_ns') == stat.st_mtime_ns and item.get('size') == stat.st_size:
+            if _archive_revision(item, stat):
                 group = item.get('memory_scope')
                 if group in ('global','unknown'):
                     return {'memory_scope':group, 'scope_label':''}
@@ -319,7 +358,10 @@ class Backend:
                     raise AccessDenied('Note is outside the original bound main vault.')
                 with path.open(encoding='utf-8-sig', errors='replace') as stream:
                     text = stream.read(8192)
-            meta = _frontmatter(text.lstrip('\ufeff')[:8192])
+            # An indented "---" belongs to a multiline value. It must not
+            # conceal a later top-level scope in the same header.
+            head = re.sub(r'(?m)^[ \t]+---[ \t]*\r?$', '', text.lstrip('\ufeff')[:8192])
+            meta = _frontmatter(head)
         except OSError:
             return {'memory_scope': 'unknown', 'scope_label': ''}
         hint = _archive_scope(meta.get('project_scope') or meta.get('cwd') or meta.get('repository') or meta.get('scope'), roots)
@@ -428,26 +470,38 @@ class Backend:
                 for key,path,stat in paths:
                     if skipped+len(rows)>=offset+limit+1:break
                     try:
-                        governance=knowledge.get(path.relative_to(self.vault).as_posix(),{})
+                        relative = path.relative_to(self.vault).as_posix()
+                        governance=knowledge.get(relative,{})
                         group = self.archive_scope(path, governance, context, stat=stat) if memory_scope else None
                         if group and not selected(group):
                             continue
                         if skipped < skip:
                             skipped += 1
                             continue
-                        path,text,truncated=self.note(key);match=re.search(r'^title:\s*[\"\']?([^\r\n]+)',text,re.M) or re.search(r'^#\s+([^\r\n]+)',text,re.M)
-                        title=match[1].strip('\"\'') if match else path.stem
+                        path,text,truncated=self.note(key)
                         group = group or self.archive_scope(path, governance, context, text, stat)
+                        header, markdown = _archive_preview(text) if preview else (text, text)
+                        match = (re.search(r'^title:[ \t]*([^\r\n]+)', header, re.M)
+                                 or re.search(r'^#[ \t]+([^\r\n]+)', markdown, re.M))
+                        title = match[1].strip().strip('\"\'') if match else path.stem
+                        item = context[1].get(relative, {}) if context[1] is not None else None
+                        if isinstance(item, dict) and 'display_content' in item:
+                            # The file could have changed between picking this page and reading it.
+                            latest = path.stat()
+                            if (stat.st_mtime_ns, stat.st_size) != (latest.st_mtime_ns, latest.st_size):
+                                continue
+                        body = _archive_narrative(markdown, item, stat)
                         state=governance.get('state','unknown_source')
                         state_facts=['原始 Markdown 资料；保存不代表已通过长期知识准入。',
                             '当前分类：'+state+'；范围：'+str(governance.get('scope','unknown')),
                             '当前知识可用：'+str(bool(governance.get('usable_as_current',False)))+'。明确读取可保留历史证据。',
                             '显示时间是文件修改时间，不是验证日期。']
                         rows.append({'id':key,'memory_session_id':'main','content_session_id':'main','project':'Basic Memory main','platform_source':'basic-memory',
-                            'type':'discovery','title':title,'note_path':path.relative_to(self.vault).as_posix(), **group,
-                            'subtitle':None if preview else '原文资料 · '+state+' · '+path.relative_to(self.vault).as_posix(),
+                            'type':'discovery','title':title,'note_path':relative, **group,
+                            **({'note_body_only':True} if preview else {}),
+                            'subtitle':None if preview else '原文资料 · '+state+' · '+relative,
                             'knowledge_state':state,'knowledge_scope':governance.get('scope','unknown'),'usable_as_current':bool(governance.get('usable_as_current',False)),
-                            'narrative':text[:6144],'text':None,'facts':json.dumps(state_facts,ensure_ascii=False),
+                            'narrative':body,'text':None,'facts':json.dumps(state_facts,ensure_ascii=False),
                             'concepts':'[]','files_read':'[]','files_modified':'[]','prompt_number':None,'created_at':now(),'created_at_epoch':int(stat.st_mtime*1000)})
                     except (OSError,UnicodeError):continue
             except (OSError,RailError) as e:errors.append({'source':'main','reason':str(e)})

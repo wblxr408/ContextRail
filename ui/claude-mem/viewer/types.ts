@@ -20,6 +20,7 @@ export interface Observation extends ScopeInfo {
   title: string | null;
   subtitle: string | null;
   note_path?: string;
+  note_body_only?: boolean;
   narrative: string | null;
   text: string | null;
   facts: string | null;
