@@ -71,6 +71,83 @@ class LocalUI(unittest.TestCase):
             self.assertEqual(self.request(url)[1], info)
             self.assertEqual(calls, ['governance', 'governance'])
 
+    def test_archive_groups_by_applicability_before_pagination_without_promoting_history(self):
+        import os
+        notes = {
+            'engineering/security/a2abreak/solutions/method.md': '---\nscope: global\n---\n# 跨项目参考',
+            'unmarked.md': '# 通用约定\n\nscope: global',
+            'preferences/verified.md': '---\nscope: project:old\n---\n# 已核定为通用',
+            'projects/news/decision.md': '# 新闻项目选择',
+            'engineering/security/a2abreak/local.md': '# 项目特例',
+            'misc/local.md': '---\ncwd: "D:/Mori Desk"\n---\n# 本地桌面约定',
+        }
+        for index, (name, text) in enumerate(notes.items()):
+            path = self.vault/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding='utf-8')
+            stamp = time.time() + index + 1
+            os.utime(path, (stamp, stamp))
+        audit = {'records': [
+            {'path': 'preferences/verified.md', 'scope': 'global', 'state': 'accepted', 'usable_as_current': True},
+            {'path': 'engineering/security/a2abreak/local.md', 'scope': 'project:client', 'state': 'candidate'},
+            {'path': 'engineering/security/a2abreak/solutions/method.md', 'scope': 'global', 'state': 'history'},
+        ]}
+        with patch('contextrail.query_sources.ExistingMemory.invoke', return_value=audit) as lookup:
+            url = '/api/observations?preview=1&platformSource=basic-memory'
+            _, preview = self.request(url)
+            self.assertEqual(lookup.call_count, 0)
+            view = {row['title']: row for row in preview['items']}
+            self.assertEqual(view['跨项目参考'].get('memory_scope'), 'global')
+            self.assertEqual(view['本地桌面约定']['scope_label'], 'Mori Desk')
+            _, first = self.request(url+'&memoryScope=global&limit=1')
+            self.assertEqual([n['title'] for n in first['items']], ['已核定为通用'])
+            self.assertTrue(first['hasMore'])
+            _, last = self.request(url+'&memoryScope=global&limit=1&offset=1')
+            self.assertFalse(last['hasMore'])
+            self.assertEqual([n['title'] for n in last['items']], ['跨项目参考'])
+            self.assertFalse(last['items'][0]['usable_as_current'])
+            _, project = self.request(url+'&memoryScope=project')
+            self.assertEqual([(n['title'], n['scope_label']) for n in project['items']], [
+                ('本地桌面约定', 'Mori Desk'), ('项目特例', 'client'), ('新闻项目选择', 'news')])
+            _, unknown = self.request(url+'&memoryScope=unknown')
+            self.assertEqual({n['title'] for n in unknown['items']}, {'通用约定', '已有工程记忆'})
+            params = '&'.join('id='+str(n['id']) for n in preview['items'])
+            _, enriched = self.request('/api/rail/note-status?'+params)
+            for group, rows in (('global', first['items'] + last['items']), ('project', project['items']), ('unknown', unknown['items'])):
+                for row in rows:
+                    status = enriched[str(row['id'])]
+                    self.assertEqual((row['memory_scope'], status['memory_scope']), (group, group))
+                    self.assertEqual(status['scope_label'], row['scope_label'])
+            self.assertEqual(lookup.call_count, 1)
+            self.assertEqual(self.request(url+'&memoryScope=unrecognized')[0], 400)
+            self.assertEqual(self.request(url+'&memoryScope=global&memoryScope=project')[0], 400)
+
+    def test_scoped_archive_finds_older_lessons_even_after_many_recent_project_records(self):
+        (self.vault/'lesson.md').write_text('# 通用经验', encoding='utf-8')
+        audit = {'records': [{'path': 'lesson.md', 'scope': 'global'}]}
+        for i in range(301):
+            path = self.vault/f'project-{i}.md'
+            path.write_text('# 项目记录', encoding='utf-8')
+            audit['records'].append({'path': path.name, 'scope': 'project:design'})
+        with patch('contextrail.query_sources.ExistingMemory.invoke', return_value=audit):
+            _, page = self.request('/api/observations?preview=1&memoryScope=global&limit=1')
+            self.assertEqual([n['title'] for n in page['items']], ['通用经验'])
+            self.assertFalse(page['hasMore'])
+
+    def test_scoped_archive_falls_back_to_bounded_metadata_when_audit_unavailable(self):
+        from contextrail.query_sources import SourceFailure
+        (self.vault/'shared.md').write_text('---\nscope: global\n---\n# 通用参考', encoding='utf-8')
+        (self.vault/'specific.md').write_text("---\nproject_scope: 'project:editor'\nscope: global\n---\n# 编辑器约定", encoding='utf-8')
+        with patch('contextrail.query_sources.ExistingMemory.invoke', side_effect=SourceFailure('unavailable')):
+            url = '/api/observations?preview=1&memoryScope='
+            status, shared = self.request(url+'global')
+            self.assertEqual(status, 200)
+            self.assertEqual([n['title'] for n in shared['items']], ['通用参考'])
+            self.assertFalse(shared['items'][0]['usable_as_current'])
+            self.assertTrue(shared['source_errors'])
+            _, projects = self.request(url+'project')
+            self.assertEqual([n['scope_label'] for n in projects['items']], ['editor'])
+
     def test_completed_filters_are_not_waiting_jobs(self):
         with sqlite3.connect(self.f.home/'state.sqlite') as db:
             db.executescript("""
@@ -139,6 +216,11 @@ class LocalUI(unittest.TestCase):
         self.assertEqual(status,200,data)
         self.assertEqual(data['items'][0]['narrative'],'原生已记录结果')
         self.assertEqual(data['items'][0]['platform_source'],'codex')
+        scoped = '/api/observations?preview=1&platformSource=codex&memoryScope='
+        self.assertEqual(self.request(scoped+'global')[1]['items'], [])
+        self.assertEqual(self.request(scoped+'unknown')[1]['items'], [])
+        self.assertEqual([(n['memory_scope'], n['scope_label']) for n in self.request(scoped+'project')[1]['items']],
+                         [('project', self.f.workspace.name)] * 2)
         from urllib.parse import quote
         _,catalog=self.request('/api/sessions?project='+quote(self.f.workspace.name))
         selected=next(row for row in catalog['sessions'] if row['content_session_id']=='codex-native')

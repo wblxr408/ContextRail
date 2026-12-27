@@ -4,6 +4,7 @@ import { formatDate } from '../utils/formatters';
 import { ObservationMediaSection } from './ObservationMedia';
 import type { DeletableItemType } from '../utils/feed-deletion';
 import { parseStoredStringList } from '../utils/stored-string-list';
+import { memoryProject, memoryScopeOf } from '../utils/quick-filter';
 
 interface ObservationCardProps {
   observation: Observation;
@@ -50,6 +51,8 @@ export function ObservationCard({ observation }: ObservationCardProps) {
   const status = observation.noteStatus;
   const date = observation.created_at_epoch ? formatDate(observation.created_at_epoch) : '';
   const source = isNote ? 'Basic Memory' : observation.platform_source === 'codex' ? 'Codex' : 'Claude';
+  const scope = memoryScopeOf(observation);
+  const scopeLabel = scope === 'project' ? memoryProject(observation) || '项目内' : scope === 'global' ? '跨项目' : '范围待确认';
   const statusLabel = status === undefined ? '正在核对笔记状态…' : !status ? '状态暂时无法核对，仅供参考。'
     : status.usable_as_current ? '可用作当前资料。'
     : status.state === 'superseded' ? '已有更新版本。' : '历史资料，仅供参考。';
@@ -64,7 +67,7 @@ export function ObservationCard({ observation }: ObservationCardProps) {
   return (
     <article className="card archive-entry">
       <header className="archive-byline">
-        <span>{source}</span>
+        <span>{source} · <strong className="archive-scope-label">{scopeLabel}</strong></span>
         <span>{date}</span>
       </header>
       <h3 className="card-title">{title}</h3>

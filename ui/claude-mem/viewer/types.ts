@@ -1,4 +1,10 @@
-export interface Observation {
+export type MemoryScope = 'global' | 'project' | 'unknown';
+interface ScopeInfo {
+  memory_scope?: MemoryScope;
+  scope_label?: string;
+}
+
+export interface Observation extends ScopeInfo {
   id: number;
   memory_session_id: string;
   content_session_id: string;
@@ -7,7 +13,7 @@ export interface Observation {
   platform_source: string;
   type: string;
   event_type?: string;
-  noteStatus?: { state: string; usable_as_current: boolean } | null;
+  noteStatus?: (ScopeInfo & { state: string; usable_as_current: boolean }) | null;
   title: string | null;
   subtitle: string | null;
   note_path?: string;

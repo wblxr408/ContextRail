@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { FeedItem } from '../types';
+import { groupMemories } from '../utils/quick-filter';
 import type { DeletableItemType } from '../utils/feed-deletion';
 import { ObservationCard } from './ObservationCard';
 import { SummaryCard } from './SummaryCard';
@@ -10,6 +11,7 @@ import { UI } from '../constants/ui';
 interface FeedProps {
   /** Newest first; build with buildFeedItems. */
   items: FeedItem[];
+  groupByScope?: boolean;
   manualLoadMore?: boolean;
   /** Rendered at the top of the scrolling column (view tabs, session header). */
   header?: React.ReactNode;
@@ -20,7 +22,7 @@ interface FeedProps {
   loadError?: string | null;
 }
 
-export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore, loadError, manualLoadMore = false }: FeedProps) {
+export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore, loadError, manualLoadMore = false, groupByScope = false }: FeedProps) {
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const feedRef = useRef<HTMLDivElement>(null);
   const onLoadMoreRef = useRef(onLoadMore);
@@ -57,22 +59,25 @@ export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore,
     };
   }, [hasMore, isLoading, loadError, manualLoadMore]);
 
+  const card = (item: FeedItem) => {
+    const key = `${item.itemType}-${item.id}`;
+    if (item.itemType === 'observation') return <ObservationCard key={key} observation={item} onDeleted={onDeleted} />;
+    if (item.itemType === 'summary') return <SummaryCard key={key} summary={item} onDeleted={onDeleted} />;
+    return <PromptCard key={key} prompt={item} />;
+  };
+
   return (
     <main className="feed" ref={feedRef} aria-label="Memory timeline">
       <ScrollToTop targetRef={feedRef} />
       <div className="feed-content">
         {header}
         <div className="rail-memory-grid">
-        {items.map(item => {
-          const key = `${item.itemType}-${item.id}`;
-          if (item.itemType === 'observation') {
-            return <ObservationCard key={key} observation={item} onDeleted={onDeleted} />;
-          } else if (item.itemType === 'summary') {
-            return <SummaryCard key={key} summary={item} onDeleted={onDeleted} />;
-          } else {
-            return <PromptCard key={key} prompt={item} />;
-          }
-        })}
+          {groupByScope ? groupMemories(items).flatMap(group => [
+            <h3 className="archive-scope-heading" key={group.id}>
+              {group.heading}<span aria-hidden="true">{group.items.length}</span>
+            </h3>,
+            ...group.items.map(card),
+          ]) : items.map(card)}
         </div>
         {items.length === 0 && !isLoading && !loadError && (
           <div className="memory-empty-state">

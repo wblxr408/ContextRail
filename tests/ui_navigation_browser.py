@@ -60,6 +60,7 @@ class Navigation(unittest.TestCase):
         (vault/'lesson.md').write_text(
             '---\ntitle: 文件归档\npermalink: main/internal-2026\n---\n# 文件归档\n\n项目说明保存在文档目录。', encoding='utf-8')
         server = make_server(f.registry, port=0, memory_root=vault)
+        cls.backend = server.backend
         cls.addClassCleanup(server.server_close)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -196,6 +197,48 @@ class Navigation(unittest.TestCase):
         p.go_forward()
         self.settle()
         self.assertNotEqual(self.frame()['color'], dark)
+
+    def test_archive_separates_scope_and_keeps_project_search_on_small_screens(self):
+        from unittest.mock import patch
+        from playwright.sync_api import expect
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+
+        p = self.page
+        with TemporaryDirectory() as folder:
+            vault = Path(folder)
+            (vault / 'reference.md').write_text('---\nscope: global\n---\n# 共享安全方案\n\n跨项目参考资料。', encoding='utf-8')
+            (vault / 'billing.md').write_text('---\nscope: project:Atlas\n---\n# 重试边界\n\n订单号决定幂等键。', encoding='utf-8')
+            (vault / 'unknown.md').write_text('# 未分类资料\n\n原始资料暂未指定范围。', encoding='utf-8')
+            backend = self.backend
+            with patch.multiple(backend, vault=vault, note_index={}, notes_at=0, scope_hints={}), \
+                    patch.object(backend, 'knowledge', return_value={
+                        'reference.md': {'scope': 'global', 'state': 'historical', 'usable_as_current': False},
+                        'billing.md': {'scope': 'project:Atlas', 'state': 'current', 'usable_as_current': True},
+                    }):
+                self.nav.locator('a[href="/viewer"]').click()
+                group = p.get_by_role('group', name='记忆适用范围')
+                titles = p.locator('.rail-memory-grid .archive-entry .card-title')
+                headings = p.locator('.archive-scope-heading')
+                expect(titles).to_have_text(['共享安全方案', '重试边界', '未分类资料'])
+                expect(headings).to_contain_text(['跨项目经验', '项目内记忆', '范围待确认'])
+                group.get_by_role('button', name='跨项目').press('Enter')
+                expect(titles).to_have_text(['共享安全方案'])
+                p.locator('.archive-entry summary').click()
+                expect(p.locator('.archive-entry')).to_contain_text('仅供参考')
+                p.set_viewport_size({'width': 390, 'height': 810})
+                group.get_by_role('button', name='项目内').click()
+                expect(titles).to_have_text(['重试边界'])
+                expect(p.locator('.archive-entry')).to_contain_text('Atlas')
+                search = p.get_by_role('searchbox', name='搜索记忆档案')
+                search.fill('atlas')
+                expect(titles).to_have_text(['重试边界'])
+                search.clear()
+                group.get_by_role('button', name='待确认').click()
+                expect(titles).to_have_text(['未分类资料'])
+                p.get_by_role('button', name='清除筛选').click()
+                expect(titles).to_have_text(['共享安全方案', '重试边界', '未分类资料'])
+                self.assertTrue(p.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
 
     def test_archive_shows_readable_content_and_keeps_original(self):
         p = self.page

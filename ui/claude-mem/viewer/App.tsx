@@ -1,6 +1,6 @@
 import React, { useState, useDeferredValue, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { QuickFilters } from './components/QuickFilters';
-import { EMPTY_MEMORY_FILTERS, filterMemories, filterSessions, type MemoryFilters } from './utils/quick-filter';
+import { EMPTY_MEMORY_FILTERS, filterMemories, filterSessions, memoryScopeOf, type MemoryFilters } from './utils/quick-filter';
 import { countByCategory } from './utils/category';
 import { Header } from './components/Header';
 import { Feed } from './components/Feed';
@@ -39,16 +39,17 @@ interface FeedScope {
   project: string;
   session: SessionRef | null;
   platform: string;
+  memoryScope: MemoryFilters['memoryScope'];
 }
 
 function feedScopeKey(scope: FeedScope): string {
-  return `${scope.platform}|${scope.project}|${scope.session ? sessionKey(scope.session) : ''}`;
+  return `${scope.memoryScope}|${scope.platform}|${scope.project}|${scope.session ? sessionKey(scope.session) : ''}`;
 }
 
-function scopeForRoute(route: ViewRoute, project: string, platform: string): FeedScope | null {
+function scopeForRoute(route: ViewRoute, project: string, platform: string, memoryScope: MemoryFilters['memoryScope']): FeedScope | null {
   if (route.view === 'sessions') return null;
-  if (route.view === 'session') return { project: '', session: route.session, platform: '' };
-  return { project, session: null, platform };
+  if (route.view === 'session') return { project: '', session: route.session, platform: '', memoryScope: '' };
+  return { project, session: null, platform, memoryScope };
 }
 
 function navigate(hash: string): void {
@@ -75,7 +76,8 @@ export function App() {
   // The Sessions list keeps the last timeline/session scope, so switching back
   // does not reload pages that are still correct.
   const [feedScope, setFeedScope] = useState<FeedScope>(
-    () => scopeForRoute(route, currentFilter, quickFilters.source) ?? { project: currentFilter, session: null, platform: quickFilters.source }
+    () => scopeForRoute(route, currentFilter, quickFilters.source, quickFilters.memoryScope)
+      ?? { project: currentFilter, session: null, platform: quickFilters.source, memoryScope: quickFilters.memoryScope }
   );
   const scopeKey = feedScopeKey(feedScope);
   const activeFeedScopeRef = useRef({ key: scopeKey, version: 0 });
@@ -100,7 +102,7 @@ export function App() {
     isLoaded: settingsLoaded, loadError: settingsLoadError, reload: reloadSettings,
   } = useSettings();
   const { preference, setThemePreference } = useTheme();
-  const pagination = usePagination(feedScope.project, feedScope.session, feedScope.platform);
+  const pagination = usePagination(feedScope.project, feedScope.session, feedScope.platform, feedScope.memoryScope);
 
   useEffect(() => {
     const onHashChange = () => setRoute(parseViewRoute(window.location.hash));
@@ -108,19 +110,20 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  useEffect(() => {
-    const next = scopeForRoute(route, currentFilter, quickFilters.source);
+  useLayoutEffect(() => {
+    const next = scopeForRoute(route, currentFilter, quickFilters.source, quickFilters.memoryScope);
     if (next) setFeedScope(prev => (feedScopeKey(prev) === feedScopeKey(next) ? prev : next));
-  }, [route, currentFilter, quickFilters.source]);
+  }, [route, currentFilter, quickFilters.source, quickFilters.memoryScope]);
 
   const refreshCatalog = catalog.refresh;
   useEffect(() => {
     if (route.view === 'sessions') void refreshCatalog(currentFilter);
   }, [route.view, currentFilter, refreshCatalog]);
 
-  const matchesScope = useCallback((item: SessionScopedRow & { project: string; merged_into_project?: string | null }) => {
+  const matchesScope = useCallback((item: Observation | Summary | UserPrompt) => {
     if (feedScope.platform && item.platform_source !== feedScope.platform) return false;
     if (feedScope.session) return sameSession(sessionRefOf(item), feedScope.session);
+    if (feedScope.memoryScope && memoryScopeOf(item) !== feedScope.memoryScope) return false;
     return !feedScope.project || rowInProject(item, feedScope.project);
   }, [feedScope]);
 
@@ -215,8 +218,15 @@ export function App() {
             const page = new Set(notes);
             const apply = (states: Record<string, Observation['noteStatus']>) => {
               if (!isCurrentVisit()) return;
-              setPaginatedObservations(prev => prev.map(row => page.has(row)
-                ? { ...row, noteStatus: states[row.id] ?? null } : row));
+              setPaginatedObservations(prev => prev.map(row => {
+                if (!page.has(row)) return row;
+                const status = states[row.id] ?? null;
+                // In a scoped page the server has already classified rows before pagination.
+                // A later audit may update validity but must not remove a row from this cursor.
+                const noteStatus = status && feedScope.memoryScope && status.memory_scope !== row.memory_scope
+                  ? { state: status.state, usable_as_current: status.usable_as_current } : status;
+                return { ...row, noteStatus };
+              }));
             };
             const checkStatus = async () => {
               const url = '/api/rail/note-status?' + params;
@@ -251,7 +261,7 @@ export function App() {
         setFeedLoadError(error instanceof Error ? error.message : 'Failed to load more data');
       }
     }
-  }, [feedVersion, pagination.observations, pagination.summaries, pagination.prompts]);
+  }, [feedVersion, feedScope.memoryScope, pagination.observations, pagination.summaries, pagination.prompts]);
 
   // One removal path for a deleted row, whether this tab deleted it or another
   // tab did (item_deleted SSE, which also reaches this tab): drop it from the
@@ -324,7 +334,7 @@ export function App() {
     }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setPaginatedObservations([]);
     setPaginatedSummaries([]);
     setPaginatedPrompts([]);
@@ -391,6 +401,7 @@ export function App() {
       <Feed
         header={tabs}
         items={filteredFeedItems}
+        groupByScope
         manualLoadMore={hasQuickFilters}
         onLoadMore={handleLoadMore}
         onDeleted={removeDeletedItem}

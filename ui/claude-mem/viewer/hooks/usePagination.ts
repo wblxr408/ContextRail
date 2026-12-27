@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useLayoutEffect } from 'react';
-import { Observation, Summary, UserPrompt } from '../types';
+import { MemoryScope, Observation, Summary, UserPrompt } from '../types';
 import { UI } from '../constants/ui';
 import { API_ENDPOINTS } from '../constants/api';
 import { sessionKey, type SessionRef } from '../utils/sessions';
@@ -17,14 +17,15 @@ function usePaginationFor<TItem extends DataItem>(
   dataType: DataType,
   currentFilter: string,
   currentSession: SessionRef | null,
-  currentPlatform: string
+  currentPlatform: string,
+  memoryScope: MemoryScope | ''
 ) {
   const [state, setState] = useState<PaginationState>({
     isLoading: false,
     hasMore: true
   });
 
-  const selectionKey = `${currentPlatform}|${currentFilter}|${currentSession ? sessionKey(currentSession) : ''}`;
+  const selectionKey = `${memoryScope}|${currentPlatform}|${currentFilter}|${currentSession ? sessionKey(currentSession) : ''}`;
   const offsetRef = useRef(0);
   const selectionRef = useRef({ key: selectionKey, version: 0 });
   // Concurrent renders may be abandoned. Derive their prospective visit
@@ -62,7 +63,10 @@ function usePaginationFor<TItem extends DataItem>(
       limit: UI.PAGINATION_PAGE_SIZE.toString()
     });
 
-    if (dataType === 'observations') params.set('preview', '1');
+    if (dataType === 'observations') {
+      params.set('preview', '1');
+      if (memoryScope && !currentSession) params.set('memoryScope', memoryScope);
+    }
     if (currentFilter) {
       params.append('project', currentFilter);
     }
@@ -130,10 +134,10 @@ function usePaginationFor<TItem extends DataItem>(
   };
 }
 
-export function usePagination(currentFilter: string, currentSession: SessionRef | null = null, currentPlatform = '') {
-  const observations = usePaginationFor<Observation>(API_ENDPOINTS.OBSERVATIONS, 'observations', currentFilter, currentSession, currentPlatform);
-  const summaries = usePaginationFor<Summary>(API_ENDPOINTS.SUMMARIES, 'summaries', currentFilter, currentSession, currentPlatform);
-  const prompts = usePaginationFor<UserPrompt>(API_ENDPOINTS.PROMPTS, 'prompts', currentFilter, currentSession, currentPlatform);
+export function usePagination(currentFilter: string, currentSession: SessionRef | null = null, currentPlatform = '', memoryScope: MemoryScope | '' = '') {
+  const observations = usePaginationFor<Observation>(API_ENDPOINTS.OBSERVATIONS, 'observations', currentFilter, currentSession, currentPlatform, memoryScope);
+  const summaries = usePaginationFor<Summary>(API_ENDPOINTS.SUMMARIES, 'summaries', currentFilter, currentSession, currentPlatform, memoryScope);
+  const prompts = usePaginationFor<UserPrompt>(API_ENDPOINTS.PROMPTS, 'prompts', currentFilter, currentSession, currentPlatform, memoryScope);
 
   return {
     observations,
