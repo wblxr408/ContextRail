@@ -372,6 +372,58 @@ class Navigation(unittest.TestCase):
                 p.get_by_role('button', name='清除筛选').click()
                 expect(titles).to_have_count(4)
 
+    def test_merged_notes_show_total_and_keep_archived_sources_readable_on_mobile(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from playwright.sync_api import expect
+
+        p = self.page
+        with TemporaryDirectory() as folder:
+            vault = Path(folder)
+            entries = {}
+            for title in ('部署指南', '部署补充', '备份建议'):
+                path = vault / f'{title}.md'
+                path.write_text(f'# {title}\n\n{title}的原始记录。', encoding='utf-8')
+                stat = path.stat()
+                entries[path.name] = dict(memory_scope='global', display_content=f'{title}的摘要。',
+                                          mtime_ns=stat.st_mtime_ns, size=stat.st_size)
+            entries['部署指南.md'].update(merged_display='先灰度发布，再核对指标。', merge_sources=['部署补充.md'])
+            entries['部署补充.md'].update(merged_into='部署指南.md')
+            manifest = self.backend.query.memory_home / 'archive-classification.json'
+            manifest.write_text(json.dumps(dict(version=1, vault=str(vault), entries=entries)), encoding='utf-8')
+            self.addCleanup(manifest.unlink)
+            with patch.multiple(self.backend, vault=vault, note_index={}, notes_at=0, scope_hints={}), \
+                    patch.object(self.backend, 'knowledge', return_value={}):
+                self.nav.locator('a[href="/viewer"]').click()
+                p.set_viewport_size({'width': 320, 'height': 810})
+                groups = p.get_by_role('group', name='记忆适用范围')
+                groups.get_by_role('button', name='跨项目').click()
+                cards = p.locator('.archive-entry')
+                expect(cards).to_have_count(2)
+                main = cards.filter(has_text='部署指南')
+                expect(main.locator('.archive-byline')).to_contain_text('合并 2 条')
+                expect(main.locator('.archive-body')).to_have_text('先灰度发布，再核对指标。')
+                expect(cards.filter(has_text='备份建议').locator('.archive-byline')).not_to_contain_text('合并')
+                self.assertTrue(p.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+                groups.get_by_role('button', name='已归档').press('Enter')
+                search = p.get_by_role('searchbox', name='搜索记忆档案')
+                search.fill('已合并原文')
+                expect(cards.locator('.card-title')).to_have_text(['部署补充'])
+                source_label = cards.locator('.archive-byline').get_by_text('已合并原文', exact=True)
+                expect(source_label).to_be_visible()
+                self.assertEqual(source_label.evaluate("""label => {
+                    const range = document.createRange();
+                    range.selectNodeContents(label);
+                    return range.getClientRects().length;
+                }"""), 1)
+                expect(p.locator('.archive-project-heading')).to_have_text(['跨项目 · 合并来源'])
+                self.assertTrue(p.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+                with p.expect_popup() as opened:
+                    cards.get_by_role('link', name='打开原文').click()
+                expect(opened.value.locator('body')).to_contain_text('部署补充的原始记录。')
+                opened.value.close()
+
     def test_archive_shows_readable_content_and_keeps_original(self):
         p = self.page
         self.nav.locator('a[href="/viewer"]').click()

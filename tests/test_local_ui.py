@@ -245,6 +245,36 @@ class LocalUI(unittest.TestCase):
             self.assertEqual(names('archived'),set())
             self.assertIn('closed.md',names('project'))
 
+    def test_combined_methods_are_one_card_and_revert_when_any_source_changes(self):
+        rows={}
+        for name in ('a.md','b.md','c.md'):
+            f=self.vault/name
+            f.write_text('# 原文 '+name,encoding='utf8')
+            rows[name]=dict(memory_scope='global',display_content='原有摘要 '+name,
+                            size=f.stat().st_size,mtime_ns=f.stat().st_mtime_ns)
+        rows['a.md'].update(merge_sources=['b.md','c.md'],merged_display='导出课件时，同时核对页码与备注。')
+        for key in ('b.md','c.md'):
+            rows[key]['merged_into']='a.md'
+        (self.f.home/'archive-classification.json').write_text(json.dumps(dict(version=1,vault=str(self.vault),
+                                                                                entries=rows)),encoding='utf8')
+        with patch('contextrail.query_sources.ExistingMemory.invoke',return_value={'records':[]}):
+            def page(scope):
+                return self.request('/api/observations?preview=1&platformSource=basic-memory&memoryScope='+scope)[1]['items']
+            self.assertEqual([r['note_path'] for r in page('global')],['a.md'])
+            main,=page('global')
+            self.assertEqual((main['merged_count'],main['narrative']),(3,'导出课件时，同时核对页码与备注。'))
+            self.assertEqual({r['note_path'] for r in page('archived')},{'b.md','c.md'})
+            for row in page('archived'):
+                self.assertEqual(row['archive_kind'],'merged')
+                self.assertEqual(row['narrative'],'原有摘要 '+row['note_path'])
+                self.assertFalse(row['usable_as_current'])
+                self.assertEqual(self.request('/api/rail/note-status?id='+str(row['id']))[1][str(row['id'])]['archive_kind'],'merged')
+            folder,=self.request('/api/rail/memory-folders?memoryScope=archived')[1]['projects']
+            self.assertEqual((folder['label'],folder['count']),('跨项目 · 合并来源',2))
+            (self.vault/'c.md').write_text('# 仅在某个项目适用的新版',encoding='utf8')
+            self.assertFalse(page('archived'))
+            self.assertEqual({r['narrative'] for r in page('global')},{'原有摘要 a.md','原有摘要 b.md'})
+
     def test_archived_stage_and_snapshot_have_own_folders_and_no_authority(self):
         entries={}
         for i,kind in enumerate(('stage','snapshot','project','stage','stage')):

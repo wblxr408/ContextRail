@@ -27,16 +27,22 @@ export function hasProjectScope(scope: MemorySelection['memoryScope']): boolean 
   return scope === 'project' || scope === 'archived';
 }
 
-type ScopedItem = Pick<Observation, 'platform_source' | 'project' | 'memory_scope' | 'archive_kind' | 'scope_label' | 'noteStatus' | 'memory_project' | 'memory_folder' | 'folder_label'>;
+type ScopedItem = Pick<Observation, 'platform_source' | 'project' | 'memory_scope' | 'archive_kind' | 'merged_count'
+  | 'scope_label' | 'noteStatus' | 'memory_project' | 'memory_folder' | 'folder_label'>;
 export function memoryScopeOf(item: ScopedItem): MemoryScope {
   if (item.platform_source === 'codex' || item.platform_source === 'claude') return 'project';
   const scope = item.noteStatus?.memory_scope ?? item.memory_scope;
   return scope === 'global' || scope === 'project' || scope === 'archived' ? scope : 'unknown';
 }
 
-const ARCHIVE_LABELS = { project: '项目已归档', stage: '阶段已归档', snapshot: '历史快照' };
+const ARCHIVE_LABELS = { project: '项目已归档', stage: '阶段已归档', snapshot: '历史快照', merged: '已合并原文' };
 export function archiveLabel(item: ScopedItem): string {
-  if (memoryScopeOf(item) !== 'archived') return '';
+  const scope = memoryScopeOf(item);
+  if (scope === 'global') {
+    const count = item.noteStatus?.merged_count ?? item.merged_count ?? 0;
+    return Number.isSafeInteger(count) && count > 0 ? `合并 ${count} 条` : '';
+  }
+  if (scope !== 'archived') return '';
   const kind = item.noteStatus?.archive_kind ?? item.archive_kind;
   return kind ? ARCHIVE_LABELS[kind] : '已归档';
 }

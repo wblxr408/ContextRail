@@ -326,7 +326,39 @@ class Backend:
                             lifecycle[identity['memory_project']] = state
             except sqlite3.Error:
                 pass
-            return self.archive_roots, self.classification_entries, lifecycle
+            return self.archive_roots, self.classification_entries, lifecycle, self._current_merges()
+
+    def _current_merges(self):
+        """Only join known vault members, and undo the entire group on any change."""
+        entries=self.classification_entries or {}
+        result={}
+        known=None
+        for primary,entry in entries.items():
+            members=entry.get('merge_sources') if isinstance(entry,dict) else None
+            if not isinstance(members,list) or not members or entry.get('merged_into'):
+                continue
+            summary=entry.get('merged_display')
+            if (not isinstance(summary,str) or not summary.strip() or len(summary)>6144
+                    or re.search(r'[\x00\ud800-\udfff]',summary)
+                    or not all(isinstance(k,str) for k in members)
+                    or len(set(members))!=len(members) or primary in members):
+                continue
+            if known is None:
+                known={p.relative_to(self.vault).as_posix():p for p in self.notes().values()}
+            for name in [primary,*members]:
+                row=entries.get(name)
+                if (name not in known or not isinstance(row,dict) or row.get('memory_scope')!='global'
+                        or (name!=primary and (row.get('merged_into')!=primary or row.get('merge_sources')))):
+                    break
+                try:
+                    if not _archive_revision(row,known[name].stat()):
+                        break
+                except OSError:
+                    break
+            else:
+                result[primary]=len(members)+1
+                result.update(dict.fromkeys(members,0))
+        return result
 
     def archive_paths(self):
         # A single note removed since the last directory scan must not blank
@@ -339,6 +371,14 @@ class Backend:
 
     def archive_scope(self, path, entry, context, text=None, stat=None):
         group=self._archive_group(path,entry,context,text,stat)
+        if group['memory_scope']=='global':
+            count=context[3].get(path.relative_to(self.vault).as_posix())
+            if count:
+                return dict(group,merged_count=count)
+            if count==0:
+                sources=_archive_scope('project:cross-project-sources',label='跨项目 · 合并来源')
+                folder=path.relative_to(self.vault).parent.as_posix()
+                return dict(_with_folder(sources,folder),memory_scope='archived',archive_kind='merged')
         if group['memory_scope']!='project':
             return group
         state=context[2].get(group['memory_project'])
@@ -408,9 +448,10 @@ class Backend:
         result = {}
         for key in ids:
             entry = index.get(notes[key].relative_to(self.vault).as_posix(), {})
-            result[str(key)] = {**self.archive_scope(notes[key], entry, context),
+            group=self.archive_scope(notes[key], entry, context)
+            result[str(key)] = {**group,
                                 'state': entry.get('state', 'unknown_source'),
-                                'usable_as_current': entry.get('usable_as_current') is True}
+                                'usable_as_current': group['memory_scope']!='archived' and entry.get('usable_as_current') is True}
         return result
 
     def native_group(self, client, context):
@@ -519,17 +560,20 @@ class Backend:
                             latest = path.stat()
                             if (stat.st_mtime_ns, stat.st_size) != (latest.st_mtime_ns, latest.st_size):
                                 continue
+                        if group.get('merged_count'):
+                            item=dict(item,display_content=item['merged_display'])
                         body = _archive_narrative(markdown, item, stat)
+                        usable=group['memory_scope']!='archived' and bool(governance.get('usable_as_current',False))
                         state=governance.get('state','unknown_source')
                         state_facts=['原始 Markdown 资料；保存不代表已通过长期知识准入。',
                             '当前分类：'+state+'；范围：'+str(governance.get('scope','unknown')),
-                            '当前知识可用：'+str(bool(governance.get('usable_as_current',False)))+'。明确读取可保留历史证据。',
+                            '当前知识可用：'+str(usable)+'。明确读取可保留历史证据。',
                             '显示时间是文件修改时间，不是验证日期。']
                         rows.append({'id':key,'memory_session_id':'main','content_session_id':'main','project':'Basic Memory main','platform_source':'basic-memory',
                             'type':'discovery','title':title,'note_path':relative, **group,
                             **({'note_body_only':True} if preview else {}),
                             'subtitle':None if preview else '原文资料 · '+state+' · '+relative,
-                            'knowledge_state':state,'knowledge_scope':governance.get('scope','unknown'),'usable_as_current':bool(governance.get('usable_as_current',False)),
+                            'knowledge_state':state,'knowledge_scope':governance.get('scope','unknown'),'usable_as_current':usable,
                             'narrative':body,'text':None,'facts':json.dumps(state_facts,ensure_ascii=False),
                             'concepts':'[]','files_read':'[]','files_modified':'[]','prompt_number':None,'created_at':now(),'created_at_epoch':int(stat.st_mtime*1000)})
                     except (OSError,UnicodeError):continue

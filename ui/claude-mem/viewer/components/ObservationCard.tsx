@@ -55,7 +55,7 @@ export function ObservationCard({ observation }: ObservationCardProps) {
   const scope = memoryScopeOf(observation);
   const folder = memoryFolder(observation);
   const scopeLabel = hasProjectScope(scope) ? memoryProject(observation) || '项目内' : scope === 'global' ? '跨项目' : '范围待确认';
-  const archived = archiveLabel(observation);
+  const detailLabel = archiveLabel(observation);
   const statusLabel = status === undefined ? '正在核对笔记状态…' : !status ? '状态暂时无法核对，仅供参考。'
     : status.usable_as_current ? '可用作当前资料。'
     : status.state === 'superseded' ? '已有更新版本。' : '历史资料，仅供参考。';
@@ -70,7 +70,8 @@ export function ObservationCard({ observation }: ObservationCardProps) {
   return (
     <article className="card archive-entry">
       <header className="archive-byline">
-        <span>{source} · <strong className="archive-scope-label">{scopeLabel}</strong>{archived && ' · ' + archived}</span>
+        <span>{source} · <strong className="archive-scope-label">{scopeLabel}</strong></span>
+        {detailLabel && <span>{detailLabel}</span>}
         <span>{date}</span>
       </header>
       {folder && <p className="archive-folder-label">{folder}</p>}

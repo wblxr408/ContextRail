@@ -1,7 +1,8 @@
 export type MemoryScope = 'global' | 'project' | 'archived' | 'unknown';
 interface ScopeInfo {
   memory_scope?: MemoryScope;
-  archive_kind?: 'project' | 'stage' | 'snapshot';
+  archive_kind?: 'project' | 'stage' | 'snapshot' | 'merged';
+  merged_count?: number;
   scope_label?: string;
   memory_project?: string;
   memory_folder?: string;
