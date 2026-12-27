@@ -1,6 +1,6 @@
 import { useState, useCallback, useRef, useLayoutEffect } from 'react';
 import { Observation, Summary, UserPrompt } from '../types';
-import { ALL_MEMORIES, type MemorySelection } from '../utils/quick-filter';
+import { ALL_MEMORIES, hasProjectScope, type MemorySelection } from '../utils/quick-filter';
 import { UI } from '../constants/ui';
 import { API_ENDPOINTS } from '../constants/api';
 import { sessionKey, type SessionRef } from '../utils/sessions';
@@ -68,7 +68,7 @@ function usePaginationFor<TItem extends DataItem>(
     if (dataType === 'observations') {
       params.set('preview', '1');
       if (memoryScope && !currentSession) params.set('memoryScope', memoryScope);
-      if (memoryScope === 'project' && !currentSession && memoryProject) {
+      if (hasProjectScope(memoryScope) && !currentSession && memoryProject) {
         params.set('memoryProject', memoryProject);
         if (memoryFolder) params.set('memoryFolder', memoryFolder);
       }

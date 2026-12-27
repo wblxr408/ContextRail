@@ -314,7 +314,19 @@ class Backend:
             except (ValueError, OSError, RecursionError):
                 self.classification_entries = None
                 self.classification_stamp = None
-            return self.archive_roots, self.classification_entries
+            # Unlike the stable workspace aliases, closure and reopening must
+            # take effect on the next request. Never infer either from absence.
+            lifecycle = {}
+            uri = (self.query.memory_home/'state.sqlite').as_uri()+'?mode=ro'
+            try:
+                with closing(sqlite3.connect(uri,uri=True,timeout=0.1)) as db:
+                    for key,state in db.execute('SELECT project_id,state FROM project_lifecycle_registry'):
+                        identity = _archive_scope(key, self.archive_roots)
+                        if identity and identity['memory_scope']=='project':
+                            lifecycle[identity['memory_project']] = state
+            except sqlite3.Error:
+                pass
+            return self.archive_roots, self.classification_entries, lifecycle
 
     def archive_paths(self):
         # A single note removed since the last directory scan must not blank
@@ -326,7 +338,22 @@ class Backend:
                 continue
 
     def archive_scope(self, path, entry, context, text=None, stat=None):
-        roots, classifications = context
+        group=self._archive_group(path,entry,context,text,stat)
+        if group['memory_scope']!='project':
+            return group
+        state=context[2].get(group['memory_project'])
+        if state in ('completed','retired'):
+            return dict(group,memory_scope='archived',archive_kind='project')
+        item=(context[1] or {}).get(path.relative_to(self.vault).as_posix())
+        if (isinstance(item,dict) and item.get('memory_scope')=='project'
+                and item.get('archived') is True and _archive_revision(item,stat or path.stat())):
+            kind=item.get('archive_kind')
+            if kind in ('stage','snapshot') or (kind=='project' and state is None):
+                return dict(group,memory_scope='archived',archive_kind=kind)
+        return group
+
+    def _archive_group(self, path, entry, context, text, stat):
+        roots, classifications = context[:2]
         relative = path.relative_to(self.vault)
         folder = relative.parent.as_posix()
         item = (classifications or {}).get(relative.as_posix())
@@ -390,8 +417,10 @@ class Backend:
         group = _archive_scope(str(self.root), context[0], self.root.name)
         return _with_folder(group, ('Codex' if client == 'codex' else 'Claude')+' 会话', native=True)
 
-    def memory_folders(self, project=None, platform=None):
+    def memory_folders(self, project=None, platform=None, memory_scope='project'):
         """Catalog the same preview sources and limits as the timeline, before pagination."""
+        if memory_scope not in ('project','archived'):
+            raise InvalidRequest('Select a project partition.')
         if not self.memory_bound:
             return {'projects':[], 'source_errors':[]}
         groups = {}
@@ -399,7 +428,7 @@ class Backend:
         context = self.archive_context()
 
         def include(group, count=1):
-            if not count or group['memory_scope'] != 'project':
+            if not count or group['memory_scope'] != memory_scope:
                 return
             pid, fid = group['memory_project'], group['memory_folder']
             item = groups.setdefault(pid, dict(id=pid, label=group['scope_label'], count=0, folders={}))
@@ -419,7 +448,7 @@ class Backend:
                     include(self.archive_scope(path, entry, context, stat=stat))
                 except OSError:
                     continue
-        if project in (None,'',self.root.name) and platform!='basic-memory' and self.native_sessions:
+        if memory_scope=='project' and project in (None,'',self.root.name) and platform!='basic-memory' and self.native_sessions:
             from .source_events import workspace_key
             try:
                 with closing(sqlite3.connect((self.query.memory_home/'state.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)) as db:
@@ -440,9 +469,9 @@ class Backend:
 
     def observations(self,offset=0,limit=30,project=None,session=None,platform=None,*,preview=False,
                      memory_scope=None, memory_project=None, memory_folder=None):
-        if memory_scope not in (None, 'global', 'project', 'unknown'):
+        if memory_scope not in (None, 'global', 'project', 'unknown','archived'):
             raise InvalidRequest('Unknown archive scope.')
-        if (memory_project and memory_scope!='project') or (memory_folder and not memory_project):
+        if (memory_project and memory_scope not in ('project','archived')) or (memory_folder and not memory_project):
             raise InvalidRequest('Select a project before filtering its folders.')
         if not self.memory_bound:
             return {'items':[], 'hasMore':False, 'source_errors':[], 'coverage':'not_configured','model_calls':0}
@@ -1106,9 +1135,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise InvalidRequest('Select at most 60 notes.')
             return self.send(200, b.note_status([int(key) for key in q['id']]))
         if path=='/api/rail/memory-folders':
-            if set(q)-{'project','platformSource'} or any(len(values)>1 for values in q.values()):
+            if set(q)-{'project','platformSource','memoryScope'} or any(len(values)>1 for values in q.values()):
                 raise InvalidRequest('Select one bound project and platform.')
-            return self.send(200,b.memory_folders(q.get('project',[None])[0],q.get('platformSource',[None])[0]))
+            return self.send(200,b.memory_folders(q.get('project',[None])[0],q.get('platformSource',[None])[0],
+                                                   q.get('memoryScope',['project'])[0]))
         if path=='/api/observations':
             if any(len(q.get(key, [])) > 1 for key in ('memoryScope','memoryProject','memoryFolder')):
                 raise InvalidRequest('Select one archive scope, project and folder.')

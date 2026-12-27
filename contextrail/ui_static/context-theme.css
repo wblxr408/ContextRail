@@ -904,7 +904,7 @@ body>context-rail-shell+#root{height:calc(100dvh - var(--rail-shell-height))}
   .rail-filter-options{gap:10px}
   .rail-filter-result{margin-left:0;width:100%}
   .rail-filter-sources button{padding:7px 9px}
-  .rail-quick-filters .archive-scope-filters{width:100%;display:grid;grid-template-columns:1.2fr repeat(3,1fr)}
+  .rail-quick-filters .archive-scope-filters{width:100%;display:grid;grid-template-columns:1.2fr repeat(4,1fr)}
   .archive-scope-filters button{padding-inline:2px}
   .archive-project-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .archive-project-controls label{grid-template-columns:minmax(0,1fr)}

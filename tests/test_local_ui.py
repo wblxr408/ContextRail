@@ -223,6 +223,57 @@ class LocalUI(unittest.TestCase):
             _, selected = self.request(url+'&memoryProject='+one['memory_project']+'&memoryFolder='+one['memory_folder'])
             self.assertEqual([r['id'] for r in selected['items']], [r['id'] for r in page['items']])
 
+    def test_project_close_and_reopen_update_the_archive_without_hiding_another_workspace(self):
+        for name,root in [('closed','D:/same'),('active','E:/same'),('missing','F:/same')]:
+            (self.vault/(name+'.md')).write_text('---\ncwd: '+root+'\n---\n# 同名工程',encoding='utf8')
+        db=sqlite3.connect(self.f.home/'state.sqlite')
+        self.addCleanup(db.close)
+        with db:
+            db.execute('CREATE TABLE IF NOT EXISTS project_lifecycle_registry(project_id TEXT PRIMARY KEY,state TEXT)')
+            db.executemany('INSERT INTO project_lifecycle_registry VALUES(?,?)',
+                           [('d:/same','retired'),('e:/same','active'),('f:/same','retired_candidate')])
+        with patch('contextrail.query_sources.ExistingMemory.invoke',return_value={'records':[]}):
+            url='/api/observations?preview=1&platformSource=basic-memory&memoryScope='
+            def names(scope):
+                code,page=self.request(url+scope)
+                self.assertEqual(code,200)
+                return {r['note_path'] for r in page['items']}
+            self.assertEqual(names('archived'),{'closed.md'})
+            self.assertEqual(names('project'),{'active.md','missing.md'})
+            with db:
+                db.execute("UPDATE project_lifecycle_registry SET state='active' WHERE project_id='d:/same'")
+            self.assertEqual(names('archived'),set())
+            self.assertIn('closed.md',names('project'))
+
+    def test_archived_stage_and_snapshot_have_own_folders_and_no_authority(self):
+        entries={}
+        for i,kind in enumerate(('stage','snapshot','project','stage','stage')):
+            f=self.vault/('part'+str(i))/'result.md'
+            f.parent.mkdir()
+            f.write_text('---\nscope: project:art\n---\n# 记录',encoding='utf8')
+            entries[f.relative_to(self.vault).as_posix()]=dict(memory_scope='project',project_key='project:art',
+                scope_label='艺术',mtime_ns=f.stat().st_mtime_ns,size=f.stat().st_size+int(i==4),
+                archived=True if i!=3 else 'true',archive_kind=kind)
+        (self.f.home/'archive-classification.json').write_text(json.dumps(dict(version=1,vault=str(self.vault),
+                                                                                entries=entries)),encoding='utf8')
+        with patch('contextrail.query_sources.ExistingMemory.invoke',return_value={'records':[]}):
+            url='/api/rail/memory-folders?platformSource=basic-memory'
+            code,folders=self.request(url+'&memoryScope=archived')
+            self.assertEqual(code,200)
+            group,=folders['projects']
+            self.assertEqual((group['count'],len(group['folders'])),(3,3))
+            self.assertEqual(sum(p['count'] for p in self.request(url)[1]['projects']),2)
+            selected=group['folders'][0]
+            code,page=self.request('/api/observations?preview=1&memoryScope=archived&memoryProject='+group['id']+
+                                   '&memoryFolder='+selected['id'])
+            self.assertEqual(code,200)
+            row,=page['items']
+            self.assertEqual((row['archive_kind'],row['folder_label']),('stage','part0'))
+            check=self.request('/api/rail/note-status?id='+str(row['id']))[1][str(row['id'])]
+            self.assertEqual(check['memory_scope'],'archived')
+            self.assertFalse(check['usable_as_current'])
+            self.assertEqual(self.request(url+'&memoryScope=unknown')[0],400)
+
     def test_archive_classification_is_local_to_one_vault_and_revision_only(self):
         import os
         path = self.vault/'lesson.md'

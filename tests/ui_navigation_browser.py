@@ -302,6 +302,76 @@ class Navigation(unittest.TestCase):
                 search.clear()
                 expect(titles).to_have_count(5)
 
+    def test_archived_notes_keep_projects_folders_search_and_originals(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from playwright.sync_api import expect
+
+        p = self.page
+        with TemporaryDirectory() as folder:
+            vault = Path(folder)
+            entries = {}
+            for project, directory, title, kind in (
+                ('Atlas', 'docs', '现行指南', None), ('Atlas', 'docs', '一期指南', 'stage'),
+                ('Atlas', 'reports', '旧版报告', 'snapshot'), ('Nova', 'reports', '交付记录', 'project'),
+            ):
+                path = vault / directory / f'{title}.md'
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f'# {title}\n\n{title}的原始依据。', encoding='utf-8')
+                stat = path.stat()
+                entries[path.relative_to(vault).as_posix()] = dict(
+                    memory_scope='project', project_key=f'project:{project}', scope_label=project,
+                    archived=bool(kind), archive_kind=kind, display_content=f'{title}的结论。',
+                    mtime_ns=stat.st_mtime_ns, size=stat.st_size)
+            manifest = self.backend.query.memory_home / 'archive-classification.json'
+            manifest.write_text(json.dumps(dict(version=1, vault=str(vault), entries=entries)), encoding='utf-8')
+            self.addCleanup(manifest.unlink)
+            with patch.multiple(self.backend, vault=vault, note_index={}, notes_at=0, scope_hints={}), \
+                    patch.object(self.backend, 'knowledge', return_value={}):
+                self.nav.locator('a[href="/viewer"]').click()
+                groups = p.get_by_role('group', name='记忆适用范围')
+                headings = p.locator('.archive-scope-heading')
+                titles = p.locator('.archive-entry .card-title')
+                expect(headings).to_contain_text(['项目内记忆', '已归档'])
+                expect(p.locator('.archive-project-heading')).to_have_count(3)
+                groups.get_by_role('button', name='项目内').click()
+                expect(titles).to_have_text(['现行指南'])
+                project = p.get_by_role('combobox', name='筛选记忆项目')
+                directory = p.get_by_role('combobox', name='筛选笔记文件夹')
+                project.select_option(label='Atlas')
+                directory.select_option(label='docs')
+                p.set_viewport_size({'width': 390, 'height': 810})
+                groups.get_by_role('button', name='已归档').press('Enter')
+                expect(project).to_have_value('')
+                expect(directory).to_be_disabled()
+                expect(titles).to_have_count(3)
+                expect(p.locator('.archive-project-heading')).to_have_count(2)
+                self.assertEqual(len(set(groups.get_by_role('button').evaluate_all(
+                    '(buttons) => buttons.map(b => b.offsetTop)'))), 1)
+                self.assertTrue(p.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+                search = p.get_by_role('searchbox', name='搜索记忆档案')
+                for label, title in (('项目已归档', '交付记录'), ('阶段已归档', '一期指南'), ('历史快照', '旧版报告')):
+                    search.fill(label)
+                    expect(titles).to_have_text([title])
+                    expect(p.locator('.archive-byline')).to_contain_text(label)
+                search.clear()
+                project.select_option(label='Atlas')
+                expect(titles).to_have_count(2)
+                expect(p.locator('.archive-folder-heading')).to_have_count(2)
+                directory.select_option(label='reports')
+                expect(titles).to_have_text(['旧版报告'])
+                expect(p.locator('.archive-body')).to_have_text('旧版报告的结论。')
+                with p.expect_popup() as opened:
+                    p.get_by_role('link', name='打开原文').click()
+                expect(opened.value.locator('body')).to_contain_text('旧版报告的原始依据。')
+                opened.value.close()
+                groups.get_by_role('button', name='项目内').click()
+                expect(project).to_have_value('')
+                expect(titles).to_have_text(['现行指南'])
+                p.get_by_role('button', name='清除筛选').click()
+                expect(titles).to_have_count(4)
+
     def test_archive_shows_readable_content_and_keeps_original(self):
         p = self.page
         self.nav.locator('a[href="/viewer"]').click()

@@ -76,11 +76,11 @@ export function Feed({ items, header, onLoadMore, onDeleted, isLoading, hasMore,
             <h3 className="archive-scope-heading" key={group.id}>
               {group.heading}<span aria-hidden="true">{group.items.length}</span>
             </h3>,
-            ...(group.id === 'project' ? group.projects.flatMap(project => [
-              <h4 className="archive-project-heading" key={'project-' + project.id}>{project.label}</h4>,
+            ...(group.projects.length ? group.projects.flatMap(project => [
+              <h4 className="archive-project-heading" key={group.id + '-' + project.id}>{project.label}</h4>,
               ...project.folders.flatMap(folder => [
                 project.folders.length > 1 && folder.label && (
-                  <h5 className="archive-folder-heading" key={JSON.stringify([project.id, folder.id])}>{folder.label}</h5>
+                  <h5 className="archive-folder-heading" key={JSON.stringify([group.id, project.id, folder.id])}>{folder.label}</h5>
                 ),
                 ...folder.items.map(card),
               ]),

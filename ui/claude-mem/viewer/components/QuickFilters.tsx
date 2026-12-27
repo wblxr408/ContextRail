@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CategoryFilter } from './CategoryFilter';
-import { MEMORY_SCOPES, type MemoryFilters } from '../utils/quick-filter';
+import { hasProjectScope, MEMORY_SCOPES, type MemoryFilters } from '../utils/quick-filter';
 
 interface Props {
   value: MemoryFilters;
@@ -17,8 +17,7 @@ interface Props {
 interface FolderEntry { id: string; label: string; count: number }
 interface ProjectEntry extends FolderEntry { folders: FolderEntry[] }
 
-// Only mounted on the project timeline. Changing the source unmounts this
-// instance, so a late catalog cannot overwrite the next source's options.
+// Changing scope or source remounts this picker so late responses cannot replace its options.
 function ProjectFilters({ value, sourceProject, onChange }: Pick<Props, 'value' | 'sourceProject' | 'onChange'>) {
   const [projects, setProjects] = useState<ProjectEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -26,6 +25,7 @@ function ProjectFilters({ value, sourceProject, onChange }: Pick<Props, 'value' 
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams();
+    if (value.memoryScope === 'archived') params.set('memoryScope', 'archived');
     if (sourceProject) params.set('project', sourceProject);
     if (value.source) params.set('platformSource', value.source);
     const load = async () => {
@@ -41,7 +41,7 @@ function ProjectFilters({ value, sourceProject, onChange }: Pick<Props, 'value' 
     };
     void load();
     return () => controller.abort();
-  }, [sourceProject, value.source, attempt]);
+  }, [sourceProject, value.source, value.memoryScope, attempt]);
 
   if (failed) return <div className="archive-project-controls" role="alert">
     暂时无法读取项目目录
@@ -111,8 +111,8 @@ export function QuickFilters({ value, sourceProject, onChange, onClear, counts, 
       </select></label>
       <span className="rail-filter-result" role="status" aria-live="polite">已载入 {loaded} 条{matched !== loaded && ` · 匹配 ${matched} 条`}{hasMore && (sessions || value.query || value.days || value.categories.length ? ' · 仅筛选已载入内容' : ' · 还有更多')}</span>
     </div>
-    {!sessions && value.memoryScope === 'project' &&
-      <ProjectFilters key={JSON.stringify([sourceProject, value.source])} value={value} sourceProject={sourceProject} onChange={onChange} />}
+    {!sessions && hasProjectScope(value.memoryScope) &&
+      <ProjectFilters key={JSON.stringify([sourceProject, value.source, value.memoryScope])} value={value} sourceProject={sourceProject} onChange={onChange} />}
     {!sessions && <CategoryFilter labels={CATEGORY_LABELS} categoryCounts={counts} activeCategories={new Set(value.categories)}
       onToggle={category => onChange({ ...value, categories: value.categories.includes(category) ? value.categories.filter(c => c !== category) : [...value.categories, category] })}
       filteredCount={matched} totalCount={loaded} totalIsPartial={hasMore} />}

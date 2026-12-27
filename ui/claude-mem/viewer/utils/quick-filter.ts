@@ -19,23 +19,35 @@ export const EMPTY_MEMORY_FILTERS: MemoryFilters = { ...ALL_MEMORIES, query: '',
 export const MEMORY_SCOPES = [
   { id: 'global', label: '跨项目', heading: '跨项目经验' },
   { id: 'project', label: '项目内', heading: '项目内记忆' },
+  { id: 'archived', label: '已归档', heading: '已归档' },
   { id: 'unknown', label: '待确认', heading: '范围待确认' },
 ] as const;
 
-type ScopedItem = Pick<Observation, 'platform_source' | 'project' | 'memory_scope' | 'scope_label' | 'noteStatus' | 'memory_project' | 'memory_folder' | 'folder_label'>;
+export function hasProjectScope(scope: MemorySelection['memoryScope']): boolean {
+  return scope === 'project' || scope === 'archived';
+}
+
+type ScopedItem = Pick<Observation, 'platform_source' | 'project' | 'memory_scope' | 'archive_kind' | 'scope_label' | 'noteStatus' | 'memory_project' | 'memory_folder' | 'folder_label'>;
 export function memoryScopeOf(item: ScopedItem): MemoryScope {
   if (item.platform_source === 'codex' || item.platform_source === 'claude') return 'project';
   const scope = item.noteStatus?.memory_scope ?? item.memory_scope;
-  return scope === 'global' || scope === 'project' ? scope : 'unknown';
+  return scope === 'global' || scope === 'project' || scope === 'archived' ? scope : 'unknown';
+}
+
+const ARCHIVE_LABELS = { project: '项目已归档', stage: '阶段已归档', snapshot: '历史快照' };
+export function archiveLabel(item: ScopedItem): string {
+  if (memoryScopeOf(item) !== 'archived') return '';
+  const kind = item.noteStatus?.archive_kind ?? item.archive_kind;
+  return kind ? ARCHIVE_LABELS[kind] : '已归档';
 }
 
 export function memoryProject(item: ScopedItem): string {
-  if (memoryScopeOf(item) !== 'project') return '';
+  if (!hasProjectScope(memoryScopeOf(item))) return '';
   return item.noteStatus?.scope_label || item.scope_label || (item.platform_source === 'basic-memory' ? '' : item.project);
 }
 
 export function memoryFolder(item: ScopedItem): string {
-  return memoryScopeOf(item) === 'project' ? item.noteStatus?.folder_label || item.folder_label || '' : '';
+  return hasProjectScope(memoryScopeOf(item)) ? item.noteStatus?.folder_label || item.folder_label || '' : '';
 }
 
 const projectId = (item: ScopedItem) => item.noteStatus?.memory_project ?? item.memory_project;
@@ -43,7 +55,7 @@ const folderId = (item: ScopedItem) => item.noteStatus?.memory_folder ?? item.me
 
 export function matchesSelection(item: ScopedItem, selection: MemorySelection): boolean {
   if (selection.memoryScope && memoryScopeOf(item) !== selection.memoryScope) return false;
-  if (selection.memoryScope !== 'project' || !selection.memoryProject) return true;
+  if (!hasProjectScope(selection.memoryScope) || !selection.memoryProject) return true;
   return projectId(item) === selection.memoryProject && (!selection.memoryFolder || folderId(item) === selection.memoryFolder);
 }
 
@@ -63,10 +75,10 @@ function projectGroups(items: FeedItem[]) {
 }
 
 export function groupMemories(items: FeedItem[]) {
-  const groups: Record<MemoryScope, FeedItem[]> = { global: [], project: [], unknown: [] };
+  const groups: Record<MemoryScope, FeedItem[]> = { global: [], project: [], archived: [], unknown: [] };
   for (const item of items) groups[memoryScopeOf(item)].push(item);
   return MEMORY_SCOPES.filter(scope => groups[scope.id].length)
-    .map(scope => ({ ...scope, items: groups[scope.id], projects: scope.id === 'project' ? projectGroups(groups.project) : [] }));
+    .map(scope => ({ ...scope, items: groups[scope.id], projects: hasProjectScope(scope.id) ? projectGroups(groups[scope.id]) : [] }));
 }
 function normalized(text: string): string {
   return text.normalize('NFKC').toLocaleLowerCase().replaceAll('\\', '/');
@@ -88,7 +100,7 @@ export function filterMemories(items: FeedItem[], filters: MemoryFilters, now: n
       : item.itemType === 'summary'
         ? [item.request, item.investigated, item.learned, item.completed, item.next_steps, item.notes]
         : [item.prompt_text];
-    return matches([item.project, memoryProject(item), memoryFolder(item), item.platform_source, ...text].filter(Boolean).join(' '), terms);
+    return matches([item.project, memoryProject(item), memoryFolder(item), archiveLabel(item), item.platform_source, ...text].filter(Boolean).join(' '), terms);
   });
 }
 export function filterSessions(items: SessionCatalogEntry[], filters: MemoryFilters, now: number): SessionCatalogEntry[] {
