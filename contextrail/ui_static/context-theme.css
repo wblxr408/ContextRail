@@ -748,6 +748,16 @@ body>context-rail-shell+#root{height:calc(100dvh - var(--rail-shell-height))}
 .archive-scope-heading:first-child{margin-top:0}
 .archive-scope-heading span{color:var(--rail-muted);font:13px var(--rail-mono)}
 .archive-scope-heading::after{content:"";flex:1;border-top:1px solid var(--rail-line)}
+.archive-project-heading,.archive-folder-heading{
+  grid-column:1/-1;
+  margin:4px 0 -8px;
+  color:var(--rail-ink);
+  font-size:15px;
+  font-weight:650;
+  overflow-wrap:anywhere;
+}
+.archive-folder-heading{margin:0 0 -10px;font-size:13px;color:var(--rail-ink-soft);font-weight:550}
+.archive-folder-label{margin:-3px 0 12px;color:var(--rail-teal);font-size:12px;line-height:1.45;overflow-wrap:anywhere}
 .archive-entry .card-title{line-height:1.5;margin:0 0 8px}
 .archive-body{white-space:pre-wrap;font-size:14px;line-height:1.75;color:var(--rail-ink-soft);overflow-wrap:anywhere}
 .archive-body.preview{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
@@ -834,6 +844,18 @@ body>context-rail-shell+#root{height:calc(100dvh - var(--rail-shell-height))}
   font-size:11.5px;
 }
 .rail-filter-result{font-size:11.5px;color:var(--rail-ink-soft);margin-left:auto;font-weight:500}
+.archive-project-controls{
+  display:flex;
+  align-items:center;
+  gap:16px;
+  margin-top:12px;
+  color:var(--rail-muted);
+  font-size:12px;
+}
+.archive-project-controls label{min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr)}
+.archive-project-controls select{min-width:0;width:clamp(150px,23vw,320px);max-width:100%;font-size:12px}
+.archive-project-controls select:focus-visible{outline:2px solid var(--rail-teal);outline-offset:2px}
+.archive-project-controls select:disabled{opacity:.65}
 .rail-quick-filters .category-filter-bar{margin:12px 0 0;padding:0;border:0;background:transparent}
 .rail-quick-filters .console-filter-chips{display:flex;gap:8px;flex-wrap:wrap;width:auto}
 .rail-quick-filters .console-filter-chip{font-size:10.5px;padding:6px 11px;border-radius:12px}
@@ -884,6 +906,9 @@ body>context-rail-shell+#root{height:calc(100dvh - var(--rail-shell-height))}
   .rail-filter-sources button{padding:7px 9px}
   .rail-quick-filters .archive-scope-filters{width:100%;display:grid;grid-template-columns:1.2fr repeat(3,1fr)}
   .archive-scope-filters button{padding-inline:2px}
+  .archive-project-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .archive-project-controls label{grid-template-columns:minmax(0,1fr)}
+  .archive-project-controls select{width:100%;padding-inline:6px}
 }
 @media(max-width:450px){
   .rail-topbar{padding-inline:8px;gap:6px}

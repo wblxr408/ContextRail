@@ -240,6 +240,68 @@ class Navigation(unittest.TestCase):
                 expect(titles).to_have_text(['共享安全方案', '重试边界', '未分类资料'])
                 self.assertTrue(p.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
 
+    def test_project_folder_selection_and_search_on_mobile(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from playwright.sync_api import expect
+
+        p = self.page
+        shared = 'engineering/platform/release-management/deployment-guides'
+        with TemporaryDirectory() as folder:
+            vault = Path(folder)
+            knowledge = {}
+            for project, directory, title in (
+                ('Atlas', shared, '部署入口'), ('Atlas', shared, '故障转移'),
+                ('Atlas', 'docs', '文档入口'), ('Nova', shared, '发布入口'),
+                ('Nova', 'docs', '手册入口'),
+            ):
+                path = vault / directory / f'{title}.md'
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f'# {title}\n\n所属项目为 {project}。', encoding='utf-8')
+                knowledge[path.relative_to(vault).as_posix()] = {
+                    'scope': f'project:{project}', 'state': 'current', 'usable_as_current': True,
+                }
+            backend = self.backend
+            with patch.multiple(backend, vault=vault, note_index={}, notes_at=0, scope_hints={}), \
+                    patch.object(backend, 'knowledge', return_value=knowledge):
+                self.nav.locator('a[href="/viewer"]').click()
+                p.get_by_role('button', name='项目内').press('Enter')
+                project = p.get_by_role('combobox', name='筛选记忆项目')
+                directory = p.get_by_role('combobox', name='筛选笔记文件夹')
+                titles = p.locator('.archive-entry .card-title')
+                expect(p.locator('.archive-project-heading')).to_have_count(2)
+                expect(directory).to_be_disabled()
+                project.select_option(label='Atlas')
+                expect(titles).to_have_count(3)
+                expect(p.locator('.archive-folder-heading')).to_have_count(2)
+
+                p.set_viewport_size({'width': 390, 'height': 810})
+                directory.select_option(label=shared)
+                expect(titles).to_have_count(2)
+                search = p.get_by_role('searchbox', name='搜索记忆档案')
+                search.fill('入口')
+                expect(titles).to_have_text(['部署入口'])
+                expect(p.locator('.archive-folder-label')).to_have_text([shared])
+                self.assertTrue(p.evaluate('document.documentElement.scrollWidth <= window.innerWidth'))
+                for picker in (project, directory):
+                    expect(picker).to_be_in_viewport(ratio=1)
+
+                project.select_option(label='Nova')
+                expect(directory).to_have_value('')
+                expect(search).to_have_value('入口')
+                expect(p.locator('.archive-project-heading')).to_have_text(['Nova'])
+                expect(titles).to_have_count(2)
+                directory.select_option(label=shared)
+                expect(titles).to_have_text(['发布入口'])
+                directory.select_option(label='docs')
+                expect(titles).to_have_text(['手册入口'])
+                project.select_option(label='全部项目')
+                expect(directory).to_be_disabled()
+                expect(titles).to_have_count(4)
+                search.clear()
+                expect(titles).to_have_count(5)
+
     def test_archive_shows_readable_content_and_keeps_original(self):
         p = self.page
         self.nav.locator('a[href="/viewer"]').click()

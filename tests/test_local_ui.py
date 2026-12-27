@@ -148,6 +148,136 @@ class LocalUI(unittest.TestCase):
             _, projects = self.request(url+'project')
             self.assertEqual([n['scope_label'] for n in projects['items']], ['editor'])
 
+    def test_projects_and_folders_are_scoped_before_paging_and_match_card_status(self):
+        from urllib.parse import urlencode
+        notes = {
+            'projects/atlas/docs/指南.md': '# 指南',
+            'projects/atlas/docs/入门.md': '# 入门',
+            'projects/atlas/release/回滚.md': '# 回滚',
+            'projects/web/docs/指南.md': '# 前台指南',
+            'common/method.md': '---\nscope: global\n---\n# 通用指南',
+            'pending/draft.md': '# 归属待核实',
+        }
+        for name, text in notes.items():
+            path = self.vault/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding='utf-8')
+        with patch('contextrail.query_sources.ExistingMemory.invoke', return_value={'records': []}):
+            status, catalog = self.request('/api/rail/memory-folders?platformSource=basic-memory')
+            self.assertEqual(status, 200)
+            self.assertEqual([(p['label'], p['count']) for p in catalog['projects']], [('atlas', 3), ('web', 1)])
+            atlas, web = catalog['projects']
+            docs, release = atlas['folders']
+            self.assertEqual([(f['label'], f['count']) for f in atlas['folders']],
+                             [('projects/atlas/docs', 2), ('projects/atlas/release', 1)])
+            params = dict(memoryScope='project', memoryProject=atlas['id'], memoryFolder=docs['id'], preview=1)
+            def page(**options):
+                return self.request('/api/observations?' + urlencode({**params, **options}))[1]
+            first, second = page(limit=1), page(limit=1, offset=1)
+            self.assertTrue(first['hasMore'])
+            self.assertFalse(second['hasMore'])
+            self.assertEqual({r['title'] for r in first['items']+second['items']}, {'指南', '入门'})
+            self.assertEqual([r['title'] for r in page(memoryFolder=release['id'])['items']], ['回滚'])
+            self.assertEqual(len(page(memoryFolder='')['items']), 3)
+            self.assertEqual(page(memoryProject=web['id'])['items'], [])
+            self.assertEqual(page(project=self.f.workspace.name)['items'], [])
+            card = first['items'][0]
+            _, details = self.request('/api/rail/note-status?id='+str(card['id']))
+            for item in (card, details[str(card['id'])]):
+                self.assertEqual((item['memory_project'], item['memory_folder']), (atlas['id'], docs['id']))
+                self.assertEqual(item['folder_label'], docs['label'])
+            self.assertEqual(self.request('/api/observations?memoryFolder=other')[0], 400)
+            self.assertEqual(self.request('/api/observations?memoryScope=global&memoryProject=x')[0], 400)
+            self.assertEqual(self.request('/api/observations?memoryScope=project&memoryProject=x&memoryProject=y')[0], 400)
+
+    def test_project_roots_use_bound_aliases_and_isolate_same_basename_workspaces(self):
+        with sqlite3.connect(self.f.home/'state.sqlite') as db:
+            db.execute('CREATE TABLE admission_scope_aliases(alias TEXT, identity TEXT)')
+            db.execute('INSERT INTO admission_scope_aliases VALUES(?,?)', ('D:/dev/Atlas','project:atlas'))
+        for title, value in [('供应商', 'D:/client/Studio'), ('内部', 'D:/team/Studio'),
+                             ('核心', 'd:/DEV/atlas/src/billing'), ('工具', 'project:atlas')]:
+            (self.vault/(title+'.md')).write_text(f'---\ncwd: {value}\n---\n# {title}', encoding='utf-8')
+        with patch('contextrail.query_sources.ExistingMemory.invoke', return_value={'records': []}):
+            _, response = self.request('/api/observations?memoryScope=project&preview=1')
+            by_title = {row['title']: row for row in response['items']}
+            self.assertEqual(by_title['核心']['scope_label'], 'atlas')
+            self.assertEqual(by_title['核心']['memory_project'], by_title['工具']['memory_project'])
+            self.assertNotEqual(by_title['供应商']['memory_project'], by_title['内部']['memory_project'])
+            _, catalog = self.request('/api/rail/memory-folders')
+            self.assertEqual(len({p['label'] for p in catalog['projects']}), 3)
+            key = by_title['供应商']['memory_project']
+            _, page = self.request('/api/observations?memoryScope=project&memoryProject='+key)
+            self.assertEqual([row['title'] for row in page['items']], ['供应商'])
+
+    def test_project_folder_page_can_reach_records_older_than_300_in_same_folder(self):
+        folder = self.vault/'projects'/'landing'/'copy'
+        folder.mkdir(parents=True)
+        for index in range(302):
+            (folder/f'note-{index}.md').write_text('# 页面 '+str(index), encoding='utf-8')
+        with patch('contextrail.query_sources.ExistingMemory.invoke', return_value={'records': []}):
+            _, page = self.request('/api/observations?memoryScope=project&preview=1&limit=5&offset=300')
+            self.assertEqual(len(page['items']), 2)
+            self.assertFalse(page['hasMore'])
+            one = page['items'][0]
+            url = '/api/observations?memoryScope=project&preview=1&limit=5&offset=300'
+            _, selected = self.request(url+'&memoryProject='+one['memory_project']+'&memoryFolder='+one['memory_folder'])
+            self.assertEqual([r['id'] for r in selected['items']], [r['id'] for r in page['items']])
+
+    def test_archive_classification_is_local_to_one_vault_and_revision_only(self):
+        import os
+        path = self.vault/'lesson.md'
+        other = self.vault/'plain.md'
+        other.write_text('# 已归类通用资料', encoding='utf-8')
+        manifest = self.f.home/'archive-classification.json'
+        def entry(file, scope):
+            stat = file.stat()
+            return dict(mtime_ns=stat.st_mtime_ns, size=stat.st_size, memory_scope=scope,
+                        project_key='project:atlas' if scope=='project' else '',
+                        scope_label='Atlas 工程' if scope=='project' else '')
+        data = dict(version=1, vault=str(self.vault),
+                    entries={path.name: entry(path, 'project'), other.name: entry(other, 'global')})
+        manifest.write_text(json.dumps(data), encoding='utf-8')
+        audit = {'records': [{'path': 'lesson.md', 'scope': 'unknown', 'state': 'candidate', 'usable_as_current': False}]}
+        with patch('contextrail.query_sources.ExistingMemory.invoke', return_value=audit):
+            url = '/api/observations?preview=1&platformSource=basic-memory'
+            _, page = self.request(url)
+            preview = {r['note_path']: r['memory_scope'] for r in page['items']}
+            self.assertEqual(preview, {'lesson.md':'project', 'plain.md':'global'})
+            _, scoped = self.request(url+'&memoryScope=project')
+            shown, = scoped['items']
+            self.assertEqual((shown['scope_label'], shown['knowledge_scope']), ('Atlas 工程', 'unknown'))
+            _, states = self.request('/api/rail/note-status?id='+str(shown['id']))
+            detail = states[str(shown['id'])]
+            self.assertEqual(detail['memory_project'], shown['memory_project'])
+            self.assertFalse(detail['usable_as_current'])
+            self.assertEqual(detail['state'], 'candidate')
+            # Both size and time must match, even when the other is unchanged.
+            path.write_text('# 已有更新，旧清单不再适用。', encoding='utf-8')
+            ns = data['entries'][path.name]['mtime_ns']
+            os.utime(path, ns=(ns, ns))
+            ns = data['entries'][other.name]['mtime_ns']+1_000_000_000
+            os.utime(other, ns=(ns, ns))
+            self.assertEqual(len(self.request(url+'&memoryScope=unknown')[1]['items']), 2)
+            data.update(vault=str(self.f.workspace), entries={path.name:entry(path,'project')})
+            manifest.write_text(json.dumps(data), encoding='utf-8')
+            self.assertEqual(self.request(url+'&memoryScope=project')[1]['items'], [])
+            data['vault'] = str(self.vault)
+            manifest.write_text(json.dumps(data), encoding='utf-8')
+            self.assertEqual(len(self.request(url+'&memoryScope=project')[1]['items']), 1)
+
+    def test_removing_one_old_record_does_not_hide_other_folders_during_cache_window(self):
+        old = self.vault/'old.md'
+        old.write_text('# 单次验收', encoding='utf-8')
+        audit = {'records':[{'path':'old.md','scope':'project:retired'},
+                            {'path':'lesson.md','scope':'project:kept'}]}
+        with patch('contextrail.query_sources.ExistingMemory.invoke', return_value=audit):
+            url = '/api/rail/memory-folders?platformSource=basic-memory'
+            self.assertEqual(len(self.request(url)[1]['projects']), 2)
+            old.unlink()
+            self.assertEqual([row['label'] for row in self.request(url)[1]['projects']], ['kept'])
+            page = self.request('/api/observations?memoryScope=project&preview=1')[1]
+            self.assertEqual([r['title'] for r in page['items']], ['已有工程记忆'])
+
     def test_completed_filters_are_not_waiting_jobs(self):
         with sqlite3.connect(self.f.home/'state.sqlite') as db:
             db.executescript("""
@@ -221,6 +351,16 @@ class LocalUI(unittest.TestCase):
         self.assertEqual(self.request(scoped+'unknown')[1]['items'], [])
         self.assertEqual([(n['memory_scope'], n['scope_label']) for n in self.request(scoped+'project')[1]['items']],
                          [('project', self.f.workspace.name)] * 2)
+        status, folders = self.request('/api/rail/memory-folders?platformSource=codex')
+        self.assertEqual(status, 200)
+        project, = folders['projects']
+        self.assertEqual((project['label'], project['count']), (self.f.workspace.name, 2))
+        folder, = project['folders']
+        self.assertEqual(folder['count'], 2)
+        selected = scoped+'project&memoryProject='+project['id']+'&memoryFolder='+folder['id']
+        self.assertEqual([r['narrative'] for r in self.request(selected)[1]['items']], ['原生已记录结果'] * 2)
+        self.assertEqual(self.request(scoped+'project&memoryProject=unrelated')[1]['items'], [])
+        self.assertEqual(self.request('/api/rail/memory-folders?platformSource=claude')[1]['projects'], [])
         from urllib.parse import quote
         _,catalog=self.request('/api/sessions?project='+quote(self.f.workspace.name))
         selected=next(row for row in catalog['sessions'] if row['content_session_id']=='codex-native')

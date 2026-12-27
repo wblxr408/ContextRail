@@ -55,6 +55,29 @@ test('archive groups preserve recency within each scope and omit empty groups', 
   assert.deepEqual(groupMemories(archive.slice(0, 1)).map(group => group.id), ['project']);
   assert.deepEqual(groupMemories([]), []);
 });
+const partitioned = [
+  record(21, { memory_scope: 'project', memory_project: 'a', scope_label: 'Demo', memory_folder: 'guides', folder_label: 'docs/guides' }),
+  record(22, { memory_scope: 'project', memory_project: 'b', scope_label: 'Demo', memory_folder: 'guides', folder_label: 'docs/guides' }),
+  record(23, { memory_scope: 'project', memory_project: 'a', scope_label: 'Demo', memory_folder: 'release', folder_label: 'docs/release' }),
+  record(24, { memory_scope: 'global', memory_project: 'a', memory_folder: 'guides' }),
+  record(25, { memory_scope: 'unknown', noteStatus: { memory_scope: 'project', memory_project: 'a', scope_label: 'Demo', memory_folder: 'guides', folder_label: 'docs/guides' } }),
+  record(26, { platform_source: 'codex', project: 'Demo', memory_project: 'a', memory_folder: 'native', folder_label: '会话' }),
+];
+test('project and folder filters isolate identical names and intersect with query, source and later review', () => {
+  const ids = options => filterMemories(partitioned, { ...EMPTY_MEMORY_FILTERS, memoryScope: 'project', memoryProject: 'a', ...options }, now).map(item => item.id);
+  assert.deepEqual(ids({}), [21, 23, 25, 26]);
+  assert.deepEqual(ids({ memoryFolder: 'guides' }), [21, 25]);
+  assert.deepEqual(ids({ memoryProject: 'b', memoryFolder: 'guides' }), [22]);
+  assert.deepEqual(ids({ memoryProject: 'b', memoryFolder: 'release' }), []);
+  assert.deepEqual(ids({ query: 'demo docs\\release' }), [23]);
+  assert.deepEqual(ids({ source: 'codex', memoryFolder: 'native' }), [26]);
+  assert.deepEqual(ids({ memoryScope: 'global' }), [24]);
+});
+test('project groups retain distinct identities and newest-first ordering within each folder', () => {
+  const groups = groupMemories(partitioned).find(group => group.id === 'project');
+  assert.deepEqual(groups.projects?.map(project => [project.id, project.folders.map(folder => [folder.id, folder.items.map(item => item.id)])]),
+    [['a', [['guides', [21, 25]], ['release', [23]], ['native', [26]]]], ['b', [['guides', [22]]]]]);
+});
 test('sessions match title or exact session identity with source and time limits', () => {
   const sessions = [
     { content_session_id: 'session-rail-12', project: 'ContextRail', platform_source: 'codex', custom_title: '恢复检查点', started_at_epoch: now, item_count: 4 },

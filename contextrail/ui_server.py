@@ -26,7 +26,7 @@ def now():return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 def version(value):return sha256(canonical(value).encode()).hexdigest()
 
 
-def _archive_scope(value):
+def _archive_scope(value, roots=None, label=None):
     """Display grouping only. A label never grants access or admits a note."""
     if not isinstance(value, str):
         return None
@@ -35,14 +35,33 @@ def _archive_scope(value):
         return {'memory_scope': 'global', 'scope_label': ''}
     if scope.casefold() in ('', 'unknown', 'none', 'unspecified', 'null', 'project'):
         return None
+    # Match only path components in a root registered with this source.
+    # Never open a workspace path found in a note or classification file.
+    if roots and '/' in scope:
+        key = scope.casefold()
+        while key:
+            if key in roots:
+                return _archive_scope(roots[key], label=label)
+            key = key.rpartition('/')[0]
     if scope.casefold().startswith('project:'):
         scope = scope[8:].strip()
     elif '/' not in scope and not re.fullmatch(r'[\w.-]+', scope):
         return None
-    label = scope.rsplit('/', 1)[-1].removesuffix('.git')
-    if not label or label in ('.', '..') or any(c in label for c in '?#*:\n\r'):
+    name = scope.rsplit('/', 1)[-1].removesuffix('.git')
+    if not name or name in ('.', '..') or any(c in name for c in '?#*:\n\r'):
         return None
-    return {'memory_scope': 'project', 'scope_label': label}
+    if not isinstance(label, str) or not label.strip():
+        # Same-named independent workspaces must be distinguishable in the picker.
+        label = name if scope.count('/') < 2 else name+' · '+scope.rsplit('/', 1)[0]
+    return {'memory_scope': 'project', 'scope_label': label.strip(),
+            'memory_project': version(['project',scope.casefold()])}
+
+
+def _with_folder(group, folder, *, native=False):
+    if group['memory_scope'] != 'project':
+        return group
+    return {**group, 'memory_folder':version([group['memory_project'], 'session' if native else 'note', folder]),
+            'folder_label':folder if folder != '.' else '根目录'}
 
 
 class Backend:
@@ -68,6 +87,10 @@ class Backend:
                                              {k:v for k,v in self.binding.items() if k != 'enabled'}])}
         self.guard=threading.RLock();self.note_index={};self.notes_at=0
         self.scope_hints = {}
+        self.archive_roots = {}
+        self.archive_roots_until = 0
+        self.classification_stamp = None
+        self.classification_entries = {}
     def store(self, *, write=False):
         path=Path(self.binding['store'])
         if not path.is_file():raise Unavailable('Original task database unavailable; UI will not create a replacement.')
@@ -210,14 +233,84 @@ class Backend:
             self.knowledge_until = time.monotonic() + 30
             return index
 
-    def archive_scope(self, path, entry, text=None):
-        reviewed = _archive_scope(entry.get('scope'))
+    def archive_context(self):
+        """One snapshot per request. No note body or user-provided path is opened here."""
+        with self.guard:
+            if time.monotonic() >= self.archive_roots_until:
+                bound = str(self.root).replace('\\', '/')
+                roots = {bound.casefold(): bound}
+                uri = (self.query.memory_home/'state.sqlite').as_uri()+'?mode=ro'
+                try:
+                    with closing(sqlite3.connect(uri,uri=True,timeout=0.1)) as db:
+                        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+                        for table, fields in (('project_workspace_instances','root_path,project_id'),
+                                              ('admission_scope_aliases','alias,identity')):
+                            if table not in tables:
+                                continue
+                            for root, identity in db.execute(f'SELECT {fields} FROM {table}'):
+                                if not isinstance(root, str) or not isinstance(identity, str):
+                                    continue
+                                key = root.strip().replace('\\', '/').rstrip('/').casefold()
+                                if '/' in key and identity.casefold().startswith('project:'):
+                                    roots[key] = identity
+                except sqlite3.Error:
+                    pass
+                self.archive_roots = roots
+                self.archive_roots_until = time.monotonic()+30
+                self.scope_hints.clear()
+            file = self.query.memory_home/'archive-classification.json'
+            try:
+                stat = file.stat()
+                stamp = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+                if self.classification_stamp != stamp:
+                    entries = {}
+                    if stat.st_size <= 16*1024*1024 and file.resolve().parent == self.query.memory_home.resolve():
+                        data = json.loads(file.read_text(encoding='utf-8-sig'))
+                        if (isinstance(data, dict) and data.get('version') == 1
+                                and isinstance(data.get('vault'), str) and Path(data['vault']) == self.vault
+                                and isinstance(data.get('entries'), dict)):
+                            entries = data['entries']
+                    self.classification_entries = entries
+                    self.classification_stamp = stamp
+            except (ValueError, OSError):
+                self.classification_entries = {}
+                self.classification_stamp = None
+            return self.archive_roots, self.classification_entries
+
+    def archive_paths(self):
+        # A single note removed since the last directory scan must not blank
+        # the whole page or leave a phantom project in the folder picker.
+        for key, path in self.notes().items():
+            try:
+                yield key, path, path.stat()
+            except OSError:
+                continue
+
+    def archive_scope(self, path, entry, context, text=None, stat=None):
+        roots, classifications = context
+        relative = path.relative_to(self.vault)
+        folder = relative.parent.as_posix()
+        item = classifications.get(relative.as_posix())
+        if isinstance(item, dict):
+            stat = stat or path.stat()
+            if item.get('mtime_ns') == stat.st_mtime_ns and item.get('size') == stat.st_size:
+                group = item.get('memory_scope')
+                if group in ('global','unknown'):
+                    return {'memory_scope':group, 'scope_label':''}
+                if group == 'project':
+                    local = _archive_scope(item.get('project_key'), roots, item.get('scope_label'))
+                    if local and local['memory_scope'] == 'project':
+                        return _with_folder(local, folder)
+        reviewed = _archive_scope(entry.get('scope'), roots)
         if reviewed:
-            return reviewed
+            return _with_folder(reviewed, folder)
+        if entry.get('scope_conflicts'):
+            return {'memory_scope':'unknown', 'scope_label':''}
         # Older notes may have only a source declaration. Avoid reading every
         # body to find a sparse group, even when the audit is unavailable.
         try:
-            stamp = path.stat().st_mtime_ns
+            stat = stat or path.stat()
+            stamp = (stat.st_mtime_ns, stat.st_size)
             cached = self.scope_hints.get(path)
             if cached and cached[0] == stamp:
                 return cached[1]
@@ -229,11 +322,11 @@ class Backend:
             meta = _frontmatter(text.lstrip('\ufeff')[:8192])
         except OSError:
             return {'memory_scope': 'unknown', 'scope_label': ''}
-        hint = _archive_scope(meta.get('project_scope') or meta.get('cwd') or meta.get('repository') or meta.get('scope'))
-        parts = path.relative_to(self.vault).parts
+        hint = _archive_scope(meta.get('project_scope') or meta.get('cwd') or meta.get('repository') or meta.get('scope'), roots)
+        parts = relative.parts
         if not hint and len(parts) > 2 and parts[0].casefold() == 'projects':
             hint = _archive_scope('project:' + parts[1])
-        hint = hint or {'memory_scope': 'unknown', 'scope_label': ''}
+        hint = _with_folder(hint or {'memory_scope': 'unknown', 'scope_label': ''}, folder)
         self.scope_hints[path] = stamp, hint
         return hint
 
@@ -242,19 +335,85 @@ class Backend:
         if any(key not in notes for key in ids):
             raise AccessDenied('Note is outside the original bound main vault.')
         index = self.knowledge()
+        context = self.archive_context()
         result = {}
         for key in ids:
             entry = index.get(notes[key].relative_to(self.vault).as_posix(), {})
-            result[str(key)] = {**self.archive_scope(notes[key], entry),
+            result[str(key)] = {**self.archive_scope(notes[key], entry, context),
                                 'state': entry.get('state', 'unknown_source'),
                                 'usable_as_current': entry.get('usable_as_current') is True}
         return result
 
-    def observations(self,offset=0,limit=30,project=None,session=None,platform=None,*,preview=False,memory_scope=None):
+    def native_group(self, client, context):
+        group = _archive_scope(str(self.root), context[0], self.root.name)
+        return _with_folder(group, ('Codex' if client == 'codex' else 'Claude')+' 会话', native=True)
+
+    def memory_folders(self, project=None, platform=None):
+        """Catalog the same preview sources and limits as the timeline, before pagination."""
+        if not self.memory_bound:
+            return {'projects':[], 'source_errors':[]}
+        groups = {}
+        errors = []
+        context = self.archive_context()
+
+        def include(group, count=1):
+            if not count or group['memory_scope'] != 'project':
+                return
+            pid, fid = group['memory_project'], group['memory_folder']
+            item = groups.setdefault(pid, dict(id=pid, label=group['scope_label'], count=0, folders={}))
+            entry = item['folders'].setdefault(fid, dict(id=fid, label=group['folder_label'], count=0))
+            item['count'] += count
+            entry['count'] += count
+
+        if project in (None,'','Basic Memory main') and platform in (None,'','basic-memory'):
+            try:
+                knowledge = self.knowledge()
+            except Unavailable as exc:
+                knowledge = {}
+                errors.append({'source':'main admission', 'reason':str(exc)})
+            for _, path, stat in self.archive_paths():
+                try:
+                    entry = knowledge.get(path.relative_to(self.vault).as_posix(), {})
+                    include(self.archive_scope(path, entry, context, stat=stat))
+                except OSError:
+                    continue
+        if project in (None,'',self.root.name) and platform!='basic-memory' and self.native_sessions:
+            from .source_events import workspace_key
+            try:
+                with closing(sqlite3.connect((self.query.memory_home/'state.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)) as db:
+                    for client, session in self.native_sessions:
+                        if platform and client!=platform:continue
+                        count = db.execute("""SELECT count(*) FROM (SELECT 1 FROM normalized_events
+                            WHERE workspace=? AND client=? AND native_session=? AND event_type='assistant.final'
+                            LIMIT 35)""", (workspace_key(self.root), client, session)).fetchone()[0]
+                        include(self.native_group(client, context), count)
+            except (OSError,sqlite3.Error):
+                errors.append({'source':'native events','reason':'Original listener source unavailable'})
+        def ordered(items):
+            return sorted(items.values(), key=lambda row: (row['label'].casefold(), row['id']))
+        projects = ordered(groups)
+        for item in projects:
+            item['folders'] = ordered(item['folders'])
+        return {'projects': projects, 'source_errors':errors}
+
+    def observations(self,offset=0,limit=30,project=None,session=None,platform=None,*,preview=False,
+                     memory_scope=None, memory_project=None, memory_folder=None):
         if memory_scope not in (None, 'global', 'project', 'unknown'):
             raise InvalidRequest('Unknown archive scope.')
+        if (memory_project and memory_scope!='project') or (memory_folder and not memory_project):
+            raise InvalidRequest('Select a project before filtering its folders.')
         if not self.memory_bound:
             return {'items':[], 'hasMore':False, 'source_errors':[], 'coverage':'not_configured','model_calls':0}
+        def selected(group):
+            return ((not memory_scope or group['memory_scope'] == memory_scope)
+                    and (not memory_project or group.get('memory_project') == memory_project)
+                    and (not memory_folder or group.get('memory_folder') == memory_folder))
+        context = self.archive_context()
+        native = memory_scope in (None,'project') and project in (None,'',self.root.name) and platform!='basic-memory'
+        # At most 35 native rows per session can displace earlier notes after
+        # the merge. Avoid reading the bodies of notes outside that window.
+        skip = max(0, offset - (35*len(self.native_sessions) if native else 0))
+        skipped = 0
         rows=[];errors=[];knowledge={}
         if project in (None,'','Basic Memory main') and session in (None,'','main') and platform in (None,'','basic-memory'):
             if not preview or memory_scope:
@@ -265,17 +424,20 @@ class Backend:
             elif time.monotonic() < self.knowledge_until:
                 knowledge = self.knowledge_index
             try:
-                paths=sorted(self.notes().items(),key=lambda p:p[1].stat().st_mtime,reverse=True)
-                for key,path in paths:
-                    if len(rows)>=min(300,offset+limit+1):break
+                paths=sorted(self.archive_paths(), key=lambda row:(row[2].st_mtime_ns,row[0]), reverse=True)
+                for key,path,stat in paths:
+                    if skipped+len(rows)>=offset+limit+1:break
                     try:
                         governance=knowledge.get(path.relative_to(self.vault).as_posix(),{})
-                        group = self.archive_scope(path, governance) if memory_scope else None
-                        if group and group['memory_scope'] != memory_scope:
+                        group = self.archive_scope(path, governance, context, stat=stat) if memory_scope else None
+                        if group and not selected(group):
+                            continue
+                        if skipped < skip:
+                            skipped += 1
                             continue
                         path,text,truncated=self.note(key);match=re.search(r'^title:\s*[\"\']?([^\r\n]+)',text,re.M) or re.search(r'^#\s+([^\r\n]+)',text,re.M)
                         title=match[1].strip('\"\'') if match else path.stem
-                        group = group or self.archive_scope(path, governance, text)
+                        group = group or self.archive_scope(path, governance, context, text, stat)
                         state=governance.get('state','unknown_source')
                         state_facts=['原始 Markdown 资料；保存不代表已通过长期知识准入。',
                             '当前分类：'+state+'；范围：'+str(governance.get('scope','unknown')),
@@ -286,10 +448,10 @@ class Backend:
                             'subtitle':None if preview else '原文资料 · '+state+' · '+path.relative_to(self.vault).as_posix(),
                             'knowledge_state':state,'knowledge_scope':governance.get('scope','unknown'),'usable_as_current':bool(governance.get('usable_as_current',False)),
                             'narrative':text[:6144],'text':None,'facts':json.dumps(state_facts,ensure_ascii=False),
-                            'concepts':'[]','files_read':'[]','files_modified':'[]','prompt_number':None,'created_at':now(),'created_at_epoch':int(path.stat().st_mtime*1000)})
+                            'concepts':'[]','files_read':'[]','files_modified':'[]','prompt_number':None,'created_at':now(),'created_at_epoch':int(stat.st_mtime*1000)})
                     except (OSError,UnicodeError):continue
             except (OSError,RailError) as e:errors.append({'source':'main','reason':str(e)})
-        if memory_scope in (None,'project') and project in (None,'',self.root.name) and platform!='basic-memory':
+        if native:
             try:
                 from .source_events import workspace_key
                 db=sqlite3.connect((self.query.memory_home/'state.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)
@@ -297,6 +459,8 @@ class Backend:
                 try:
                     for client,se in self.native_sessions:
                         if session and se!=session or platform and client!=platform:continue
+                        group = self.native_group(client, context)
+                        if not selected(group):continue
                         events=db.execute("""SELECT sequence,event_id,metadata FROM normalized_events
                             WHERE workspace=? AND client=? AND native_session=?
                             AND (event_type='assistant.final' OR (? AND event_type IN ('tool.call','tool.result')))
@@ -316,7 +480,7 @@ class Backend:
                                         data=json.loads(original[0])['final'];text=(data.get('text') or canonical(data)) if isinstance(data,dict) else str(data)
                             except (ValueError,KeyError,sqlite3.Error):text='原来源正文不可用，保留事件身份。'
                             rows.append({'id':seq,'memory_session_id':se,'content_session_id':se,'project':self.root.name,'platform_source':client,'type':'discovery',
-                                'memory_scope':'project', 'scope_label':self.root.name,
+                                **group,
                                 'title':{'assistant.final':'会话回复','tool.call':'工具调用','tool.result':'工具结果'}.get(m['event_type'],'会话记录'),
                                 'event_type':m['event_type'],'subtitle':None,'narrative':text[:6144],'text':None,
                                 'facts':'[]','concepts':'[]','files_read':'[]','files_modified':'[]','prompt_number':None,'created_at':m.get('observed_at'),
@@ -324,6 +488,7 @@ class Backend:
                 finally:db.close()
             except (OSError,sqlite3.Error,AttributeError):errors.append({'source':'native events','reason':'Original listener source unavailable'})
         rows.sort(key=lambda r:r['created_at_epoch'],reverse=True)
+        offset -= skipped
         return {'items':rows[offset:offset+limit],'hasMore':len(rows)>offset+limit,'source_errors':errors,'coverage':'bounded original main files and explicitly bound native sessions','model_calls':0}
     @staticmethod
     def _epoch(value):
@@ -886,12 +1051,17 @@ class Handler(BaseHTTPRequestHandler):
             if set(q) != {'id'} or len(q['id']) > 60:
                 raise InvalidRequest('Select at most 60 notes.')
             return self.send(200, b.note_status([int(key) for key in q['id']]))
+        if path=='/api/rail/memory-folders':
+            if set(q)-{'project','platformSource'} or any(len(values)>1 for values in q.values()):
+                raise InvalidRequest('Select one bound project and platform.')
+            return self.send(200,b.memory_folders(q.get('project',[None])[0],q.get('platformSource',[None])[0]))
         if path=='/api/observations':
-            if len(q.get('memoryScope', [])) > 1:
-                raise InvalidRequest('Select one archive scope.')
+            if any(len(q.get(key, [])) > 1 for key in ('memoryScope','memoryProject','memoryFolder')):
+                raise InvalidRequest('Select one archive scope, project and folder.')
             return self.send(200,b.observations(number('offset',0),min(number('limit',30),60),
                 q.get('project',[None])[0],q.get('contentSessionId',[None])[0],q.get('platformSource',[None])[0],
-                preview=q.get('preview')==['1'],memory_scope=q.get('memoryScope',[None])[0]))
+                preview=q.get('preview')==['1'],memory_scope=q.get('memoryScope',[None])[0],
+                memory_project=q.get('memoryProject',[None])[0],memory_folder=q.get('memoryFolder',[None])[0]))
         if path in ('/api/summaries','/api/prompts'):return self.send(200,{'items':[],'hasMore':False,'reason':'No synthetic summaries or prompt copies were created.'})
         if path=='/api/projects':
             projects=[b.root.name,'Basic Memory main'] if b.memory_bound else [b.root.name]

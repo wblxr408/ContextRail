@@ -2,6 +2,9 @@ export type MemoryScope = 'global' | 'project' | 'unknown';
 interface ScopeInfo {
   memory_scope?: MemoryScope;
   scope_label?: string;
+  memory_project?: string;
+  memory_folder?: string;
+  folder_label?: string;
 }
 
 export interface Observation extends ScopeInfo {

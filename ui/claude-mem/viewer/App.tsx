@@ -1,6 +1,6 @@
 import React, { useState, useDeferredValue, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
 import { QuickFilters } from './components/QuickFilters';
-import { EMPTY_MEMORY_FILTERS, filterMemories, filterSessions, memoryScopeOf, type MemoryFilters } from './utils/quick-filter';
+import { ALL_MEMORIES, EMPTY_MEMORY_FILTERS, filterMemories, filterSessions, matchesSelection, type MemoryFilters, type MemorySelection } from './utils/quick-filter';
 import { countByCategory } from './utils/category';
 import { Header } from './components/Header';
 import { Feed } from './components/Feed';
@@ -35,21 +35,22 @@ import {
 } from './utils/sessions';
 
 /** What the feed shows: the project timeline, or one session's rows. */
-interface FeedScope {
+interface FeedScope extends MemorySelection {
   project: string;
   session: SessionRef | null;
   platform: string;
-  memoryScope: MemoryFilters['memoryScope'];
 }
 
 function feedScopeKey(scope: FeedScope): string {
-  return `${scope.memoryScope}|${scope.platform}|${scope.project}|${scope.session ? sessionKey(scope.session) : ''}`;
+  return JSON.stringify([scope.memoryScope, scope.memoryProject, scope.memoryFolder, scope.platform, scope.project,
+    scope.session ? sessionKey(scope.session) : '']);
 }
 
-function scopeForRoute(route: ViewRoute, project: string, platform: string, memoryScope: MemoryFilters['memoryScope']): FeedScope | null {
+function scopeForRoute(route: ViewRoute, project: string, filters: MemoryFilters): FeedScope | null {
   if (route.view === 'sessions') return null;
-  if (route.view === 'session') return { project: '', session: route.session, platform: '', memoryScope: '' };
-  return { project, session: null, platform, memoryScope };
+  if (route.view === 'session') return { project: '', session: route.session, platform: '', ...ALL_MEMORIES };
+  const { source: platform, memoryScope, memoryProject, memoryFolder } = filters;
+  return { project, session: null, platform, memoryScope, memoryProject, memoryFolder };
 }
 
 function navigate(hash: string): void {
@@ -76,8 +77,8 @@ export function App() {
   // The Sessions list keeps the last timeline/session scope, so switching back
   // does not reload pages that are still correct.
   const [feedScope, setFeedScope] = useState<FeedScope>(
-    () => scopeForRoute(route, currentFilter, quickFilters.source, quickFilters.memoryScope)
-      ?? { project: currentFilter, session: null, platform: quickFilters.source, memoryScope: quickFilters.memoryScope }
+    () => scopeForRoute(route, currentFilter, quickFilters)
+      ?? { project: currentFilter, session: null, platform: quickFilters.source, ...ALL_MEMORIES }
   );
   const scopeKey = feedScopeKey(feedScope);
   const activeFeedScopeRef = useRef({ key: scopeKey, version: 0 });
@@ -102,7 +103,7 @@ export function App() {
     isLoaded: settingsLoaded, loadError: settingsLoadError, reload: reloadSettings,
   } = useSettings();
   const { preference, setThemePreference } = useTheme();
-  const pagination = usePagination(feedScope.project, feedScope.session, feedScope.platform, feedScope.memoryScope);
+  const pagination = usePagination(feedScope.project, feedScope.session, feedScope.platform, feedScope);
 
   useEffect(() => {
     const onHashChange = () => setRoute(parseViewRoute(window.location.hash));
@@ -111,9 +112,9 @@ export function App() {
   }, []);
 
   useLayoutEffect(() => {
-    const next = scopeForRoute(route, currentFilter, quickFilters.source, quickFilters.memoryScope);
+    const next = scopeForRoute(route, currentFilter, quickFilters);
     if (next) setFeedScope(prev => (feedScopeKey(prev) === feedScopeKey(next) ? prev : next));
-  }, [route, currentFilter, quickFilters.source, quickFilters.memoryScope]);
+  }, [route, currentFilter, quickFilters]);
 
   const refreshCatalog = catalog.refresh;
   useEffect(() => {
@@ -123,7 +124,7 @@ export function App() {
   const matchesScope = useCallback((item: Observation | Summary | UserPrompt) => {
     if (feedScope.platform && item.platform_source !== feedScope.platform) return false;
     if (feedScope.session) return sameSession(sessionRefOf(item), feedScope.session);
-    if (feedScope.memoryScope && memoryScopeOf(item) !== feedScope.memoryScope) return false;
+    if (!matchesSelection(item, feedScope)) return false;
     return !feedScope.project || rowInProject(item, feedScope.project);
   }, [feedScope]);
 
@@ -167,7 +168,11 @@ export function App() {
   const categoryCounts = useMemo(() => countByCategory(feedItems), [feedItems]);
   const changeQuickFilters = (next: MemoryFilters) => {
     if (next.source !== quickFilters.source) setCurrentFilter('');
-    setQuickFilters(next);
+    if (next.source !== quickFilters.source || next.memoryScope !== quickFilters.memoryScope) {
+      setQuickFilters({ ...next, memoryProject: '', memoryFolder: '' });
+    } else if (next.memoryProject !== quickFilters.memoryProject) {
+      setQuickFilters({ ...next, memoryFolder: '' });
+    } else setQuickFilters(next);
   };
   const clearQuickFilters = () => { setQuickFilters(EMPTY_MEMORY_FILTERS); setCurrentFilter(''); };
 
@@ -223,7 +228,7 @@ export function App() {
                 const status = states[row.id] ?? null;
                 // In a scoped page the server has already classified rows before pagination.
                 // A later audit may update validity but must not remove a row from this cursor.
-                const noteStatus = status && feedScope.memoryScope && status.memory_scope !== row.memory_scope
+                const noteStatus = status && feedScope.memoryScope && !matchesSelection({ ...row, noteStatus: status }, feedScope)
                   ? { state: status.state, usable_as_current: status.usable_as_current } : status;
                 return { ...row, noteStatus };
               }));
@@ -261,7 +266,7 @@ export function App() {
         setFeedLoadError(error instanceof Error ? error.message : 'Failed to load more data');
       }
     }
-  }, [feedVersion, feedScope.memoryScope, pagination.observations, pagination.summaries, pagination.prompts]);
+  }, [feedVersion, feedScope, pagination.observations, pagination.summaries, pagination.prompts]);
 
   // One removal path for a deleted row, whether this tab deleted it or another
   // tab did (item_deleted SSE, which also reaches this tab): drop it from the
@@ -357,6 +362,7 @@ export function App() {
         />
       </div>
       {route.view !== 'session' && <QuickFilters value={quickFilters} onChange={changeQuickFilters}
+        sourceProject={currentFilter}
         onClear={clearQuickFilters} counts={categoryCounts}
         matched={route.view === 'sessions' ? visibleSessions.length : filteredFeedItems.length}
         loaded={route.view === 'sessions' ? loadedSessions.length : feedItems.length}
@@ -417,7 +423,10 @@ export function App() {
       <Header
         projects={projects}
         currentFilter={currentFilter}
-        onFilterChange={setCurrentFilter}
+        onFilterChange={project => {
+          setCurrentFilter(project);
+          setQuickFilters(prev => ({ ...prev, source: '', memoryProject: '', memoryFolder: '' }));
+        }}
         isProcessing={isProcessing}
         queueDepth={queueDepth}
         themePreference={preference}
