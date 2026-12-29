@@ -1,0 +1,328 @@
+{
+  "summary": {
+    "empty": {
+      "wall_ms": [
+        2243.474,
+        2304.942
+      ],
+      "request_ms": [
+        376.138,
+        475.962
+      ],
+      "cpu_ms": [
+        539.062,
+        718.75
+      ],
+      "peak_commit_mib": [
+        131.822,
+        132.902
+      ],
+      "request_bytes": [
+        48957.0,
+        48957
+      ],
+      "processes": [
+        7.0,
+        7
+      ]
+    },
+    "agents": {
+      "wall_ms": [
+        2249.374,
+        2312.182
+      ],
+      "request_ms": [
+        385.59,
+        485.294
+      ],
+      "cpu_ms": [
+        476.562,
+        781.25
+      ],
+      "peak_commit_mib": [
+        131.574,
+        132.254
+      ],
+      "request_bytes": [
+        49162.0,
+        49162
+      ],
+      "processes": [
+        7.0,
+        7
+      ]
+    },
+    "rail": {
+      "wall_ms": [
+        2251.751,
+        2299.774
+      ],
+      "request_ms": [
+        887.988,
+        1061.308
+      ],
+      "cpu_ms": [
+        1078.125,
+        1328.125
+      ],
+      "peak_commit_mib": [
+        240.648,
+        241.344
+      ],
+      "request_bytes": [
+        56283.0,
+        56283
+      ],
+      "processes": [
+        11.0,
+        11
+      ]
+    },
+    "bridge": {
+      "wall_ms": [
+        2249.632,
+        2281.029
+      ],
+      "request_ms": [
+        1049.366,
+        1152.88
+      ],
+      "cpu_ms": [
+        1179.688,
+        1265.625
+      ],
+      "peak_commit_mib": [
+        192.598,
+        193.906
+      ],
+      "request_bytes": [
+        49466.0,
+        49466
+      ],
+      "processes": [
+        14.0,
+        14
+      ]
+    },
+    "both": {
+      "wall_ms": [
+        2238.145,
+        2286.895
+      ],
+      "request_ms": [
+        1086.616,
+        1179.792
+      ],
+      "cpu_ms": [
+        1718.75,
+        1953.125
+      ],
+      "peak_commit_mib": [
+        293.461,
+        295.246
+      ],
+      "request_bytes": [
+        56791.0,
+        56791
+      ],
+      "processes": [
+        18.0,
+        18
+      ]
+    },
+    "rail_before": {
+      "wall_ms": [
+        2245.352,
+        2295.92
+      ],
+      "request_ms": [
+        899.574,
+        1074.389
+      ],
+      "cpu_ms": [
+        1031.25,
+        1296.875
+      ],
+      "peak_commit_mib": [
+        241.455,
+        242.609
+      ],
+      "request_bytes": [
+        56290.0,
+        56290
+      ],
+      "processes": [
+        11.0,
+        11
+      ]
+    },
+    "both_before": {
+      "wall_ms": [
+        2252.461,
+        2292.14
+      ],
+      "request_ms": [
+        1114.287,
+        1179.17
+      ],
+      "cpu_ms": [
+        1835.938,
+        2187.5
+      ],
+      "peak_commit_mib": [
+        295.691,
+        296.969
+      ],
+      "request_bytes": [
+        56798.0,
+        56798
+      ],
+      "processes": [
+        18.0,
+        18
+      ]
+    }
+  },
+  "rows": [
+    {"pair":0,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":485.2935000001253,"wall_ms":2312.1820999999727,"cpu_ms":781.25,"peak_commit_mib":130.65234375,"processes":7},
+    {"pair":0,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":873.3045999999831,"wall_ms":2250.738199999887,"cpu_ms":906.25,"peak_commit_mib":243.16015625,"processes":11},
+    {"pair":0,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1116.0644999999931,"wall_ms":2227.3969999998826,"cpu_ms":1734.375,"peak_commit_mib":293.96875,"processes":18},
+    {"pair":0,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1137.4413000000914,"wall_ms":2246.8851000000996,"cpu_ms":2000.0,"peak_commit_mib":295.8359375,"processes":18},
+    {"pair":0,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1081.2418000000434,"wall_ms":2277.962900000148,"cpu_ms":1156.25,"peak_commit_mib":192.5390625,"processes":14},
+    {"pair":0,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":964.1282000000047,"wall_ms":2254.562000000078,"cpu_ms":1046.875,"peak_commit_mib":240.1171875,"processes":11},
+    {"pair":0,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":394.4392999999309,"wall_ms":2245.82909999981,"cpu_ms":437.5,"peak_commit_mib":131.5234375,"processes":7},
+    {"pair":1,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":452.7393000000757,"wall_ms":2250.397199999952,"cpu_ms":796.875,"peak_commit_mib":131.96875,"processes":7},
+    {"pair":1,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":412.94189999985065,"wall_ms":2302.51579999981,"cpu_ms":656.25,"peak_commit_mib":131.6484375,"processes":7},
+    {"pair":1,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1202.902100000074,"wall_ms":2257.262800000035,"cpu_ms":1953.125,"peak_commit_mib":292.62890625,"processes":18},
+    {"pair":1,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1104.0067000001272,"wall_ms":2234.333000000106,"cpu_ms":1859.375,"peak_commit_mib":287.5703125,"processes":18},
+    {"pair":1,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":841.7066999998042,"wall_ms":2249.7578999998495,"cpu_ms":1062.5,"peak_commit_mib":240.8515625,"processes":11},
+    {"pair":1,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":891.2697000000662,"wall_ms":2244.04729999992,"cpu_ms":1031.25,"peak_commit_mib":240.40234375,"processes":11},
+    {"pair":1,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1081.8067000000156,"wall_ms":2205.5391000001237,"cpu_ms":1453.125,"peak_commit_mib":192.21484375,"processes":14},
+    {"pair":2,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":900.3758999999718,"wall_ms":2227.147999999943,"cpu_ms":1187.5,"peak_commit_mib":241.51953125,"processes":11},
+    {"pair":2,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1009.2168999999558,"wall_ms":2250.3549000000476,"cpu_ms":1046.875,"peak_commit_mib":191.78125,"processes":14},
+    {"pair":2,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":833.7530999999672,"wall_ms":2206.94780000008,"cpu_ms":1093.75,"peak_commit_mib":240.71875,"processes":11},
+    {"pair":2,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":365.43249999999716,"wall_ms":2268.0305000001226,"cpu_ms":468.75,"peak_commit_mib":131.75390625,"processes":7},
+    {"pair":2,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":993.2432999999037,"wall_ms":2228.00170000005,"cpu_ms":1718.75,"peak_commit_mib":295.24609375,"processes":18},
+    {"pair":2,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1125.3993999998784,"wall_ms":2260.4667999999037,"cpu_ms":1640.625,"peak_commit_mib":295.59375,"processes":18},
+    {"pair":2,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":420.1576999998906,"wall_ms":2304.9423999998453,"cpu_ms":468.75,"peak_commit_mib":131.8125,"processes":7},
+    {"pair":3,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":417.61769999993703,"wall_ms":2236.0161999999946,"cpu_ms":468.75,"peak_commit_mib":131.05078125,"processes":7},
+    {"pair":3,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1032.0693999999548,"wall_ms":2199.1306999998415,"cpu_ms":1656.25,"peak_commit_mib":293.51953125,"processes":18},
+    {"pair":3,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1064.2824999999903,"wall_ms":2225.8534999998574,"cpu_ms":1921.875,"peak_commit_mib":295.7890625,"processes":18},
+    {"pair":3,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":919.2560999999841,"wall_ms":2270.0973000000886,"cpu_ms":1031.25,"peak_commit_mib":241.6484375,"processes":11},
+    {"pair":3,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":869.2225000002054,"wall_ms":2266.6275999999925,"cpu_ms":937.5,"peak_commit_mib":241.171875,"processes":11},
+    {"pair":3,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1034.9149999999554,"wall_ms":2248.063499999944,"cpu_ms":1187.5,"peak_commit_mib":193.1484375,"processes":14},
+    {"pair":3,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":343.1916999998066,"wall_ms":2228.4932999998546,"cpu_ms":531.25,"peak_commit_mib":132.00390625,"processes":7},
+    {"pair":4,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":375.363200000038,"wall_ms":2233.3955999999944,"cpu_ms":453.125,"peak_commit_mib":129.859375,"processes":7},
+    {"pair":4,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1071.7435999999907,"wall_ms":2249.5001999998294,"cpu_ms":1265.625,"peak_commit_mib":191.87890625,"processes":14},
+    {"pair":4,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1136.8720000000394,"wall_ms":2220.9179999999833,"cpu_ms":1890.625,"peak_commit_mib":292.58203125,"processes":18},
+    {"pair":4,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":970.860200000061,"wall_ms":2238.4555000001,"cpu_ms":1328.125,"peak_commit_mib":238.9375,"processes":11},
+    {"pair":4,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":1141.6271999999026,"wall_ms":2295.9204999999656,"cpu_ms":1421.875,"peak_commit_mib":240.9140625,"processes":11},
+    {"pair":4,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":480.8361000000332,"wall_ms":2312.8902999999355,"cpu_ms":718.75,"peak_commit_mib":131.234375,"processes":7},
+    {"pair":4,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1169.6093000000474,"wall_ms":2254.01039999997,"cpu_ms":2187.5,"peak_commit_mib":296.55078125,"processes":18},
+    {"pair":5,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":480.5658999998741,"wall_ms":2309.015600000066,"cpu_ms":781.25,"peak_commit_mib":130.65625,"processes":7},
+    {"pair":5,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1043.838199999982,"wall_ms":2280.251000000135,"cpu_ms":1734.375,"peak_commit_mib":297.30859375,"processes":18},
+    {"pair":5,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1049.9955000000227,"wall_ms":2228.8116999998238,"cpu_ms":1062.5,"peak_commit_mib":191.6171875,"processes":14},
+    {"pair":5,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":467.7306999999473,"wall_ms":2295.355400000062,"cpu_ms":546.875,"peak_commit_mib":131.7578125,"processes":7},
+    {"pair":5,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":1074.3892000000415,"wall_ms":2287.180100000114,"cpu_ms":1265.625,"peak_commit_mib":241.80078125,"processes":11},
+    {"pair":5,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":1101.1968000000252,"wall_ms":2299.7741000001497,"cpu_ms":1328.125,"peak_commit_mib":240.921875,"processes":11},
+    {"pair":5,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1099.4590000000244,"wall_ms":2286.8945000000167,"cpu_ms":1796.875,"peak_commit_mib":293.40234375,"processes":18},
+    {"pair":6,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":439.7283000000698,"wall_ms":2273.943700000018,"cpu_ms":718.75,"peak_commit_mib":131.92578125,"processes":7},
+    {"pair":6,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":917.3961999999847,"wall_ms":2227.991100000054,"cpu_ms":1109.375,"peak_commit_mib":240.1796875,"processes":11},
+    {"pair":6,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":475.9624000000713,"wall_ms":2234.361300000046,"cpu_ms":562.5,"peak_commit_mib":131.65625,"processes":7},
+    {"pair":6,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1091.2218999999368,"wall_ms":2205.75719999988,"cpu_ms":1125.0,"peak_commit_mib":193.55078125,"processes":14},
+    {"pair":6,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":829.9468000000161,"wall_ms":2215.9090000000106,"cpu_ms":1015.625,"peak_commit_mib":241.2890625,"processes":11},
+    {"pair":6,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1179.792099999986,"wall_ms":2233.8002000001325,"cpu_ms":1796.875,"peak_commit_mib":294.1953125,"processes":18},
+    {"pair":6,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1179.1703999999754,"wall_ms":2292.140300000028,"cpu_ms":2000.0,"peak_commit_mib":295.31640625,"processes":18},
+    {"pair":7,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1046.6940999999679,"wall_ms":2289.6734999999353,"cpu_ms":1203.125,"peak_commit_mib":192.24609375,"processes":14},
+    {"pair":7,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1151.4543999999205,"wall_ms":2284.579899999926,"cpu_ms":2031.25,"peak_commit_mib":293.6484375,"processes":18},
+    {"pair":7,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":386.4977999999155,"wall_ms":2238.7893000000076,"cpu_ms":500.0,"peak_commit_mib":131.890625,"processes":7},
+    {"pair":7,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1165.970600000037,"wall_ms":2281.1169999999947,"cpu_ms":1828.125,"peak_commit_mib":292.6015625,"processes":18},
+    {"pair":7,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":945.8862999999837,"wall_ms":2232.018700000026,"cpu_ms":1109.375,"peak_commit_mib":240.359375,"processes":11},
+    {"pair":7,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":368.86230000004616,"wall_ms":2202.966999999944,"cpu_ms":656.25,"peak_commit_mib":131.48046875,"processes":7},
+    {"pair":7,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":910.0492000000031,"wall_ms":2240.6810000002224,"cpu_ms":1078.125,"peak_commit_mib":239.95703125,"processes":11},
+    {"pair":8,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":1061.3075999999637,"wall_ms":2310.613799999828,"cpu_ms":1250.0,"peak_commit_mib":241.34375,"processes":11},
+    {"pair":8,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":918.5996999999588,"wall_ms":2252.8924000000643,"cpu_ms":1140.625,"peak_commit_mib":241.390625,"processes":11},
+    {"pair":8,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1037.5048000000788,"wall_ms":2248.009400000001,"cpu_ms":1109.375,"peak_commit_mib":193.12109375,"processes":14},
+    {"pair":8,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1092.257600000039,"wall_ms":2246.383200000082,"cpu_ms":1875.0,"peak_commit_mib":293.15234375,"processes":18},
+    {"pair":8,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":429.2875000001004,"wall_ms":2234.8797000001923,"cpu_ms":484.375,"peak_commit_mib":131.0078125,"processes":7},
+    {"pair":8,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":459.27099999994425,"wall_ms":2242.727099999911,"cpu_ms":593.75,"peak_commit_mib":131.4375,"processes":7},
+    {"pair":8,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1135.5614999999943,"wall_ms":2276.4563000000635,"cpu_ms":1953.125,"peak_commit_mib":295.54296875,"processes":18},
+    {"pair":9,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1124.5678000000225,"wall_ms":2232.122200000049,"cpu_ms":1625.0,"peak_commit_mib":293.58203125,"processes":18},
+    {"pair":9,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":507.12829999997666,"wall_ms":2319.920699999784,"cpu_ms":500.0,"peak_commit_mib":131.05859375,"processes":7},
+    {"pair":9,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1160.7627999999295,"wall_ms":2249.763699999903,"cpu_ms":1265.625,"peak_commit_mib":192.6796875,"processes":14},
+    {"pair":9,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":890.6942999999501,"wall_ms":2303.7971999999627,"cpu_ms":984.375,"peak_commit_mib":241.28125,"processes":11},
+    {"pair":9,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":351.5342000000601,"wall_ms":2258.7409999998727,"cpu_ms":390.625,"peak_commit_mib":132.41015625,"processes":7},
+    {"pair":9,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":874.0328999999747,"wall_ms":2260.786699999926,"cpu_ms":968.75,"peak_commit_mib":239.9375,"processes":11},
+    {"pair":9,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":976.4029000000392,"wall_ms":2245.8490999999867,"cpu_ms":1671.875,"peak_commit_mib":292.7265625,"processes":18},
+    {"pair":10,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":853.8260000000264,"wall_ms":2213.306700000203,"cpu_ms":796.875,"peak_commit_mib":241.21484375,"processes":11},
+    {"pair":10,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":382.110799999964,"wall_ms":2235.8509000000595,"cpu_ms":625.0,"peak_commit_mib":132.53515625,"processes":7},
+    {"pair":10,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1080.9748000001491,"wall_ms":2212.783300000183,"cpu_ms":1921.875,"peak_commit_mib":291.94140625,"processes":18},
+    {"pair":10,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":384.6826000001329,"wall_ms":2211.714499999971,"cpu_ms":593.75,"peak_commit_mib":131.359375,"processes":7},
+    {"pair":10,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1047.576700000036,"wall_ms":2253.808299999946,"cpu_ms":1078.125,"peak_commit_mib":193.5703125,"processes":14},
+    {"pair":10,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":841.0615000000234,"wall_ms":2253.744900000129,"cpu_ms":984.375,"peak_commit_mib":239.48828125,"processes":11},
+    {"pair":10,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1125.9365999999318,"wall_ms":2276.1745999998766,"cpu_ms":1656.25,"peak_commit_mib":293.02734375,"processes":18},
+    {"pair":11,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":814.2822999998316,"wall_ms":2184.502199999997,"cpu_ms":906.25,"peak_commit_mib":239.7734375,"processes":11},
+    {"pair":11,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":875.6205999998201,"wall_ms":2232.782099999895,"cpu_ms":1000.0,"peak_commit_mib":241.19140625,"processes":11},
+    {"pair":11,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":965.6026000000111,"wall_ms":2236.2132000000656,"cpu_ms":1640.625,"peak_commit_mib":294.203125,"processes":18},
+    {"pair":11,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":399.3967999999768,"wall_ms":2295.3535999999986,"cpu_ms":765.625,"peak_commit_mib":131.83203125,"processes":7},
+    {"pair":11,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1159.3957000000046,"wall_ms":2294.114699999909,"cpu_ms":1984.375,"peak_commit_mib":294.73828125,"processes":18},
+    {"pair":11,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1096.2185999999292,"wall_ms":2254.266599999937,"cpu_ms":1203.125,"peak_commit_mib":191.49609375,"processes":14},
+    {"pair":11,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":372.5246999999854,"wall_ms":2221.025000000054,"cpu_ms":562.5,"peak_commit_mib":131.7265625,"processes":7},
+    {"pair":12,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":945.1388999998471,"wall_ms":2266.2152999998852,"cpu_ms":1125.0,"peak_commit_mib":240.9140625,"processes":11},
+    {"pair":12,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":391.03229999977884,"wall_ms":2256.1284999999316,"cpu_ms":453.125,"peak_commit_mib":131.04296875,"processes":7},
+    {"pair":12,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1061.2396999999874,"wall_ms":2263.542099999995,"cpu_ms":1468.75,"peak_commit_mib":292.56640625,"processes":18},
+    {"pair":12,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1273.2395000000452,"wall_ms":2321.008099999972,"cpu_ms":1968.75,"peak_commit_mib":296.96875,"processes":18},
+    {"pair":12,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1152.879899999789,"wall_ms":2266.157999999905,"cpu_ms":1265.625,"peak_commit_mib":193.69921875,"processes":14},
+    {"pair":12,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":987.1880999999121,"wall_ms":2286.3623000000644,"cpu_ms":1296.875,"peak_commit_mib":241.90625,"processes":11},
+    {"pair":12,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":370.1653999999053,"wall_ms":2296.4332999999897,"cpu_ms":343.75,"peak_commit_mib":131.765625,"processes":7},
+    {"pair":13,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":366.0674000000199,"wall_ms":2250.6968000000143,"cpu_ms":406.25,"peak_commit_mib":132.46875,"processes":7},
+    {"pair":13,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":898.7723000000187,"wall_ms":2200.8032000001094,"cpu_ms":1015.625,"peak_commit_mib":242.609375,"processes":11},
+    {"pair":13,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1024.7824999999011,"wall_ms":2281.0294999999314,"cpu_ms":1078.125,"peak_commit_mib":192.59375,"processes":14},
+    {"pair":13,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1096.6436999999587,"wall_ms":2269.1319000000476,"cpu_ms":1468.75,"peak_commit_mib":294.25390625,"processes":18},
+    {"pair":13,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":870.6781000000774,"wall_ms":2260.1391000000604,"cpu_ms":906.25,"peak_commit_mib":240.578125,"processes":11},
+    {"pair":13,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":347.1976999999242,"wall_ms":2235.393400000021,"cpu_ms":453.125,"peak_commit_mib":132.08984375,"processes":7},
+    {"pair":13,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1018.9629000001332,"wall_ms":2226.41950000002,"cpu_ms":1625.0,"peak_commit_mib":295.98828125,"processes":18},
+    {"pair":14,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":323.0281000001014,"wall_ms":2232.695700000022,"cpu_ms":390.625,"peak_commit_mib":132.125,"processes":7},
+    {"pair":14,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":808.7199999999939,"wall_ms":2218.3588000000327,"cpu_ms":906.25,"peak_commit_mib":241.9296875,"processes":11},
+    {"pair":14,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":901.942100000042,"wall_ms":2260.7625000000553,"cpu_ms":1125.0,"peak_commit_mib":240.953125,"processes":11},
+    {"pair":14,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1048.7356000001,"wall_ms":2226.3944000001175,"cpu_ms":1046.875,"peak_commit_mib":192.6015625,"processes":14},
+    {"pair":14,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1038.2348000000547,"wall_ms":2235.241500000029,"cpu_ms":1625.0,"peak_commit_mib":294.53125,"processes":18},
+    {"pair":14,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":353.21559999988494,"wall_ms":2248.350999999957,"cpu_ms":437.5,"peak_commit_mib":132.0546875,"processes":7},
+    {"pair":14,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1002.2466999998869,"wall_ms":2244.330699999864,"cpu_ms":1671.875,"peak_commit_mib":295.90625,"processes":18},
+    {"pair":15,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":832.4876000001495,"wall_ms":2211.853900000051,"cpu_ms":1046.875,"peak_commit_mib":241.43359375,"processes":11},
+    {"pair":15,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1057.1341999998367,"wall_ms":2241.4228000000094,"cpu_ms":1812.5,"peak_commit_mib":296.31640625,"processes":18},
+    {"pair":15,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":334.73479999997835,"wall_ms":2239.897300000166,"cpu_ms":562.5,"peak_commit_mib":132.125,"processes":7},
+    {"pair":15,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1038.407799999959,"wall_ms":2214.8176000000603,"cpu_ms":1656.25,"peak_commit_mib":291.75390625,"processes":18},
+    {"pair":15,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1066.0166999998637,"wall_ms":2263.1658000000243,"cpu_ms":1234.375,"peak_commit_mib":192.86328125,"processes":14},
+    {"pair":15,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":980.1534000000629,"wall_ms":2258.3481000001484,"cpu_ms":1109.375,"peak_commit_mib":241.19921875,"processes":11},
+    {"pair":15,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":443.8563000001068,"wall_ms":2251.61879999996,"cpu_ms":625.0,"peak_commit_mib":131.421875,"processes":7},
+    {"pair":16,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":390.9206999999242,"wall_ms":2261.407500000132,"cpu_ms":468.75,"peak_commit_mib":131.26171875,"processes":7},
+    {"pair":16,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":992.2930999998698,"wall_ms":2256.350399999974,"cpu_ms":1140.625,"peak_commit_mib":241.03515625,"processes":11},
+    {"pair":16,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1078.7081000000853,"wall_ms":2265.8148999998957,"cpu_ms":1921.875,"peak_commit_mib":296.2890625,"processes":18},
+    {"pair":16,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":309.41500000017186,"wall_ms":2195.4364000000623,"cpu_ms":359.375,"peak_commit_mib":131.77734375,"processes":7},
+    {"pair":16,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":896.290399999998,"wall_ms":2206.2241999999515,"cpu_ms":1187.5,"peak_commit_mib":192.2578125,"processes":14},
+    {"pair":16,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1009.8835999999665,"wall_ms":2204.953400000022,"cpu_ms":1656.25,"peak_commit_mib":294.00390625,"processes":18},
+    {"pair":16,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":768.1193999999323,"wall_ms":2241.2376999998287,"cpu_ms":781.25,"peak_commit_mib":240.80859375,"processes":11},
+    {"pair":17,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":758.051499999965,"wall_ms":2220.014199999923,"cpu_ms":953.125,"peak_commit_mib":240.94140625,"processes":11},
+    {"pair":17,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":863.845400000173,"wall_ms":2241.4315000000897,"cpu_ms":1250.0,"peak_commit_mib":241.9296875,"processes":11},
+    {"pair":17,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1008.8031000000228,"wall_ms":2237.6925999999457,"cpu_ms":1578.125,"peak_commit_mib":293.0,"processes":18},
+    {"pair":17,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":954.3860999999652,"wall_ms":2216.605899999877,"cpu_ms":1078.125,"peak_commit_mib":194.6796875,"processes":14},
+    {"pair":17,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":328.6078000000998,"wall_ms":2230.8918000001086,"cpu_ms":343.75,"peak_commit_mib":130.54296875,"processes":7},
+    {"pair":17,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1020.204799999874,"wall_ms":2253.6464999998316,"cpu_ms":1656.25,"peak_commit_mib":294.97265625,"processes":18},
+    {"pair":17,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":340.9262000000126,"wall_ms":2244.219900000189,"cpu_ms":531.25,"peak_commit_mib":133.1484375,"processes":7},
+    {"pair":18,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":311.5066000000297,"wall_ms":2233.131200000116,"cpu_ms":578.125,"peak_commit_mib":132.90234375,"processes":7},
+    {"pair":18,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":980.7954000000336,"wall_ms":2238.5982000000695,"cpu_ms":1562.5,"peak_commit_mib":293.8203125,"processes":18},
+    {"pair":18,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":1165.0333999998566,"wall_ms":2251.2764999999035,"cpu_ms":2187.5,"peak_commit_mib":293.72265625,"processes":18},
+    {"pair":18,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":841.6085000001203,"wall_ms":2246.655900000178,"cpu_ms":875.0,"peak_commit_mib":242.31640625,"processes":11},
+    {"pair":18,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":914.7077000000081,"wall_ms":2273.2094000000416,"cpu_ms":1093.75,"peak_commit_mib":240.546875,"processes":11},
+    {"pair":18,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1022.6129000000128,"wall_ms":2230.8002000002034,"cpu_ms":1203.125,"peak_commit_mib":193.90625,"processes":14},
+    {"pair":18,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":353.3749999999145,"wall_ms":2209.7541999999066,"cpu_ms":343.75,"peak_commit_mib":132.25390625,"processes":7},
+    {"pair":19,"arm":"both_before","delivered":[true,true,false],"request_bytes":56798,"request_ms":941.758899999968,"wall_ms":2221.3561000000936,"cpu_ms":1515.625,"peak_commit_mib":296.53125,"processes":18},
+    {"pair":19,"arm":"empty","delivered":[false,false,false],"request_bytes":48957,"request_ms":338.66119999993316,"wall_ms":2215.4330999999274,"cpu_ms":500.0,"peak_commit_mib":132.13671875,"processes":7},
+    {"pair":19,"arm":"agents","delivered":[true,true,false],"request_bytes":49162,"request_ms":382.0130000001427,"wall_ms":2302.350400000023,"cpu_ms":468.75,"peak_commit_mib":132.06640625,"processes":7},
+    {"pair":19,"arm":"rail_before","delivered":[true,false,false],"request_bytes":56290,"request_ms":961.6921000001639,"wall_ms":2240.8141000000796,"cpu_ms":1031.25,"peak_commit_mib":241.83984375,"processes":11},
+    {"pair":19,"arm":"rail","delivered":[true,false,false],"request_bytes":56283,"request_ms":947.5787000001219,"wall_ms":2240.0557999999364,"cpu_ms":1093.75,"peak_commit_mib":240.1953125,"processes":11},
+    {"pair":19,"arm":"both","delivered":[true,true,false],"request_bytes":56791,"request_ms":1116.5563999998085,"wall_ms":2277.408499999865,"cpu_ms":1718.75,"peak_commit_mib":295.625,"processes":18},
+    {"pair":19,"arm":"bridge","delivered":[false,true,false],"request_bytes":49466,"request_ms":1095.6452000000354,"wall_ms":2254.6935999998823,"cpu_ms":1171.875,"peak_commit_mib":192.55078125,"processes":14}
+  ]
+}

@@ -104,7 +104,7 @@ def demo() -> dict:
                     "exact_evidence_verified": store.get(scope, required).content == "identifier=CR-测试-0042\r\n".encode("utf-8")}
 
 
-def parser() -> argparse.ArgumentParser:
+def parser(*, selected_hook: str | None = None) -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="ContextRail local evidence runtime")
     commands = root.add_subparsers(dest="command", required=True)
     from .project_lifecycle import EVENT_TYPES
@@ -144,7 +144,9 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Exit non-zero if any vulnerable host client version is detected",
     )
-    for command in PROJECT_COMMANDS:
+    # Each native event launches a fresh interpreter. Build only the requested
+    # hook's project options, sharing the full parser's validators and defaults.
+    for command in (selected_hook,) if selected_hook else PROJECT_COMMANDS:
         sub = commands.add_parser(command)
         sub.add_argument("--workspace", type=Path, default=Path.cwd())
         sub.add_argument("--config", type=Path)
@@ -1086,7 +1088,9 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    args = parser().parse_args(argv)
+    tokens = sys.argv[1:] if argv is None else argv
+    hook = tokens[0] if tokens and tokens[0] in ("host-hook", "existing-memory-hook") else None
+    args = parser(selected_hook=hook).parse_args(tokens)
     try:
         if args.command == "project-lifecycle":
             from .project_lifecycle import read_project_lifecycle, lifecycle_event_envelope

@@ -8,7 +8,7 @@ from dataclasses import asdict
 
 from .errors import AccessDenied, BudgetExceeded, InvalidRequest
 from .models import Ref, Scope, canonical, integer
-from .store import Store
+from .store import Store, WindowTooLarge
 from .taint import DEFAULT_UNTRUSTED_TAINT, TaintLabel, content_rule_for, is_eligible_for_normal_retrieval
 
 
@@ -291,7 +291,16 @@ class ContextTools:
                 self.scope, ref.name, ref.revision
             ):
                 raise AccessDenied("Quarantined evidence is unavailable for normal retrieval.")
-            artifact = self.store.get(self.scope, ref)
+            try:
+                artifact, base_line = self.store.get_window(
+                    self.scope, ref, with_line=focus is not None and ref.start > 0,
+                    max_bytes=16 << 20 if focus is not None else self.max_read_bytes)
+            except WindowTooLarge as exc:
+                if not forensic_include_quarantined and not is_eligible_for_normal_retrieval(exc.taint):
+                    raise AccessDenied("Quarantined evidence is unavailable for normal retrieval.") from None
+                if focus is not None:
+                    raise InvalidRequest("Focused read input exceeds 16 MiB; request a narrower byte range.") from None
+                raise InvalidRequest("Read exceeds the tool response limit; request a narrower byte range.") from None
             # Also check the verified slice in case trust changed since the metadata lookup.
             if not forensic_include_quarantined and not is_eligible_for_normal_retrieval(artifact.taint):
                 raise AccessDenied("Quarantined evidence is unavailable for normal retrieval.")
@@ -308,9 +317,7 @@ class ContextTools:
                     # Older history maskers accept only a closed set of calm fields.
                     common.pop("lineage")
             if focus is not None:
-                from .focused_read import focused_read, global_line_at
-                if len(artifact.content) > 16 * 1024 * 1024:
-                    raise InvalidRequest("Focused read input exceeds 16 MiB; request a narrower byte range.")
+                from .focused_read import focused_read
                 focus_bytes = arguments.get("focus_bytes")
                 if focus_bytes is not None:
                     integer(focus_bytes, 1)
@@ -318,10 +325,6 @@ class ContextTools:
                         raise InvalidRequest("focus_bytes exceeds the bound reader limit.")
                 effective_max = focus_bytes if focus_bytes is not None else self.max_read_bytes
                 context_lines = arguments.get("context_lines", 2)
-                base_line = 1
-                if ref.start > 0:
-                    prefix = self.store.get(self.scope, Ref(ref.name, ref.revision, 0, ref.start)).content
-                    base_line = global_line_at(prefix, len(prefix))
                 extracted = focused_read(
                     artifact.content,
                     ref,
@@ -332,8 +335,6 @@ class ContextTools:
                     base_line=base_line,
                 )
                 return {**extracted, **common, "encoding": "utf-8"}
-            if len(artifact.content) > self.max_read_bytes:
-                raise InvalidRequest("Read exceeds the tool response limit; request a narrower byte range.")
             try:
                 content = artifact.content.decode("utf-8")
                 encoding = "utf-8"

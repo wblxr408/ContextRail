@@ -123,22 +123,30 @@ class BridgeHookComposition(unittest.TestCase):
         for binding in registry['bindings']:
             binding['hook_bytes'] = 24576
         self.registry.write_text(json.dumps(registry), encoding='utf-8')
-        complete = json.loads(self.consume()['hookSpecificOutput']['additionalContext'])
-        self.assertIn('exactly one business effect', complete['memory']['text'])
-        self.assertFalse(complete['memory']['truncated'])
-        repeated = json.loads(self.consume({**self.payload, 'task_id': 'another-untrusted-task'})['hookSpecificOutput']['additionalContext'])
-        self.assertEqual(repeated['memory']['text'], '')
+        # The task was flushed already. Only Bridge's unacknowledged original
+        # excerpt is due, with the same citation and no repeated task wrapper.
+        complete = self.consume()['hookSpecificOutput']['additionalContext']
+        _, block = complete.split('\n\n', 1)
+        meta, _, excerpt = block.partition('\n')
+        self.assertEqual(json.loads(meta)['readback']['arguments']['identifier'], 'main/current')
+        excerpt = excerpt.strip().strip('…')
+        self.assertGreater(len(excerpt), len(body.split(' 引用')[0]))
+        self.assertEqual(excerpt, body[:len(excerpt)])
+        self.assertEqual(self.consume({**self.payload, 'task_id': 'another-untrusted-task'}), {})
         for notification in range(2):
             with Store(fixture.initial['store']) as store:
                 with store.transaction():
                     store._event(fixture.scope, 'native_compact.pending', client='claude', native_session=self.payload['session_id'])
                     store._event(fixture.scope, 'native_compact.returned', client='claude', native_session=self.payload['session_id'],
                                  source_event='original-compact-1')
-            result = json.loads(self.consume()['hookSpecificOutput']['additionalContext'])
+            output = self.consume()
             if notification == 0:
-                self.assertIn('exactly one business effect', result['memory']['text'])
+                result = json.loads(output['hookSpecificOutput']['additionalContext'])
+                self.assertEqual(result['task']['task_id'], fixture.scope.task)
+                self.assertEqual(result['memory']['text'], complete)
+                self.assertFalse(result['memory']['truncated'])
             else:
-                self.assertEqual(result['memory']['text'], '', 'A replay of one original compaction is still the same generation.')
+                self.assertEqual(output, {}, 'A replay of one original compaction is still the same generation.')
 
 
 if __name__ == '__main__':

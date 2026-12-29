@@ -7,6 +7,7 @@ identity provider, encrypted secrets vault, or OS sandbox.
 
 from contextlib import contextmanager
 from dataclasses import asdict
+import hashlib
 from itertools import chain, islice
 import json
 import math
@@ -228,6 +229,32 @@ CREATE INDEX IF NOT EXISTS artifact_injection_flags_scope_suspicious
 # silently degraded to individual selections.
 SUPPORTED_SNAPSHOT_SCHEMAS = frozenset({"contextrail.snapshot/v1", "contextrail.snapshot/v2"})
 
+_READ_CACHE_BYTES = 8 << 20
+_INLINE_WINDOW_SOURCE = 1 << 20
+_BLOB_BLOCK = 128 << 10
+
+
+class WindowTooLarge(InvalidRequest):
+    """Carry the verified label so the host can enforce access before size errors."""
+
+    def __init__(self, taint: TaintLabel):
+        self.taint = taint
+        super().__init__("Requested byte range exceeds the reader limit.")
+
+
+class _StoreConnection(sqlite3.Connection):
+    """Track the one write path SQLite omits from total_changes."""
+
+    cache_verified_reads = True
+
+    def blobopen(self, table, column, row, /, *, readonly=False, name="main"):
+        blob = super().blobopen(table, column, row, readonly=readonly, name=name)
+        if not readonly:
+            # A writable handle can outlive this call and can mutate repeatedly.
+            # Normal Store writes use SQL, so only raw handle users lose reuse.
+            self.cache_verified_reads = False
+        return blob
+
 
 class Store:
     # Store owns both connections. Suppress indexing's legacy per-instance close hook.
@@ -241,7 +268,7 @@ class Store:
         self.clock = clock
         self.auto_detect_injection = bool(auto_detect_injection)
         self._injection_detector = injection_detector
-        self.db = sqlite3.connect(str(path), timeout=10, isolation_level=None)
+        self.db = sqlite3.connect(str(path), timeout=10, isolation_level=None, factory=_StoreConnection)
         try:
             self.db.row_factory = sqlite3.Row
             self.db.execute("PRAGMA synchronous=FULL")
@@ -317,7 +344,8 @@ class Store:
         reader.clock = clock
         reader.auto_detect_injection = False
         reader._injection_detector = None
-        reader.db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10, isolation_level=None)
+        reader.db = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10,
+                                    isolation_level=None, factory=_StoreConnection)
         try:
             reader.db.row_factory = sqlite3.Row
             reader.db.execute("PRAGMA temp_store=MEMORY")
@@ -479,6 +507,7 @@ class Store:
         self.db.execute("BEGIN DEFERRED")
         # One bounded cache per consistent view. Never carry payloads between requests.
         self._read_cache = {}
+        self._read_generation = self.db.total_changes
         self._read_cache_bytes = 0
         self._read_declassifications = None
         try:
@@ -491,6 +520,13 @@ class Store:
             self._read_cache = None
             self._read_cache_bytes = 0
             self._read_declassifications = None
+
+    def _can_reuse_reads(self) -> bool:
+        # A savepoint rollback does not advance total_changes. Never cache
+        # provisional visibility or grants after the first write in this view.
+        return (getattr(self, "_read_cache", None) is not None and self.db.in_transaction
+                and self._read_generation == self.db.total_changes
+                and getattr(self.db, "cache_verified_reads", False))
 
     def _task(self, scope: Scope) -> sqlite3.Row:
         row = self.db.execute("SELECT * FROM tasks WHERE scope=?", (scope.key,)).fetchone()
@@ -944,7 +980,7 @@ class Store:
     def _declassification_rows(self, scope: Scope, sha256: str) -> list[sqlite3.Row]:
         cache = getattr(self, "_read_declassifications", None)
         cache_key = (scope.key, self.db.total_changes)
-        reading = getattr(self, "_read_cache", None) is not None
+        reading = self._can_reuse_reads()
         if reading and cache is not None and cache[0] == cache_key:
             return cache[1].get(sha256, [])
         grouped: dict[str, list[sqlite3.Row]] = {}
@@ -1007,19 +1043,29 @@ class Store:
         if ref.start > size or (ref.end is not None and ref.end > size):
             raise InvalidRequest("Evidence byte range is outside the artifact.")
 
-    def _slice(self, scope: Scope, row, ref: Ref) -> Artifact:
+    def _slice(self, scope: Scope, row, ref: Ref, *, content: bytes | None = None,
+               max_bytes: int | None = None) -> Artifact:
         if "taint_json" in row.keys():
             label = self._resolve_taint(scope, row["sha256"], row["taint_json"])
         else:
             label = DEFAULT_UNTRUSTED_TAINT
-        return Artifact(ref, row["sha256"], row["size"], row["media_type"], row["content"][ref.start:ref.end], label)
+        end = row["size"] if ref.end is None else ref.end
+        if max_bytes is not None and end - ref.start > max_bytes:
+            raise WindowTooLarge(label)
+        if content is None:
+            content = row["content"][ref.start:ref.end]
+        return Artifact(ref, row["sha256"], row["size"], row["media_type"], content, label)
 
     def _remember(self, key, row):
-        cache = getattr(self, "_read_cache", None)
-        if (cache is not None and len(cache) < 256 and key not in cache
-                and self._read_cache_bytes + row["size"] <= 8 * 1024 * 1024):
+        if not self._can_reuse_reads():
+            return
+        cache = self._read_cache
+        # A streamed row retains verified metadata only and still costs one slot.
+        retained = row["size"] if row["content"] is not None else 0
+        if (len(cache) < 256 and key not in cache
+                and self._read_cache_bytes + retained <= _READ_CACHE_BYTES):
             cache[key] = row
-            self._read_cache_bytes += row["size"]
+            self._read_cache_bytes += retained
 
     @contextmanager
     def _snapshot_view(self, scope, sid, requested, optional_limit):
@@ -1071,20 +1117,104 @@ class Store:
         return self.get(scope, ref)
 
     def get(self, scope: Scope, ref: Ref) -> Artifact:
+        return self.get_window(scope, ref)[0]
+
+    def get_window(self, scope: Scope, ref: Ref, *, with_line: bool = False,
+                   max_bytes: int | None = None) -> tuple[Artifact, int]:
+        """Read a verified range, optionally computing its 1-based starting line."""
+        if max_bytes is not None:
+            integer(max_bytes, 1)
         self._task(scope)
         key = (scope.key, ref.name, ref.revision, self.db.total_changes)
-        cache = getattr(self, "_read_cache", None) if self.db.in_transaction else None
-        row = cache.get(key) if cache is not None else None
+        row = self._read_cache.get(key) if self._can_reuse_reads() else None
+        verified = row is not None
         if row is None:
+            inline = _READ_CACHE_BYTES if not ref.start and ref.end is None else _INLINE_WINDOW_SOURCE
+            # Use the same SELECT to route oversized ranges into verification
+            # without bringing the entire source into Python first.
+            if max_bytes is not None:
+                if ref.end is None:
+                    inline = min(inline, ref.start + max_bytes)
+                elif ref.end - ref.start > max_bytes:
+                    inline = 0
             row = self.db.execute(
-                "SELECT a.*,b.content FROM artifacts a LEFT JOIN blobs b ON a.scope=b.scope AND a.sha256=b.sha256 "
-                "WHERE a.scope=? AND a.name=? AND a.revision=?", key[:3]).fetchone()
+                "SELECT a.*,b.rowid AS blob_id,CASE WHEN a.size<=? THEN b.content END AS content "
+                "FROM artifacts a LEFT JOIN blobs b ON a.scope=b.scope AND a.sha256=b.sha256 "
+                "WHERE a.scope=? AND a.name=? AND a.revision=?", (inline, *key[:3])).fetchone()
+        if row is None or row["content"] is None:
+            self._check_available(row)
+            if row["blob_id"] is None:
+                raise IntegrityError("Artifact integrity check failed.")
+            if not self.db.in_transaction:
+                # Rebind the rowid inside the snapshot. In autocommit another
+                # connection could have replaced the row after the first SELECT.
+                with self.read_transaction():
+                    return self.get_window(scope, ref, with_line=with_line, max_bytes=max_bytes)
+            value = self._stream_window(scope, row, ref, with_line, verified, max_bytes)
+            if not verified:
+                self._remember(key, row)
+            return value
+        if verified:
+            self._check_available(row)
+        else:
             self._verify_row(row)
             self._remember(key, row)
-        else:
-            self._check_available(row)
         self._check_range(ref, row["size"])
-        return self._slice(scope, row, ref)
+        artifact = self._slice(scope, row, ref, max_bytes=max_bytes)
+        line = 1
+        if with_line and ref.start:
+            from .focused_read import global_line_at
+            line = global_line_at(row["content"], ref.start)
+        return artifact, line
+
+    def _stream_window(self, scope: Scope, row: sqlite3.Row, ref: Ref,
+                       with_line: bool, verified: bool, max_bytes: int | None) -> tuple[Artifact, int]:
+        """Verify the whole source once, retaining only the caller's slice.
+
+        Reuse verification only under the enclosing read transaction and its
+        change counter. Always resolve live grants and expiry on each request.
+        """
+        size = row["size"]
+        end = size if ref.end is None else ref.end
+        # Invalid and over-budget ranges must still fail closed on corruption.
+        fits = ref.start <= end <= size and (max_bytes is None or end - ref.start <= max_bytes)
+        start, stop = (ref.start, end) if fits else (0, 0)
+        line = 1
+        if with_line and start:
+            from .focused_read import global_line_at
+        checksum = None if verified else hashlib.sha256()
+        with self.db.blobopen("blobs", "content", row["blob_id"], readonly=True) as blob:
+            if len(blob) != size:
+                raise IntegrityError("Artifact integrity check failed.")
+            last_cr = False
+            if verified and not with_line:
+                blob.seek(start)
+            else:
+                remaining = start
+                while remaining:
+                    chunk = blob.read(min(_BLOB_BLOCK, remaining))
+                    if checksum is not None:
+                        checksum.update(chunk)
+                    if with_line:
+                        line += global_line_at(chunk, len(chunk)) - 1
+                        if last_cr and chunk.startswith(b"\n"):
+                            line -= 1
+                        last_cr = chunk.endswith(b"\r")
+                    remaining -= len(chunk)
+                    del chunk
+            content = blob.read(stop - start)
+            # The selected range can begin on the LF half of a CRLF.
+            if last_cr and (content.startswith(b"\n") or (not content and start < size and blob[start] == 10)):
+                line -= 1
+            if checksum is not None:
+                checksum.update(content)
+                while tail := blob.read(_BLOB_BLOCK):
+                    checksum.update(tail)
+                    del tail
+                if checksum.hexdigest() != row["sha256"]:
+                    raise IntegrityError("Artifact integrity check failed.")
+        self._check_range(ref, size)
+        return self._slice(scope, row, ref, content=content, max_bytes=max_bytes), line
 
     def _revision_rows(self, scope, revisions, *, sid: str | None = None):
         """Stream one row per requested revision, including missing heads and missing blobs."""

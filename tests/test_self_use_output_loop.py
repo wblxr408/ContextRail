@@ -250,6 +250,9 @@ class OutputLoopTests(unittest.TestCase):
         with Store(initialized["store"]) as store:
             original = store.put(scope, lease, "proof", "原始\r\n🙂".encode(), expected_revision=0)
             updated = store.put(scope, lease, "proof", b"updated", expected_revision=1)
+            prefix = b"\xff" + b"x" * (8 << 20) + b"\r\n"
+            marker = "ticket9012 已确认\r\n"
+            large = store.put(scope, lease, "large", prefix + marker.encode(), expected_revision=0)
             second = store.put(scope, lease, "second", b"second artifact", expected_revision=0)
             snapshot = store.snapshot(scope, lease, (Selection(updated), Selection(second)))
             foreign = Scope(scope.tenant, scope.project, scope.branch, "foreign")
@@ -267,9 +270,24 @@ class OutputLoopTests(unittest.TestCase):
                         self.assertEqual(response.isError, error)
                         return json.loads(response.content[0].text)
                     listing = await client.list_tools()
-                    self.assertTrue(all(tool.annotations.readOnlyHint for tool in listing.tools))
+                    # The question mode of context.query can contact a model and
+                    # record usage. Ordinary evidence readers remain read-only.
+                    self.assertIn("context.query", {tool.name for tool in listing.tools})
+                    for tool in listing.tools:
+                        hints = tool.annotations.model_dump(by_alias=True)
+                        self.assertIs(hints["readOnlyHint"], tool.name != "context.query", tool.name)
+                        self.assertIs(hints["idempotentHint"], tool.name != "context.query", tool.name)
+                        self.assertIs(hints["destructiveHint"], False, tool.name)
+                        self.assertIs(hints["openWorldHint"], tool.name in {
+                            "context.query", "context.organization_rule"}, tool.name)
                     read = await call("context.get", asdict(original))
                     self.assertEqual(read["content"], "原始\r\n🙂")
+                    focused = await call("context.get", dict(asdict(large), start=len(prefix) - 1,
+                                                             focus="ticket9012", context_lines=0))
+                    item, = focused["excerpts"]
+                    self.assertEqual((item["line_start"], item["line_end"], item["text"]), (2, 2, marker))
+                    exact = await call("context.get", item["ref"])
+                    self.assertEqual((item["ref"]["start"], exact["content"]), (len(prefix), marker))
                     live = await call("context.get", {**captured["stdout"]["ref"],
                                                       "start": len(observed.stdout) - len(b"TAIL-live-7429\r\n")})
                     self.assertEqual(live["content"], "TAIL-live-7429\r\n")

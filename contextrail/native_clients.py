@@ -515,18 +515,19 @@ def host_hook(path, client, payload, *, native_memory=False):
         return {}
     memory = (binding and binding.get("memory")) or registry.get("memory")
     memory_payload = dict(payload)
-    if binding:
+    # Only a composed memory hook consumes the trusted generation override.
+    # The task path still checks its own generation against the refreshed snapshot.
+    if binding and memory is not None and not native_memory:
         memory_payload['cwd'] = str(cwd)
         scope = Scope(**binding['scope'])
         # The trusted binding owns task identity. A compact event starts a new
         # delivery generation even when the client reuses the native session.
         if Path(binding['store']).is_file():
             with Store(binding['store']) as store:
-                row = store.db.execute("SELECT json_extract(metadata,'$.source_event') FROM events WHERE scope=? AND kind='native_compact.returned' "
-                    "AND json_extract(metadata,'$.client')=? AND json_extract(metadata,'$.native_session')=? ORDER BY sequence DESC LIMIT 1",
-                    (scope.key, client, payload['session_id'])).fetchone()
+                generation = _generation(store, scope, client, payload['session_id'])
             memory_payload['task_id'] = scope.task
-            memory_payload['context_generation'] = [binding['base_snapshot'], binding['owner']['epoch'], row[0] if row else 0]
+            memory_payload['context_generation'] = [binding['base_snapshot'], binding['owner']['epoch'],
+                                                    generation if generation is not None else 0]
     original, memory_status = ({}, "provided_by_existing_native_hook_not_observed") if native_memory else _memory_hook(memory, memory_payload)
     if not binding or original.get("decision") == "block" or original.get("continue") is False:
         return original

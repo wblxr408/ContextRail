@@ -1,5 +1,7 @@
 # ContextRail
 
+[原生客户端对照与优化实测](research/native-comparison-20261229/README.md)涵盖 Windows Codex、分段回读、LongMemEval-S 500 题和可选会话索引。大原件小窗口回读的峰值内存与时延下降，组合 Hook 的首次请求仍慢于原生项目说明。
+
 [2026-12-12 审计修复与验证](docs/audit-repair-2026-12-12.md)列出简报、问询、回执、恢复、计量及 UI 的行为变化和测量条件。
 
 [CoEvo-Mem 任务记忆](COEVO_MEMORY.md)提供按任务反馈学习的检索路由、记忆图与 CLI/MCP 接口。
