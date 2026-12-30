@@ -218,6 +218,8 @@ class ResidentHooks(unittest.TestCase):
         inputs=['./native-hook/main.go']
         if (APP.parent/'native-hook/mcp.go').is_file():
             inputs.append('./native-hook/mcp.go')
+        if (APP.parent/'native-hook/stdio.go').is_file():
+            inputs.append('./native-hook/stdio.go')
         subprocess.run(['go','build','-trimpath','-o',binary,*inputs],
                        cwd=APP.parent,check=True,timeout=90)
         files = {'codex':users/'.codex/hooks.json','claude':users/'.claude/settings.json'}

@@ -152,6 +152,11 @@ def state_for(tools):
     return tools._query_state
 
 
+def navigation(ref):
+    return {'details':{'tool':'context.history_details','arguments':{'refs':[ref]}},
+            'neighborhood':{'tool':'context.history_neighborhood','arguments':{'ref':ref}}}
+
+
 def bound_sources(tools):
     value=getattr(tools,'query_binding',None)
     if isinstance(value,QueryBinding):
@@ -345,11 +350,16 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
     offsets={source:offsets[source] for source in active}
     unique=list(dict.fromkeys(queries));request_id='query-'+uuid4().hex
     historical = view == 'timeline' or since is not None or until is not None
-    lifecycle = lifecycle_cache_token(binding.memory_home, binding.workspace) if binding and binding.memory_home else None
+    # Historical events need no pre-dispatch suppression. For a single event
+    # reader, take the initial lifecycle token from that same SQLite snapshot.
+    event_snapshot = bool(active == ['events'] and binding and binding.memory_home and binding.native_sessions)
+    lifecycle = None
+    if not event_snapshot and binding and binding.memory_home:
+        lifecycle = lifecycle_cache_token(binding.memory_home, binding.workspace)
     def suppressed(source):
         return (lifecycle and lifecycle[1] in INACTIVE and not historical
                 and source in ('task', 'memory'))
-    config_key=repr(binding);options=(view,tuple(limits.items()),tuple(offsets.items()),source_bytes,since,until,config_key,tools.scope.key,_full_memory,lifecycle)
+    common_options=(view,tuple(limits.items()),tuple(offsets.items()),source_bytes,since,until,repr(binding),tools.scope.key,_full_memory)
     groups={source:{} for source in active}
     control=QueryControl(deadline)
     results_lock=threading.Lock()
@@ -360,6 +370,7 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                 groups[source].setdefault(text, value)
 
     def group(source, task_tools=None):
+        nonlocal lifecycle
         db=None;memory=None;revision=None;materials=None
         full=source=='memory' and _full_memory
         adaptive_left=2
@@ -368,11 +379,12 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                 return
             if source=='events':
                 db=connect_events(binding,min(deadline,time.monotonic()+4));revision=event_revision(db,binding)
-                event_cache = {} if refresh else {
-                    text: state.get((source,canonical(revision),text,options,True)) for text in unique
-                }
-                pending = [text for text in unique if event_cache.get(text) is None]
-                batch = None
+                if event_snapshot:
+                    token=lifecycle_cache_token(binding.memory_home, binding.workspace, snapshot=db)
+                    with results_lock:
+                        if control.expired():
+                            return
+                        lifecycle=token
             elif source=='memory':
                 memory=ExistingMemory(binding,control);revision=memory.revision(deadline)
             elif source in {'documents','native_memory'}:
@@ -381,6 +393,13 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                 materials=reader(binding,source_deadline)
                 revision=materials.revision
             else:revision=task_revision(task_tools)
+            options=(*common_options,lifecycle)
+            if source=='events':
+                event_cache = {} if refresh else {
+                    text: state.get((source,canonical(revision),text,options,True)) for text in unique
+                }
+                pending = [text for text in unique if event_cache.get(text) is None]
+                batch = None
             for text in unique:
                 if control.expired():
                     break
@@ -488,11 +507,12 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                 groups[source].setdefault(text,_failure(code))
     if 'task' in groups:
         _live_task_hits(tools,groups['task'])
-    if lifecycle is not None:
+    options=(*common_options,lifecycle)
+    if lifecycle is not None or event_snapshot:
         # A committed change while a slower source was running invalidates
         # even pages obtained from a previously valid reader cache.
         latest = lifecycle_cache_token(binding.memory_home, binding.workspace)
-        changed = latest != lifecycle
+        changed = lifecycle is not None and latest != lifecycle
         lifecycle = latest
         for source in active:
             if suppressed(source):
@@ -561,7 +581,6 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                     hit.pop(key,None)
                 if hit['origin']=='task':
                     hit['title']=hit['ref']['name']
-            from .file_history import navigation
             if hit['origin'] in {'documents','native_memory'}:
                 hit['navigation']={'details':{'tool':'context.material_get','arguments':{'ref':hit['ref']}}}
             elif hit['origin']!='task' or explain:

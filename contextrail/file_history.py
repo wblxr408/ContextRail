@@ -12,7 +12,7 @@ import time
 
 from .claude_mem import invoke
 from .errors import AccessDenied, BudgetExceeded, InvalidRequest, RailError
-from .federation import bound_sources
+from .federation import bound_sources, navigation
 from .models import Ref, Scope, Lease, canonical, integer
 from .native_paths import native_path
 from .source_events import workspace_key
@@ -58,11 +58,6 @@ def _bounded(value,budget):
             value['entries'].pop();value['truncated']=True
         else:raise BudgetExceeded('File history references exceed the response budget.')
     return value
-
-
-def navigation(ref):
-    return {'details':{'tool':'context.history_details','arguments':{'refs':[ref]}},
-        'neighborhood':{'tool':'context.history_neighborhood','arguments':{'ref':ref}}}
 
 
 def file_history(tools,file,*,budget=8192,limit=20,_resident=False):

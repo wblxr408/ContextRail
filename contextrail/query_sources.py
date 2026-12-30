@@ -198,25 +198,40 @@ def _event_rows(db, binding, selected, columns):
     return db.execute(sql, [*ids, *args])
 
 
-def _rank_dialogue(db, binding, rows, query, turn_counts):
+def _message_rows(db, binding, rows):
+    """Fetch the bounded rank set when the shared scan exceeded its retention cap."""
+    columns = """n.role,CASE WHEN n.event_type IN ('user.message','assistant.message','assistant.final')
+                 THEN s.content END AS body"""
+    for seq, role, body in _event_rows(db, binding, rows, columns):
+        if body is not None:
+            yield seq, role, json.loads(body)["final"]
+
+
+def _rank_dialogue(db, binding, rows, query, batch):
     """Rerank already matched message bodies, preserving other events' positions."""
     from .session_retrieval import SessionIndex
 
-    columns = """n.role,CASE WHEN n.event_type IN ('user.message','assistant.message','assistant.final')
-                 THEN s.content END AS body"""
-    by_seq = {}
-    for seq, role, body in _event_rows(db, binding, rows, columns):
-        if body is None:
-            continue
-        content = json.loads(body)["final"]
-        if not isinstance(content, dict) or not isinstance(content.get("text"), str):
-            continue
-        by_seq[seq] = [{"role": role, "content": content["text"]}]
-    if len(by_seq) < 2:
+    by_seq = batch.messages
+    if by_seq is None:
+        by_seq = {seq: {"role": role, "content": data["text"]}
+                  for seq, role, data in _message_rows(db, binding, rows)
+                  if isinstance(data, dict) and isinstance(data.get("text"), str)}
+    positions, messages = [], []
+    for i, (_, seq, _) in enumerate(rows):
+        record = by_seq.get(seq)
+        if isinstance(record, tuple):
+            # Replace the raw projection in place. Overlapping result sets
+            # reuse the decoded turn but recompute their own positions.
+            role, raw = record
+            text = json.loads(raw).get('text')
+            record = {"role": role, "content": text} if isinstance(text, str) else None
+            by_seq[seq] = record
+        if record is not None:
+            positions.append(i)
+            messages.append([record])
+    if len(messages) < 2:
         return False
-    positions = [i for i, (_, seq, _) in enumerate(rows) if seq in by_seq]
-    messages = [by_seq[rows[i][1]] for i in positions]
-    ranked = SessionIndex.rank_once(messages, query, limit=len(messages), turn_counts=turn_counts)
+    ranked = SessionIndex.rank_once(messages, query, limit=len(messages), turn_counts=batch.turn_counts)
     if not ranked:
         return False
     # SQL also matches substrings and JSON fields. Retain those candidates
@@ -244,10 +259,11 @@ class _EventBatch:
     matches: dict
     oversized: int = 0
     turn_counts: object = None
+    messages: dict | None = None
 
 
 def event_candidates(db, binding, queries, limit, offset, view, since=None, until=None, expired=None):
-    """Scan the authorized snapshot once. Keep only bounded numeric keys per query."""
+    """Scan once. Retain only bounded keys and one shared, bounded dialogue view."""
     matches = {q: _EventMatches(tuple(t for t in _terms(q) if len(t.encode('utf-8')) <= 512)[:16])
                for q in queries}
     active = [item for item in matches.values() if item.terms]
@@ -260,13 +276,20 @@ def event_candidates(db, binding, queries, limit, offset, view, since=None, unti
     low, high = db.execute('SELECT julianday(?), julianday(?)', (since, until)).fetchone()
     stamp = "julianday(json_extract(n.metadata,'$.occurred_at'))" if dated or not relevance else 'NULL'
     size = 'length(CAST(s.content AS BLOB))+length(CAST(n.metadata AS BLOB))' if relevance else '0'
+    # Keep JSON objects only. A scalar containing JSON-looking text must
+    # never be interpreted as a nested message or contribute ranking tokens.
+    role = """CASE WHEN n.event_type IN ('user.message','assistant.message','assistant.final')
+                   AND length(CAST(s.content AS BLOB))<=1048576
+                   THEN CASE WHEN json_type(s.content,'$.final')='object' THEN n.role END END""" if relevance else 'NULL'
     # Retain SQLite's JSON representation (including field names), Julian time
     # comparisons and character limit. Never parse an excluded oversized body.
     rows = db.execute(f"""SELECT n.sequence, {stamp}, {size}, length(s.content)>4194304,
-                          CASE WHEN length(s.content)<=4194304 THEN json_extract(s.content,'$.final') END
+                          CASE WHEN length(s.content)<=4194304 THEN json_extract(s.content,'$.final') END, {role}
                           FROM normalized_events n JOIN source_events s ON s.id=n.event_id WHERE {where}""", args)
     oversized = 0
-    for seq, at, nbytes, excluded, body in rows:
+    messages = {} if relevance else None
+    room = 1_048_576
+    for seq, at, nbytes, excluded, body, speaker in rows:
         if expired and expired():
             raise SourceFailure('deadline_exceeded')
         if excluded:
@@ -282,11 +305,17 @@ def event_candidates(db, binding, queries, limit, offset, view, since=None, unti
                 continue
             item.total += 1
             item.size += nbytes
+            if messages is not None and speaker is not None and seq not in messages:
+                room -= nbytes
+                if room < 0 or len(messages) >= 256:
+                    messages = None
+                else:
+                    messages[seq] = (speaker, body)
             # Highest key wins. Dates sort earliest first, with missing times last.
             key = (score, seq) if relevance else (at is not None, -(at or 0), -seq)
             push = heappush if len(item.best) < capacity else heappushpop
             push(item.best, (key, seq, score))
-    batch = _EventBatch(matches, oversized)
+    batch = _EventBatch(matches, oversized, messages=messages)
     if sum(item.rerank(view) for item in active) > 1:
         from .session_retrieval import TurnCounts
         batch.turn_counts = TurnCounts()
@@ -307,7 +336,7 @@ def events_search(db,binding,query,limit,offset,view,since=None,until=None,*,bat
     rerank = item.rerank(view)
     selected = sorted(item.best, reverse=True)
     ranking = 'matched_lexical_terms' if relevance else 'matching_events_by_occurrence'
-    if rerank and _rank_dialogue(db, binding, selected, query, batch.turn_counts):
+    if rerank and _rank_dialogue(db, binding, selected, query, batch):
         ranking = 'matched_lexical_terms_with_message_reranking'
     selected = selected[offset:offset+limit]
     rows = []

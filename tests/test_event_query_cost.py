@@ -43,7 +43,18 @@ class Events(unittest.TestCase):
         self.db.commit()
         connect = sqlite3.connect
         ticks = []
+        self.body_rows = 0
+        self.source_opens = 0
+        def counted_row(cursor, row):
+            if any(isinstance(value,str) and 'batchmarker' in value for value in row):
+                self.body_rows += 1
+            return sqlite3.Row(cursor,row)
         class Counted(sqlite3.Connection):
+            def __setattr__(self,name,value):
+                if name == 'row_factory' and value is sqlite3.Row:
+                    value = counted_row
+                return super().__setattr__(name,value)
+
             def set_progress_handler(self, fn, n):
                 if fn is None:
                     return super().set_progress_handler(None,0)
@@ -53,6 +64,7 @@ class Events(unittest.TestCase):
                 super().set_progress_handler(step,100)
         def instrument(*args, **kwargs):
             if 'state.sqlite' in str(args[0]):
+                self.source_opens += 1
                 kwargs['factory'] = Counted
             return connect(*args,**kwargs)
         with patch.object(sqlite3,'connect',instrument):
@@ -74,7 +86,37 @@ class Events(unittest.TestCase):
         ref=hit['ref']
         actual=get_event(self.db,ref['workspace'],ref['client'],ref['native_session'],ref['event_id'])
         self.assertIn('Straße',json.dumps(actual,ensure_ascii=False))
+        action = hit['navigation']['details']
+        detail = self.tools.call(action['tool'],action['arguments'])
+        self.assertEqual(detail['items'][0]['data'],actual)
         self.assertLess(steps,5000)
+
+    def test_event_scan_and_initial_lifecycle_check_share_a_snapshot(self):
+        self.event('bound','scope checkpoint')
+        rows,_=self.ask('checkpoint')
+        self.assertEqual(rows[0]['hits'][0]['id'],'bound')
+        self.assertEqual(self.source_opens,2)  # One snapshot, one fresh delivery check.
+
+    def test_concurrent_knowledge_change_prevents_stale_delivery_and_reuse(self):
+        from contextrail import federation
+        self.db.execute('PRAGMA journal_mode=WAL')
+        self.db.execute('CREATE TABLE knowledge_assertion_revisions(sequence INTEGER PRIMARY KEY)')
+        self.event('bound','scope checkpoint')
+        self.db.commit()
+        scan = federation.event_candidates
+        def changed(*args,**kwargs):
+            batch=scan(*args,**kwargs)
+            with closing(sqlite3.connect(self.home/'state.sqlite')) as writer, writer:
+                writer.execute('INSERT INTO knowledge_assertion_revisions VALUES(1)')
+            return batch
+        with patch.object(federation,'event_candidates',changed):
+            reply = self.tools.call('context.query',dict(queries=['checkpoint'],sources=['events'],budget=65536))
+        item=reply['queries'][0]
+        self.assertEqual(item['hits'],[])
+        self.assertEqual(item['sources']['events']['error']['code'],'bridge_revision_changed')
+        refreshed,_=self.ask('checkpoint')
+        self.assertFalse(refreshed[0]['sources']['events']['cache_hit'])
+        self.assertEqual(refreshed[0]['hits'][0]['id'],'bound')
 
     def test_batch_queries_share_the_authorized_scan(self):
         for i in range(1600):
@@ -123,6 +165,66 @@ class Events(unittest.TestCase):
         revised,_=self.ask('alpha',limits={'events':6},source_bytes=16384)
         self.assertEqual(revised[0]['sources']['events']['total'],12)
         self.assertNotEqual(initial[0]['sources']['events']['revision'],revised[0]['sources']['events']['revision'])
+
+    def test_cold_ranking_only_rereads_the_visible_page(self):
+        for i in range(64):
+            self.event('item-'+str(i),'batchmarker '+str(i),message=True)
+        self.event('strong','batchmarker '*5,message=True)
+        self.event('tool','batchmarker')
+        items,_=self.ask('batchmarker',limits={'events':3})
+        self.assertEqual([hit['id'] for hit in items[0]['hits']],['tool','strong','item-63'])
+        self.assertEqual(items[0]['sources']['events']['total'],66)
+        self.assertLessEqual(self.body_rows,66+3)
+
+    def test_repeated_multilingual_instructions_share_one_tokenization_per_turn_batch(self):
+        from contextrail.session_retrieval import _tokens
+        prefix='Ticket workflows 复核发票与账簿 票据\n' * 60
+        for i in range(24):
+            self.event('message-'+str(i),prefix+'unique-'+str(i),message=True)
+        self.event('short','books 发票',message=True)
+        with patch('contextrail.session_retrieval._tokens',wraps=_tokens) as tokenizer:
+            items,_=self.ask('发票')
+        self.assertEqual(items[0]['sources']['events']['total'],25)
+        self.assertEqual(items[0]['hits'][0]['id'],'message-23')
+        self.assertLess(sum(len(call.args[0]) for call in tokenizer.call_args_list),len(prefix)*8)
+
+    def test_overlapping_rankings_decode_each_message_once(self):
+        for i in range(16):
+            self.event('chat-'+str(i),'decode-ticket '+str(i)+' coffee 茶叶',message=True)
+        decoded=[]
+        load=json.loads
+        def observe(*args,**kwargs):
+            result=load(*args,**kwargs)
+            if isinstance(result,dict) and str(result.get('text','')).startswith('decode-ticket '):
+                decoded.append(result['text'])
+            return result
+        with patch.object(json,'loads',observe):
+            items,_=self.ask('coffee','茶叶',refresh=True)
+        self.assertEqual([item['sources']['events']['total'] for item in items],[16,16])
+        self.assertEqual(len(decoded),16)
+
+    def test_scalar_json_lookalikes_are_matches_but_do_not_change_dialogue_order(self):
+        self.event('real','topic',message=True)
+        self.event('scalar','placeholder',message=True)
+        self.db.execute('UPDATE source_events SET content=? WHERE id=?',
+                        (json.dumps({'final':json.dumps({'text':'topic'})}),'scalar'))
+        items,_=self.ask('topic')
+        self.assertEqual([hit['id'] for hit in items[0]['hits']],['scalar','real'])
+        self.assertEqual(items[0]['sources']['events']['coverage']['ranking'],'matched_lexical_terms')
+
+    def test_union_above_memory_limit_keeps_each_complete_ranking(self):
+        for word in ('coffee','tickets'):
+            for i in range(145):
+                self.event(word+str(i),word+' news '+str(i),message=True)
+            self.event(word+'-last',word+' extra '+('long '*40),message=True)
+        def pages(*words):
+            items,_=self.ask(*words,refresh=True,limits={'events':4},offsets={'events':2})
+            for item in items:
+                self.assertEqual(item['sources']['events']['total'],146)
+                self.assertEqual(item['sources']['events']['coverage']['ranking'],
+                                 'matched_lexical_terms_with_message_reranking')
+            return [[hit['ref'] for hit in item['hits']] for item in items]
+        self.assertEqual(pages('coffee','tickets'),pages('coffee')+pages('tickets'))
 
     def test_overlapping_questions_share_message_analysis_but_have_independent_rankings(self):
         from contextrail.session_retrieval import _tokens

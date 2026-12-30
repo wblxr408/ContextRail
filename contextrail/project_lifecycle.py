@@ -1,5 +1,5 @@
 """Bridge-owned project visibility and explicit, local Rail operator events."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import datetime, timezone
 import json
 import ntpath
@@ -82,12 +82,17 @@ def _sequence(db, table):
     return int(db.execute(f'SELECT max({column}) FROM {table}').fetchone()[0] or 0)
 
 
-def _snapshot(memory_home, workspace, timeout, *, knowledge):
+def _snapshot(memory_home, workspace, timeout, *, knowledge, snapshot=None):
     try:
-        uri = (Path(memory_home) / 'state.sqlite').absolute().as_uri() + '?mode=ro'
-        with closing(sqlite3.connect(uri, uri=True, timeout=timeout)) as db:
-            db.row_factory = sqlite3.Row
-            db.execute('BEGIN')
+        if snapshot is None:
+            uri = (Path(memory_home) / 'state.sqlite').absolute().as_uri() + '?mode=ro'
+            connection = closing(sqlite3.connect(uri, uri=True, timeout=timeout))
+        else:
+            connection = nullcontext(snapshot)
+        with connection as db:
+            if snapshot is None:
+                db.row_factory = sqlite3.Row
+                db.execute('BEGIN')
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
             status = _lookup(db, tables, workspace)
             revisions = tuple(_sequence(db, t) if t in tables else 0 for t in _KNOWLEDGE) if knowledge else ()
@@ -104,9 +109,9 @@ def read_project_lifecycle(memory_home, workspace, *, timeout=1.0):
     return _snapshot(memory_home, workspace, timeout, knowledge=False)[0]
 
 
-def lifecycle_cache_token(memory_home, workspace):
-    """One consistent read, without spending the source deadline waiting on a writer."""
-    status, revisions = _snapshot(memory_home, workspace, 0, knowledge=True)
+def lifecycle_cache_token(memory_home, workspace, *, snapshot=None):
+    """Use an owned read transaction for admission or open a fresh view for delivery."""
+    status, revisions = _snapshot(memory_home, workspace, 0, knowledge=True, snapshot=snapshot)
     return (status['project_id'], status['state'], status['lifecycle_revision'], *revisions)
 
 

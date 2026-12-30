@@ -5,6 +5,7 @@ Store nor consults hidden metadata. Drop it on scope/revision changes. The
 caller must still obtain any original evidence through the authorized reader.
 """
 from collections import Counter, defaultdict
+from itertools import chain
 import math
 import re
 from struct import Struct
@@ -81,6 +82,53 @@ def _bigrams(words):
             yield word
 
 
+class _TurnTokenizer(_PluralMap):
+    """Share repeated lines only within a bounded, materialized message view."""
+    def __init__(self, sessions):
+        super().__init__()
+        self.lines = {}
+        # Never pre-iterate streamed sessions or consume turn generators.
+        if type(sessions) is not list or len(sessions) > 256:
+            return
+        room = 16 * 1024
+        for turns in sessions:
+            if type(turns) is not list or len(turns) != 1 or type(turns[0]) is not dict:
+                self.lines.clear()
+                return
+            text = turns[0].get('content')
+            if self._multiline(text):
+                for line in text.splitlines():
+                    item = self.lines.get(line)
+                    if item is not None:
+                        item[0] += 1
+                    elif 16 <= len(line) <= room and len(self.lines) < 512:
+                        self.lines[line] = [1, None]
+                        room -= len(line)
+        self.lines = {line:item for line,item in self.lines.items() if item[0] > 1}
+
+    @staticmethod
+    def _multiline(text):
+        return isinstance(text, str) and 512 <= len(text) <= 131072 and '\n' in text
+
+    def _line(self, line):
+        item = self.lines.get(line)
+        if item is None:
+            return _tokens(line, plurals=self)
+        if item[1] is None:
+            item[1] = tuple(_tokens(line, plurals=self))
+        item[0] -= 1
+        if item[0] == 0:
+            del self.lines[line]
+        return item[1]
+
+    def count(self, text):
+        # Newlines separate every token class, including overlapping Han
+        # bigrams. Replay all occurrences in order for frequency and ties.
+        if self.lines and self._multiline(text):
+            return Counter(chain.from_iterable(map(self._line, text.splitlines())))
+        return Counter(_tokens(text, plurals=self))
+
+
 def _penalties(lengths):
     average = max(1, sum(lengths) / max(1, len(lengths)))
     return [1.2 * (.25 + .75 * length / average) for length in lengths]
@@ -118,7 +166,7 @@ class TurnCounts:
             raise InvalidRequest("Session queries and turn content must be text.")
         if text in self._counts:
             return self._counts[text]
-        counts = Counter(_tokens(text, plurals=plurals))
+        counts = plurals.count(text) if isinstance(plurals, _TurnTokenizer) else Counter(_tokens(text, plurals=plurals))
         if len(text) <= self._chars_left and len(counts) <= self._terms_left and len(self._counts) < 256:
             # Intern only within the authorized batch, never at process scope.
             self._counts[text] = {self._terms.setdefault(word, word): count for word, count in counts.items()}
@@ -196,7 +244,7 @@ class SessionIndex:
         wanted = raw
         if personal:
             wanted = raw | {part for _, left, right in _compounds(terms) for part in (left, right)}
-        plurals = _PluralMap()
+        tokenizer = _TurnTokenizer(sessions)
         lengths, user_lengths = [], []
         # Keep exact speaker, turn and frequency for both the subject and
         # literal question. Other words need only session-level membership.
@@ -209,7 +257,7 @@ class SessionIndex:
                     raise InvalidRequest("Each turn needs a role and text content.")
                 position = i + 1 if turn["role"] == "user" else -(i + 1)
                 text = turn.get("content")
-                current = turn_counts.count(text, plurals) if turn_counts is not None else Counter(_tokens(text, plurals=plurals))
+                current = turn_counts.count(text, tokenizer) if turn_counts is not None else tokenizer.count(text)
                 if personal and position > 0:
                     if user_length and current:
                         index._multi_user = True

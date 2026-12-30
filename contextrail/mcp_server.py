@@ -1,4 +1,4 @@
-"""Optional official MCP SDK adapter. Importing core never requires the SDK."""
+"""One set of authorized tools shared by managed and general MCP readers."""
 
 import asyncio
 import sqlite3
@@ -15,23 +15,14 @@ class QueryCancelled(RailError):
     code = "query_cancelled"
 
 
-async def run_stdio(tools: ContextTools, *, tool_profile="full"):
-    try:
-        from mcp import types
-        from mcp.server.lowlevel import NotificationOptions, Server
-        from mcp.server.models import InitializationOptions
-        from mcp.server.stdio import stdio_server
-    except ImportError:
-        raise InvalidRequest("Install the optional MCP adapter: pip install 'contextrail[mcp]'.") from None
-    sdk_v2 = not hasattr(Server, "list_tools")
-    server = None
+def _handlers(tools, tool_profile):
     from uuid import uuid4
     generation=uuid4().hex
     capabilities = HostCapabilities.read_only()
     project = getattr(tools, "config_view", {})
     default_packet_budget = min(project.get("context_bytes", CONTEXT_DEFAULTS["context_bytes"]), tools.max_read_bytes)
 
-    async def list_tools():
+    def definitions_for_client():
         definitions = ContextTools.definitions(tool_profile) + [{"name": "context.capabilities",
             "description": "Report trusted adapter capabilities and explicit unknown host controls.",
             "input_schema": {"type": "object", "properties": {}, "additionalProperties": False}}]
@@ -56,10 +47,8 @@ async def run_stdio(tools: ContextTools, *, tool_profile="full"):
                 schema = {**schema, 'properties': props}
             inquiry = item['name'] == 'context.query'
             external = inquiry or item['name'] == 'context.organization_rule'
-            annotations=types.ToolAnnotations(**({'read_only_hint':not inquiry,'destructive_hint':False,'idempotent_hint':not inquiry,'open_world_hint':external}
-                if sdk_v2 else {'readOnlyHint':not inquiry,'destructiveHint':False,'idempotentHint':not inquiry,'openWorldHint':external}))
-            result.append(types.Tool(name=item['name'],description=item['description'],annotations=annotations,
-                **({'input_schema':schema} if sdk_v2 else {'inputSchema':schema})))
+            hints = dict(readOnlyHint=not inquiry, destructiveHint=False, idempotentHint=not inquiry, openWorldHint=external)
+            result.append(dict(name=item['name'], description=item['description'], annotations=hints, inputSchema=schema))
         return result
 
 
@@ -115,14 +104,51 @@ async def run_stdio(tools: ContextTools, *, tool_profile="full"):
                 result=HostAccounting(tools.store,tools.scope,tools.session_id).call_tool(tools,name,arguments,
                     observation_id='mcp-'+generation+'-'+str(request_id),invoke=invoke,**accounting_options)
             else:result=invoke()
-            return types.CallToolResult(content=[types.TextContent(type='text',text=canonical(result))])
+            return canonical(result), False
         except RailError as exc:
             if cancellation is not None:
                 raise cancellation
             error = {"code": exc.code, "message": str(exc)}
         except sqlite3.Error:
             error = {"code": "storage_error", "message": "Local storage is unavailable."}
-        return types.CallToolResult(content=[types.TextContent(type="text", text=canonical({"error": error}))], **({"is_error":True} if sdk_v2 else {"isError":True}))
+        return canonical({"error": error}), True
+
+    return definitions_for_client, call_tool
+
+
+async def run_stdio(tools: ContextTools, *, tool_profile="full"):
+    definitions, invoke = _handlers(tools, tool_profile)
+    # The session name selects only a wire codec. Every call still goes
+    # through the very same Store authorization and accounting above.
+    if tools.session_id == 'reader-codex-' + tools.scope.key[:16]:
+        import os
+        if os.environ.get('CONTEXTRAIL_MCP_SDK') != '1':
+            from .codex_stdio import serve
+            return await serve(definitions, invoke)
+    try:
+        from mcp import types
+        from mcp.server.lowlevel import NotificationOptions, Server
+        from mcp.server.models import InitializationOptions
+        from mcp.server.stdio import stdio_server
+    except ImportError:
+        raise InvalidRequest("Install the optional MCP adapter: pip install 'contextrail[mcp]'.") from None
+    sdk_v2 = not hasattr(Server, "list_tools")
+
+    async def list_tools():
+        result = []
+        for item in definitions():
+            hints = item.pop('annotations')
+            if sdk_v2:
+                item['input_schema'] = item.pop('inputSchema')
+                hints = dict(read_only_hint=hints['readOnlyHint'], destructive_hint=hints['destructiveHint'],
+                             idempotent_hint=hints['idempotentHint'], open_world_hint=hints['openWorldHint'])
+            result.append(types.Tool(**item, annotations=types.ToolAnnotations(**hints)))
+        return result
+
+    async def call_tool(name, arguments, request_id):
+        text, error = await invoke(name, arguments, request_id)
+        return types.CallToolResult(content=[types.TextContent(type="text", text=text)],
+                                    **({"is_error": error} if sdk_v2 else {"isError": error}))
 
     if sdk_v2:
         async def on_list_tools(ctx,params):
