@@ -1,0 +1,150 @@
+{
+ "first": {
+  "visible_entries": 8,
+  "events_ms": 152.83,
+  "events": 5,
+  "task_ms": 45.65,
+  "task": 4,
+  "indexed": 114,
+  "verified_task_reads": 4,
+  "memory_ms": 364.11,
+  "memory": 5
+ },
+ "before": {
+  "listener": {
+   "working": 126.582,
+   "private": 152.477,
+   "peak_working": 143.738,
+   "peak_commit": 152.477
+  },
+  "children_mib": [
+   0.74,
+   1.18,
+   516.17,
+   0.75,
+   1.2,
+   235.27
+  ]
+ },
+ "repeated": [
+  {
+   "visible_entries": 8,
+   "events_ms": 83.93,
+   "events": 5,
+   "task_ms": 29.46,
+   "task": 4,
+   "indexed": 114,
+   "verified_task_reads": 4,
+   "memory_ms": 44.6,
+   "memory": 5
+  },
+  {
+   "visible_entries": 8,
+   "events_ms": 90.59,
+   "events": 5,
+   "task_ms": 30.32,
+   "task": 4,
+   "indexed": 114,
+   "verified_task_reads": 4,
+   "memory_ms": 56.56,
+   "memory": 5
+  },
+  {
+   "visible_entries": 8,
+   "events_ms": 114.66,
+   "events": 5,
+   "task_ms": 49.06,
+   "task": 4,
+   "indexed": 114,
+   "verified_task_reads": 4,
+   "memory_ms": 93.63,
+   "memory": 5
+  },
+  {
+   "visible_entries": 8,
+   "events_ms": 128.31,
+   "events": 5,
+   "task_ms": 44.97,
+   "task": 4,
+   "indexed": 114,
+   "verified_task_reads": 4,
+   "memory_ms": 64.12,
+   "memory": 5
+  },
+  {
+   "visible_entries": 8,
+   "events_ms": 128.52,
+   "events": 5,
+   "task_ms": 40.86,
+   "task": 4,
+   "indexed": 114,
+   "verified_task_reads": 4,
+   "memory_ms": 79.75,
+   "memory": 5
+  },
+  {
+   "visible_entries": 8,
+   "events_ms": 98.59,
+   "events": 5,
+   "task_ms": 34.04,
+   "task": 4,
+   "indexed": 114,
+   "verified_task_reads": 4,
+   "memory_ms": 87.61,
+   "memory": 5
+  },
+  {
+   "visible_entries": 8,
+   "events_ms": 93.54,
+   "events": 5,
+   "task_ms": 30.67,
+   "task": 4,
+   "indexed": 114,
+   "verified_task_reads": 4,
+   "memory_ms": 61.96,
+   "memory": 5
+  },
+  {
+   "visible_entries": 8,
+   "events_ms": 61.22,
+   "events": 5,
+   "task_ms": 25.61,
+   "task": 4,
+   "indexed": 114,
+   "verified_task_reads": 4,
+   "memory_ms": 47.88,
+   "memory": 5
+  }
+ ],
+ "after": {
+  "listener": {
+   "working": 108.711,
+   "private": 147.648,
+   "peak_working": 143.738,
+   "peak_commit": 147.648
+  },
+  "children_mib": []
+ },
+ "before_upgrade": {
+  "visible_entries": 8,
+  "events_ms": 520.21,
+  "events": 5,
+  "task_ms": 46.11,
+  "task": 4,
+  "indexed": 114,
+  "verified_task_reads": 4,
+  "memory_ms": 63.44,
+  "memory": 5
+ },
+ "first_upgrade": {
+  "visible_entries": 8,
+  "events_ms": 654.3,
+  "events": 5,
+  "task_ms": 75.59,
+  "task": 4,
+  "indexed": 114,
+  "verified_task_reads": 4,
+  "memory_ms": 478.59,
+  "memory": 5
+ }
+}
