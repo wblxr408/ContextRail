@@ -78,9 +78,19 @@ def compaction(query,client,session):
         raise Unavailable('Compaction recovery needs its original listener.')
     try:
         with closing(sqlite3.connect((query.memory_home/'state.sqlite').as_uri()+'?mode=ro',uri=True,timeout=1)) as db:
-            row=db.execute("SELECT event_id,sequence FROM normalized_events WHERE workspace=? AND client=? AND native_session=? AND event_type='context.compacted' ORDER BY sequence DESC LIMIT 1",
-                (workspace_key(query.workspace),client,session)).fetchone()
-            return row
+            workspace = workspace_key(query.workspace)
+            if client == 'codex':
+                # Keep schema discovery and the indexed read on the same listener snapshot.
+                db.execute("BEGIN")
+                if db.execute("""SELECT 1 FROM pragma_index_list('normalized_events')
+                                 WHERE name='normalized_codex_compactions' AND partial=1""").fetchone():
+                    # SQLite otherwise prefers the general index and walks every newer tool event.
+                    return db.execute(
+                        """SELECT event_id,sequence FROM normalized_events INDEXED BY normalized_codex_compactions
+                           WHERE workspace=? AND client='codex' AND native_session=? AND event_type='context.compacted'
+                           ORDER BY sequence DESC LIMIT 1""", (workspace,session)).fetchone()
+            return db.execute("SELECT event_id,sequence FROM normalized_events WHERE workspace=? AND client=? AND native_session=? AND event_type='context.compacted' ORDER BY sequence DESC LIMIT 1",
+                (workspace,client,session)).fetchone()
     except sqlite3.OperationalError as exc:
         # A listener writing a batch can briefly hold the database. A broken
         # source must not be mistaken for the same temporary absence forever.
