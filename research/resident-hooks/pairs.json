@@ -1,0 +1,296 @@
+{
+  "unit": "One matched round, equal weight for each case",
+  "direction": "Baseline minus resident. Positive means saved.",
+  "interval": "Unadjusted two-sided median CI, order statistics with at least 95% nominal coverage",
+  "inference": "Two-sided sign test excluding ties, Holm correction across all listed comparisons",
+  "comparisons": [
+    {
+      "client": "codex",
+      "baseline": "file",
+      "metric": "request_ms",
+      "rounds": 20,
+      "wins": 0,
+      "ties": 0,
+      "losses": 20,
+      "median_saved": -299.4074000000637,
+      "mean_saved": -288.72315000003255,
+      "median_ci": [
+        -316.88420000000406,
+        -255.44040000022505
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "codex",
+      "baseline": "file",
+      "metric": "wall_ms",
+      "rounds": 20,
+      "wins": 9,
+      "ties": 0,
+      "losses": 11,
+      "median_saved": -9.159000000067863,
+      "mean_saved": -2.258990000052563,
+      "median_ci": [
+        -21.843800000169722,
+        26.54579999989437
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 0.8238029479980469,
+      "holm_p": 1.0
+    },
+    {
+      "client": "codex",
+      "baseline": "file",
+      "metric": "combined_cpu_ms",
+      "rounds": 20,
+      "wins": 0,
+      "ties": 0,
+      "losses": 20,
+      "median_saved": -406.25,
+      "mean_saved": -394.53125,
+      "median_ci": [
+        -484.375,
+        -343.75
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "codex",
+      "baseline": "file",
+      "metric": "peak_commit_mib",
+      "rounds": 20,
+      "wins": 0,
+      "ties": 0,
+      "losses": 20,
+      "median_saved": -38.708984375,
+      "mean_saved": -38.5681640625,
+      "median_ci": [
+        -39.26171875,
+        -37.703125
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "codex",
+      "baseline": "python",
+      "metric": "request_ms",
+      "rounds": 20,
+      "wins": 20,
+      "ties": 0,
+      "losses": 0,
+      "median_saved": 374.526949999904,
+      "mean_saved": 393.2587049999597,
+      "median_ci": [
+        305.1426000001811,
+        445.3147000001536
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "codex",
+      "baseline": "python",
+      "metric": "wall_ms",
+      "rounds": 20,
+      "wins": 9,
+      "ties": 0,
+      "losses": 11,
+      "median_saved": -7.176850000064405,
+      "mean_saved": -13.770710000039799,
+      "median_ci": [
+        -37.11299999986295,
+        15.671500000053129
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 0.8238029479980469,
+      "holm_p": 1.0
+    },
+    {
+      "client": "codex",
+      "baseline": "python",
+      "metric": "combined_cpu_ms",
+      "rounds": 20,
+      "wins": 20,
+      "ties": 0,
+      "losses": 0,
+      "median_saved": 906.25,
+      "mean_saved": 907.03125,
+      "median_ci": [
+        765.625,
+        1031.25
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "codex",
+      "baseline": "python",
+      "metric": "peak_commit_mib",
+      "rounds": 20,
+      "wins": 20,
+      "ties": 0,
+      "losses": 0,
+      "median_saved": 60.591796875,
+      "mean_saved": 60.1765625,
+      "median_ci": [
+        59.359375,
+        61.84765625
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "claude",
+      "baseline": "file",
+      "metric": "request_ms",
+      "rounds": 20,
+      "wins": 0,
+      "ties": 0,
+      "losses": 20,
+      "median_saved": -87.58400000000003,
+      "mean_saved": -92.2591,
+      "median_ci": [
+        -117.47000000000003,
+        -80.88199999999999
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "claude",
+      "baseline": "file",
+      "metric": "wall_ms",
+      "rounds": 20,
+      "wins": 0,
+      "ties": 0,
+      "losses": 20,
+      "median_saved": -118.67680999989716,
+      "mean_saved": -125.02642999996624,
+      "median_ci": [
+        -162.2633400000268,
+        -106.92427999993015
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "claude",
+      "baseline": "file",
+      "metric": "combined_cpu_ms",
+      "rounds": 20,
+      "wins": 0,
+      "ties": 0,
+      "losses": 20,
+      "median_saved": -110.9375,
+      "mean_saved": -124.53125,
+      "median_ci": [
+        -168.75,
+        -90.625
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "claude",
+      "baseline": "file",
+      "metric": "peak_commit_mib",
+      "rounds": 20,
+      "wins": 2,
+      "ties": 0,
+      "losses": 18,
+      "median_saved": -4.423046875000001,
+      "mean_saved": -4.4555859375,
+      "median_ci": [
+        -6.334375,
+        -2.415625
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 0.0004024505615234375,
+      "holm_p": 0.0012073516845703125
+    },
+    {
+      "client": "claude",
+      "baseline": "python",
+      "metric": "request_ms",
+      "rounds": 20,
+      "wins": 20,
+      "ties": 0,
+      "losses": 0,
+      "median_saved": 537.561,
+      "mean_saved": 537.6241,
+      "median_ci": [
+        504.79799999999994,
+        562.1879999999999
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "claude",
+      "baseline": "python",
+      "metric": "wall_ms",
+      "rounds": 20,
+      "wins": 20,
+      "ties": 0,
+      "losses": 0,
+      "median_saved": 664.9263500000416,
+      "mean_saved": 673.9182640000308,
+      "median_ci": [
+        635.8804200000122,
+        714.1822800000227
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "claude",
+      "baseline": "python",
+      "metric": "combined_cpu_ms",
+      "rounds": 20,
+      "wins": 20,
+      "ties": 0,
+      "losses": 0,
+      "median_saved": 690.625,
+      "mean_saved": 672.8125,
+      "median_ci": [
+        656.25,
+        718.75
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    },
+    {
+      "client": "claude",
+      "baseline": "python",
+      "metric": "peak_commit_mib",
+      "rounds": 20,
+      "wins": 20,
+      "ties": 0,
+      "losses": 0,
+      "median_saved": 23.896875,
+      "mean_saved": 23.7265625,
+      "median_ci": [
+        21.284375,
+        25.3265625
+      ],
+      "nominal_coverage": 0.9586105346679688,
+      "sign_p": 1.9073486328125e-06,
+      "holm_p": 3.0517578125e-05
+    }
+  ]
+}

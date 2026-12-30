@@ -229,6 +229,21 @@ class NativeContextTests(unittest.TestCase):
         blocked = self.hook()
         self.assertEqual(blocked["decision"], "block")
 
+    def test_native_delivery_peak_tracks_the_bundle_not_the_64_mib_ceiling(self):
+        from contextrail.native_clients import host_hook
+        import tracemalloc
+        self.prepare()
+        tracemalloc.start()
+        try:
+            result = host_hook(self.registry_path,'codex',dict(hook_event_name='UserPromptSubmit',
+                session_id='tiny',cwd=str(self.workspace),prompt='current task'),native_memory=True)
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        task = json.loads(result['hookSpecificOutput']['additionalContext'])['task']
+        self.assertEqual(task['task_id'],self.scope.task)
+        self.assertLess(peak,8*1024**2)
+
     def test_hook_source_change_blocks_task_instead_of_promoting_history(self):
         self.prepare()
         (self.bundle / "user.md").write_text("source changed", encoding="utf-8")

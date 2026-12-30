@@ -1,0 +1,1017 @@
+{
+  "rounds": 20,
+  "broker_initial": {
+    "cpu_ms": 234.375,
+    "peak_commit_mib": 21.4921875,
+    "processes": 5,
+    "starts": 0,
+    "private_mib": 17.2890625,
+    "rss_mib": 27.44140625,
+    "peak_rss_mib": 27.44140625
+  },
+  "broker_end": {
+    "cpu_ms": 1296.875,
+    "peak_commit_mib": 24.484375,
+    "processes": 5,
+    "starts": 0,
+    "private_mib": 21.12109375,
+    "rss_mib": 31.80078125,
+    "peak_rss_mib": 32.5625
+  },
+  "summary": {
+    "start": {
+      "python": {
+        "wall_ms": {
+          "p50": 419.78815,
+          "p95": 483.6885,
+          "mean": 426.930635
+        },
+        "cpu_ms": {
+          "p50": 304.6875,
+          "p95": 375.0,
+          "mean": 312.5
+        },
+        "peak_commit_mib": {
+          "p50": 29.45703125,
+          "p95": 29.57421875,
+          "mean": 29.4693359375
+        },
+        "processes": {
+          "p50": 6.0,
+          "p95": 6,
+          "mean": 6
+        },
+        "input_bytes": {
+          "p50": 166.5,
+          "p95": 167,
+          "mean": 166.5
+        },
+        "output_bytes": {
+          "p50": 4.0,
+          "p95": 4,
+          "mean": 4
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 3.125
+        },
+        "combined_cpu_ms": {
+          "p50": 304.6875,
+          "p95": 390.625,
+          "mean": 315.625
+        }
+      },
+      "resident": {
+        "wall_ms": {
+          "p50": 85.85995,
+          "p95": 110.062,
+          "mean": 89.081945
+        },
+        "cpu_ms": {
+          "p50": 15.625,
+          "p95": 46.875,
+          "mean": 25.0
+        },
+        "peak_commit_mib": {
+          "p50": 13.580078125,
+          "p95": 13.86328125,
+          "mean": 13.6091796875
+        },
+        "processes": {
+          "p50": 2.0,
+          "p95": 2,
+          "mean": 2
+        },
+        "input_bytes": {
+          "p50": 168.5,
+          "p95": 169,
+          "mean": 168.5
+        },
+        "output_bytes": {
+          "p50": 3.0,
+          "p95": 3,
+          "mean": 3
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 3.125
+        },
+        "combined_cpu_ms": {
+          "p50": 23.4375,
+          "p95": 62.5,
+          "mean": 28.125
+        }
+      }
+    },
+    "submit": {
+      "python": {
+        "wall_ms": {
+          "p50": 502.6189,
+          "p95": 707.834,
+          "mean": 528.324945
+        },
+        "cpu_ms": {
+          "p50": 375.0,
+          "p95": 437.5,
+          "mean": 375.0
+        },
+        "peak_commit_mib": {
+          "p50": 33.181640625,
+          "p95": 33.3671875,
+          "mean": 33.2115234375
+        },
+        "processes": {
+          "p50": 6.0,
+          "p95": 6,
+          "mean": 6
+        },
+        "input_bytes": {
+          "p50": 196.5,
+          "p95": 197,
+          "mean": 196.5
+        },
+        "output_bytes": {
+          "p50": 447.0,
+          "p95": 447,
+          "mean": 447
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 3.125
+        },
+        "combined_cpu_ms": {
+          "p50": 375.0,
+          "p95": 437.5,
+          "mean": 378.125
+        }
+      },
+      "resident": {
+        "wall_ms": {
+          "p50": 85.3312,
+          "p95": 100.9708,
+          "mean": 86.12555
+        },
+        "cpu_ms": {
+          "p50": 15.625,
+          "p95": 31.25,
+          "mean": 19.53125
+        },
+        "peak_commit_mib": {
+          "p50": 13.478515625,
+          "p95": 13.98046875,
+          "mean": 13.6037109375
+        },
+        "processes": {
+          "p50": 2.0,
+          "p95": 2,
+          "mean": 2
+        },
+        "input_bytes": {
+          "p50": 198.5,
+          "p95": 199,
+          "mean": 198.5
+        },
+        "output_bytes": {
+          "p50": 446.0,
+          "p95": 446,
+          "mean": 446
+        },
+        "broker_cpu_ms": {
+          "p50": 7.8125,
+          "p95": 15.625,
+          "mean": 7.8125
+        },
+        "combined_cpu_ms": {
+          "p50": 31.25,
+          "p95": 46.875,
+          "mean": 27.34375
+        }
+      }
+    },
+    "pre": {
+      "python": {
+        "wall_ms": {
+          "p50": 499.72505,
+          "p95": 648.6077,
+          "mean": 520.873685
+        },
+        "cpu_ms": {
+          "p50": 375.0,
+          "p95": 468.75,
+          "mean": 376.5625
+        },
+        "peak_commit_mib": {
+          "p50": 33.185546875,
+          "p95": 33.34375,
+          "mean": 33.1955078125
+        },
+        "processes": {
+          "p50": 6.0,
+          "p95": 6,
+          "mean": 6
+        },
+        "input_bytes": {
+          "p50": 184.5,
+          "p95": 185,
+          "mean": 184.5
+        },
+        "output_bytes": {
+          "p50": 428.0,
+          "p95": 428,
+          "mean": 428
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 2.34375
+        },
+        "combined_cpu_ms": {
+          "p50": 375.0,
+          "p95": 468.75,
+          "mean": 378.90625
+        }
+      },
+      "resident": {
+        "wall_ms": {
+          "p50": 86.07815,
+          "p95": 104.9141,
+          "mean": 88.10027
+        },
+        "cpu_ms": {
+          "p50": 15.625,
+          "p95": 31.25,
+          "mean": 19.53125
+        },
+        "peak_commit_mib": {
+          "p50": 13.58984375,
+          "p95": 13.625,
+          "mean": 13.5453125
+        },
+        "processes": {
+          "p50": 2.0,
+          "p95": 2,
+          "mean": 2
+        },
+        "input_bytes": {
+          "p50": 186.5,
+          "p95": 187,
+          "mean": 186.5
+        },
+        "output_bytes": {
+          "p50": 427.0,
+          "p95": 427,
+          "mean": 427
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 4.6875
+        },
+        "combined_cpu_ms": {
+          "p50": 31.25,
+          "p95": 31.25,
+          "mean": 24.21875
+        }
+      }
+    },
+    "post_large": {
+      "python": {
+        "wall_ms": {
+          "p50": 517.7809,
+          "p95": 762.0665,
+          "mean": 544.4538
+        },
+        "cpu_ms": {
+          "p50": 375.0,
+          "p95": 484.375,
+          "mean": 387.5
+        },
+        "peak_commit_mib": {
+          "p50": 33.3359375,
+          "p95": 33.5546875,
+          "mean": 33.334375
+        },
+        "processes": {
+          "p50": 6.0,
+          "p95": 6,
+          "mean": 6
+        },
+        "input_bytes": {
+          "p50": 240244.5,
+          "p95": 240245,
+          "mean": 240244.5
+        },
+        "output_bytes": {
+          "p50": 419.0,
+          "p95": 419,
+          "mean": 419
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 3.125
+        },
+        "combined_cpu_ms": {
+          "p50": 375.0,
+          "p95": 500.0,
+          "mean": 390.625
+        }
+      },
+      "resident": {
+        "wall_ms": {
+          "p50": 88.9067,
+          "p95": 103.8315,
+          "mean": 91.87958
+        },
+        "cpu_ms": {
+          "p50": 31.25,
+          "p95": 46.875,
+          "mean": 25.78125
+        },
+        "peak_commit_mib": {
+          "p50": 15.248046875,
+          "p95": 15.44921875,
+          "mean": 15.2884765625
+        },
+        "processes": {
+          "p50": 2.0,
+          "p95": 2,
+          "mean": 2
+        },
+        "input_bytes": {
+          "p50": 240246.5,
+          "p95": 240247,
+          "mean": 240246.5
+        },
+        "output_bytes": {
+          "p50": 418.0,
+          "p95": 418,
+          "mean": 418
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 4.6875
+        },
+        "combined_cpu_ms": {
+          "p50": 31.25,
+          "p95": 46.875,
+          "mean": 30.46875
+        }
+      }
+    },
+    "failure": {
+      "python": {
+        "wall_ms": {
+          "p50": 516.56215,
+          "p95": 649.7741,
+          "mean": 536.5500049999999
+        },
+        "cpu_ms": {
+          "p50": 375.0,
+          "p95": 453.125,
+          "mean": 379.6875
+        },
+        "peak_commit_mib": {
+          "p50": 33.125,
+          "p95": 33.31640625,
+          "mean": 33.1580078125
+        },
+        "processes": {
+          "p50": 6.0,
+          "p95": 6,
+          "mean": 6
+        },
+        "input_bytes": {
+          "p50": 201.5,
+          "p95": 202,
+          "mean": 201.5
+        },
+        "output_bytes": {
+          "p50": 426.0,
+          "p95": 426,
+          "mean": 426
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 4.6875
+        },
+        "combined_cpu_ms": {
+          "p50": 375.0,
+          "p95": 453.125,
+          "mean": 384.375
+        }
+      },
+      "resident": {
+        "wall_ms": {
+          "p50": 84.8565,
+          "p95": 98.1802,
+          "mean": 85.81918
+        },
+        "cpu_ms": {
+          "p50": 15.625,
+          "p95": 31.25,
+          "mean": 17.96875
+        },
+        "peak_commit_mib": {
+          "p50": 13.537109375,
+          "p95": 13.9765625,
+          "mean": 13.6244140625
+        },
+        "processes": {
+          "p50": 2.0,
+          "p95": 2,
+          "mean": 2
+        },
+        "input_bytes": {
+          "p50": 203.5,
+          "p95": 204,
+          "mean": 203.5
+        },
+        "output_bytes": {
+          "p50": 425.0,
+          "p95": 425,
+          "mean": 425
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 6.25
+        },
+        "combined_cpu_ms": {
+          "p50": 31.25,
+          "p95": 31.25,
+          "mean": 24.21875
+        }
+      }
+    },
+    "pre_empty": {
+      "python": {
+        "wall_ms": {
+          "p50": 169.57704999999999,
+          "p95": 208.5649,
+          "mean": 176.12629
+        },
+        "cpu_ms": {
+          "p50": 109.375,
+          "p95": 171.875,
+          "mean": 110.9375
+        },
+        "peak_commit_mib": {
+          "p50": 13.482421875,
+          "p95": 13.5703125,
+          "mean": 13.458203125
+        },
+        "processes": {
+          "p50": 3.0,
+          "p95": 3,
+          "mean": 3
+        },
+        "input_bytes": {
+          "p50": 192.5,
+          "p95": 193,
+          "mean": 192.5
+        },
+        "output_bytes": {
+          "p50": 4.0,
+          "p95": 4,
+          "mean": 4
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 1.5625
+        },
+        "combined_cpu_ms": {
+          "p50": 109.375,
+          "p95": 171.875,
+          "mean": 112.5
+        }
+      },
+      "resident": {
+        "wall_ms": {
+          "p50": 78.58165,
+          "p95": 96.788,
+          "mean": 81.082915
+        },
+        "cpu_ms": {
+          "p50": 31.25,
+          "p95": 46.875,
+          "mean": 28.90625
+        },
+        "peak_commit_mib": {
+          "p50": 13.44140625,
+          "p95": 13.97265625,
+          "mean": 13.5556640625
+        },
+        "processes": {
+          "p50": 2.0,
+          "p95": 2,
+          "mean": 2
+        },
+        "input_bytes": {
+          "p50": 194.5,
+          "p95": 195,
+          "mean": 194.5
+        },
+        "output_bytes": {
+          "p50": 3.0,
+          "p95": 3,
+          "mean": 3
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "mean": 0.78125
+        },
+        "combined_cpu_ms": {
+          "p50": 31.25,
+          "p95": 46.875,
+          "mean": 29.6875
+        }
+      }
+    }
+  },
+  "lifecycle": {
+    "codex_open": {
+      "wall_ms": 107.4061,
+      "cpu_ms": 62.5,
+      "peak_commit_mib": 13.14453125,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 161,
+      "delivered": null
+    },
+    "codex_retry": {
+      "wall_ms": 82.7598,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.97265625,
+      "processes": 2,
+      "output_bytes": 446,
+      "input_bytes": 191,
+      "delivered": "main/billing"
+    },
+    "codex_dedup": {
+      "wall_ms": 82.5102,
+      "cpu_ms": 0.0,
+      "peak_commit_mib": 13.97265625,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 191,
+      "delivered": null
+    },
+    "codex_resume": {
+      "wall_ms": 101.3026,
+      "cpu_ms": 0.0,
+      "peak_commit_mib": 13.5703125,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 160,
+      "delivered": null
+    },
+    "codex_resume_dedup": {
+      "wall_ms": 103.3721,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.4296875,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 191,
+      "delivered": null
+    },
+    "codex_second_open": {
+      "wall_ms": 110.7446,
+      "cpu_ms": 31.25,
+      "peak_commit_mib": 13.4609375,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 165,
+      "delivered": null
+    },
+    "codex_second_delivery": {
+      "wall_ms": 101.8558,
+      "cpu_ms": 31.25,
+      "peak_commit_mib": 13.89453125,
+      "processes": 2,
+      "output_bytes": 446,
+      "input_bytes": 195,
+      "delivered": "main/billing"
+    },
+    "codex_first_still_dedup": {
+      "wall_ms": 94.6353,
+      "cpu_ms": 31.25,
+      "peak_commit_mib": 13.4375,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 191,
+      "delivered": null
+    },
+    "codex_compact": {
+      "wall_ms": 100.178,
+      "cpu_ms": 0.0,
+      "peak_commit_mib": 13.57421875,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 161,
+      "delivered": null
+    },
+    "codex_redelivery": {
+      "wall_ms": 82.2999,
+      "cpu_ms": 31.25,
+      "peak_commit_mib": 13.62109375,
+      "processes": 2,
+      "output_bytes": 446,
+      "input_bytes": 191,
+      "delivered": "main/billing"
+    },
+    "codex_foreign_workspace": {
+      "wall_ms": 74.8966,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.5859375,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 193,
+      "delivered": null
+    },
+    "codex_split": {
+      "wall_ms": 259.2856,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.97265625,
+      "processes": 2,
+      "output_bytes": 427,
+      "input_bytes": 215,
+      "delivered": "main/rule"
+    },
+    "codex_oversize_fallback": {
+      "wall_ms": 518.7502,
+      "cpu_ms": 390.625,
+      "peak_commit_mib": 51.328125,
+      "processes": 7,
+      "output_bytes": 419,
+      "input_bytes": 1048815,
+      "delivered": "main/io"
+    },
+    "claude_open": {
+      "wall_ms": 86.6385,
+      "cpu_ms": 31.25,
+      "peak_commit_mib": 13.62109375,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 161,
+      "delivered": null
+    },
+    "claude_retry": {
+      "wall_ms": 82.1205,
+      "cpu_ms": 31.25,
+      "peak_commit_mib": 13.45703125,
+      "processes": 2,
+      "output_bytes": 446,
+      "input_bytes": 191,
+      "delivered": "main/billing"
+    },
+    "claude_dedup": {
+      "wall_ms": 75.1142,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.43359375,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 191,
+      "delivered": null
+    },
+    "claude_resume": {
+      "wall_ms": 82.4657,
+      "cpu_ms": 31.25,
+      "peak_commit_mib": 13.96484375,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 160,
+      "delivered": null
+    },
+    "claude_resume_dedup": {
+      "wall_ms": 75.1411,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.4609375,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 191,
+      "delivered": null
+    },
+    "claude_second_open": {
+      "wall_ms": 72.3855,
+      "cpu_ms": 31.25,
+      "peak_commit_mib": 13.4375,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 165,
+      "delivered": null
+    },
+    "claude_second_delivery": {
+      "wall_ms": 76.5891,
+      "cpu_ms": 31.25,
+      "peak_commit_mib": 13.6015625,
+      "processes": 2,
+      "output_bytes": 446,
+      "input_bytes": 195,
+      "delivered": "main/billing"
+    },
+    "claude_first_still_dedup": {
+      "wall_ms": 72.967,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.56640625,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 191,
+      "delivered": null
+    },
+    "claude_compact": {
+      "wall_ms": 79.6486,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.4375,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 161,
+      "delivered": null
+    },
+    "claude_redelivery": {
+      "wall_ms": 76.3898,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.59375,
+      "processes": 2,
+      "output_bytes": 446,
+      "input_bytes": 191,
+      "delivered": "main/billing"
+    },
+    "claude_foreign_workspace": {
+      "wall_ms": 79.9678,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.43359375,
+      "processes": 2,
+      "output_bytes": 3,
+      "input_bytes": 193,
+      "delivered": null
+    },
+    "claude_split": {
+      "wall_ms": 261.196,
+      "cpu_ms": 15.625,
+      "peak_commit_mib": 13.48046875,
+      "processes": 2,
+      "output_bytes": 427,
+      "input_bytes": 215,
+      "delivered": "main/rule"
+    },
+    "claude_oversize_fallback": {
+      "wall_ms": 578.1804,
+      "cpu_ms": 375.0,
+      "peak_commit_mib": 52.13671875,
+      "processes": 7,
+      "output_bytes": 419,
+      "input_bytes": 1048815,
+      "delivered": "main/io"
+    }
+  },
+  "rows": [
+    {"pair": 0, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 82.5628, "cpu_ms": 15.625, "peak_commit_mib": 15.6640625, "processes": 2, "output_bytes": 418, "input_bytes": 240246, "delivered": "main/io"},
+    {"pair": 0, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 296.875, "wall_ms": 464.6253, "cpu_ms": 296.875, "peak_commit_mib": 33.26171875, "processes": 6, "output_bytes": 419, "input_bytes": 240244, "delivered": "main/io"},
+    {"pair": 0, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 79.5341, "cpu_ms": 31.25, "peak_commit_mib": 13.453125, "processes": 2, "output_bytes": 446, "input_bytes": 198, "delivered": "main/billing"},
+    {"pair": 0, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 343.75, "wall_ms": 454.1841, "cpu_ms": 328.125, "peak_commit_mib": 33.3359375, "processes": 6, "output_bytes": 447, "input_bytes": 196, "delivered": "main/billing"},
+    {"pair": 0, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 109.375, "wall_ms": 160.6282, "cpu_ms": 109.375, "peak_commit_mib": 13.56640625, "processes": 3, "output_bytes": 4, "input_bytes": 192, "delivered": null},
+    {"pair": 0, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 46.875, "wall_ms": 76.134, "cpu_ms": 46.875, "peak_commit_mib": 13.44140625, "processes": 2, "output_bytes": 3, "input_bytes": 194, "delivered": null},
+    {"pair": 0, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 265.625, "wall_ms": 386.2536, "cpu_ms": 265.625, "peak_commit_mib": 29.51171875, "processes": 6, "output_bytes": 4, "input_bytes": 166, "delivered": null},
+    {"pair": 0, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 15.625, "combined_cpu_ms": 62.5, "wall_ms": 81.7473, "cpu_ms": 46.875, "peak_commit_mib": 13.83203125, "processes": 2, "output_bytes": 3, "input_bytes": 168, "delivered": null},
+    {"pair": 0, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 15.625, "combined_cpu_ms": 359.375, "wall_ms": 488.0236, "cpu_ms": 343.75, "peak_commit_mib": 33.20703125, "processes": 6, "output_bytes": 428, "input_bytes": 184, "delivered": "main/rule"},
+    {"pair": 0, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 88.6316, "cpu_ms": 15.625, "peak_commit_mib": 13.43359375, "processes": 2, "output_bytes": 427, "input_bytes": 186, "delivered": "main/rule"},
+    {"pair": 0, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 359.375, "wall_ms": 565.7079, "cpu_ms": 359.375, "peak_commit_mib": 33.06640625, "processes": 6, "output_bytes": 426, "input_bytes": 201, "delivered": "main/io"},
+    {"pair": 0, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 81.2608, "cpu_ms": 15.625, "peak_commit_mib": 13.84765625, "processes": 2, "output_bytes": 425, "input_bytes": 203, "delivered": "main/io"},
+    {"pair": 1, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 15.625, "combined_cpu_ms": 46.875, "wall_ms": 88.0399, "cpu_ms": 31.25, "peak_commit_mib": 15.2421875, "processes": 2, "output_bytes": 418, "input_bytes": 240246, "delivered": "main/io"},
+    {"pair": 1, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 15.625, "combined_cpu_ms": 343.75, "wall_ms": 486.3615, "cpu_ms": 328.125, "peak_commit_mib": 33.234375, "processes": 6, "output_bytes": 419, "input_bytes": 240244, "delivered": "main/io"},
+    {"pair": 1, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 359.375, "wall_ms": 466.6065, "cpu_ms": 343.75, "peak_commit_mib": 33.10546875, "processes": 6, "output_bytes": 426, "input_bytes": 201, "delivered": "main/io"},
+    {"pair": 1, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 77.4946, "cpu_ms": 15.625, "peak_commit_mib": 13.65234375, "processes": 2, "output_bytes": 425, "input_bytes": 203, "delivered": "main/io"},
+    {"pair": 1, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 312.5, "wall_ms": 536.8472, "cpu_ms": 296.875, "peak_commit_mib": 33.13671875, "processes": 6, "output_bytes": 447, "input_bytes": 196, "delivered": "main/billing"},
+    {"pair": 1, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 79.7568, "cpu_ms": 15.625, "peak_commit_mib": 13.48046875, "processes": 2, "output_bytes": 446, "input_bytes": 198, "delivered": "main/billing"},
+    {"pair": 1, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 296.875, "wall_ms": 459.6464, "cpu_ms": 296.875, "peak_commit_mib": 29.5390625, "processes": 6, "output_bytes": 4, "input_bytes": 166, "delivered": null},
+    {"pair": 1, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 15.625, "combined_cpu_ms": 15.625, "wall_ms": 89.1592, "cpu_ms": 0.0, "peak_commit_mib": 13.61328125, "processes": 2, "output_bytes": 3, "input_bytes": 168, "delivered": null},
+    {"pair": 1, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 93.75, "wall_ms": 169.9688, "cpu_ms": 93.75, "peak_commit_mib": 13.31640625, "processes": 3, "output_bytes": 4, "input_bytes": 192, "delivered": null},
+    {"pair": 1, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 75.7418, "cpu_ms": 15.625, "peak_commit_mib": 13.4296875, "processes": 2, "output_bytes": 3, "input_bytes": 194, "delivered": null},
+    {"pair": 1, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 15.625, "combined_cpu_ms": 343.75, "wall_ms": 504.3248, "cpu_ms": 328.125, "peak_commit_mib": 33.2890625, "processes": 6, "output_bytes": 428, "input_bytes": 184, "delivered": "main/rule"},
+    {"pair": 1, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 80.7692, "cpu_ms": 15.625, "peak_commit_mib": 13.625, "processes": 2, "output_bytes": 427, "input_bytes": 186, "delivered": "main/rule"},
+    {"pair": 2, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 78.6715, "cpu_ms": 31.25, "peak_commit_mib": 13.45703125, "processes": 2, "output_bytes": 425, "input_bytes": 203, "delivered": "main/io"},
+    {"pair": 2, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 312.5, "wall_ms": 495.9803, "cpu_ms": 312.5, "peak_commit_mib": 33.11328125, "processes": 6, "output_bytes": 426, "input_bytes": 201, "delivered": "main/io"},
+    {"pair": 2, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 343.75, "wall_ms": 510.0656, "cpu_ms": 328.125, "peak_commit_mib": 33.421875, "processes": 6, "output_bytes": 447, "input_bytes": 196, "delivered": "main/billing"},
+    {"pair": 2, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 84.5909, "cpu_ms": 15.625, "peak_commit_mib": 13.47265625, "processes": 2, "output_bytes": 446, "input_bytes": 198, "delivered": "main/billing"},
+    {"pair": 2, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 96.305, "cpu_ms": 15.625, "peak_commit_mib": 13.4296875, "processes": 2, "output_bytes": 3, "input_bytes": 168, "delivered": null},
+    {"pair": 2, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 265.625, "wall_ms": 415.3291, "cpu_ms": 265.625, "peak_commit_mib": 29.390625, "processes": 6, "output_bytes": 4, "input_bytes": 166, "delivered": null},
+    {"pair": 2, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 46.875, "wall_ms": 81.0773, "cpu_ms": 46.875, "peak_commit_mib": 13.4375, "processes": 2, "output_bytes": 3, "input_bytes": 194, "delivered": null},
+    {"pair": 2, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 93.75, "wall_ms": 168.8472, "cpu_ms": 93.75, "peak_commit_mib": 13.48828125, "processes": 3, "output_bytes": 4, "input_bytes": 192, "delivered": null},
+    {"pair": 2, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 359.375, "wall_ms": 469.0236, "cpu_ms": 359.375, "peak_commit_mib": 33.15625, "processes": 6, "output_bytes": 428, "input_bytes": 184, "delivered": "main/rule"},
+    {"pair": 2, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 86.3492, "cpu_ms": 15.625, "peak_commit_mib": 13.4375, "processes": 2, "output_bytes": 427, "input_bytes": 186, "delivered": "main/rule"},
+    {"pair": 2, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 89.4752, "cpu_ms": 31.25, "peak_commit_mib": 15.234375, "processes": 2, "output_bytes": 418, "input_bytes": 240246, "delivered": "main/io"},
+    {"pair": 2, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 15.625, "combined_cpu_ms": 500.0, "wall_ms": 643.4073, "cpu_ms": 484.375, "peak_commit_mib": 33.43359375, "processes": 6, "output_bytes": 419, "input_bytes": 240244, "delivered": "main/io"},
+    {"pair": 3, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 110.7758, "cpu_ms": 31.25, "peak_commit_mib": 13.421875, "processes": 2, "output_bytes": 3, "input_bytes": 168, "delivered": null},
+    {"pair": 3, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 296.875, "wall_ms": 439.502, "cpu_ms": 296.875, "peak_commit_mib": 29.31640625, "processes": 6, "output_bytes": 4, "input_bytes": 166, "delivered": null},
+    {"pair": 3, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 312.5, "wall_ms": 468.7973, "cpu_ms": 312.5, "peak_commit_mib": 33.2578125, "processes": 6, "output_bytes": 428, "input_bytes": 184, "delivered": "main/rule"},
+    {"pair": 3, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 78.049, "cpu_ms": 15.625, "peak_commit_mib": 13.44140625, "processes": 2, "output_bytes": 427, "input_bytes": 186, "delivered": "main/rule"},
+    {"pair": 3, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 15.625, "combined_cpu_ms": 46.875, "wall_ms": 103.8315, "cpu_ms": 31.25, "peak_commit_mib": 15.25390625, "processes": 2, "output_bytes": 418, "input_bytes": 240246, "delivered": "main/io"},
+    {"pair": 3, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 359.375, "wall_ms": 525.0236, "cpu_ms": 359.375, "peak_commit_mib": 33.3046875, "processes": 6, "output_bytes": 419, "input_bytes": 240244, "delivered": "main/io"},
+    {"pair": 3, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 15.625, "combined_cpu_ms": 46.875, "wall_ms": 81.4161, "cpu_ms": 31.25, "peak_commit_mib": 13.421875, "processes": 2, "output_bytes": 3, "input_bytes": 194, "delivered": null},
+    {"pair": 3, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 62.5, "wall_ms": 176.094, "cpu_ms": 62.5, "peak_commit_mib": 13.49609375, "processes": 3, "output_bytes": 4, "input_bytes": 192, "delivered": null},
+    {"pair": 3, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 499.7532, "cpu_ms": 375.0, "peak_commit_mib": 33.33203125, "processes": 6, "output_bytes": 447, "input_bytes": 196, "delivered": "main/billing"},
+    {"pair": 3, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 86.0715, "cpu_ms": 15.625, "peak_commit_mib": 13.5234375, "processes": 2, "output_bytes": 446, "input_bytes": 198, "delivered": "main/billing"},
+    {"pair": 3, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 93.3482, "cpu_ms": 15.625, "peak_commit_mib": 13.453125, "processes": 2, "output_bytes": 425, "input_bytes": 203, "delivered": "main/io"},
+    {"pair": 3, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 515.625, "wall_ms": 657.8326, "cpu_ms": 515.625, "peak_commit_mib": 33.1171875, "processes": 6, "output_bytes": 426, "input_bytes": 201, "delivered": "main/io"},
+    {"pair": 4, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 104.9141, "cpu_ms": 15.625, "peak_commit_mib": 13.59375, "processes": 2, "output_bytes": 427, "input_bytes": 186, "delivered": "main/rule"},
+    {"pair": 4, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 484.375, "wall_ms": 692.0698, "cpu_ms": 484.375, "peak_commit_mib": 33.3359375, "processes": 6, "output_bytes": 428, "input_bytes": 184, "delivered": "main/rule"},
+    {"pair": 4, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 139.8943, "cpu_ms": 15.625, "peak_commit_mib": 15.41796875, "processes": 2, "output_bytes": 418, "input_bytes": 240246, "delivered": "main/io"},
+    {"pair": 4, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 640.625, "wall_ms": 762.0665, "cpu_ms": 640.625, "peak_commit_mib": 33.35546875, "processes": 6, "output_bytes": 419, "input_bytes": 240244, "delivered": "main/io"},
+    {"pair": 4, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 110.062, "cpu_ms": 15.625, "peak_commit_mib": 13.82421875, "processes": 2, "output_bytes": 3, "input_bytes": 168, "delivered": null},
+    {"pair": 4, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 421.875, "wall_ms": 513.7492, "cpu_ms": 421.875, "peak_commit_mib": 29.34765625, "processes": 6, "output_bytes": 4, "input_bytes": 166, "delivered": null},
+    {"pair": 4, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 98.6716, "cpu_ms": 15.625, "peak_commit_mib": 13.59375, "processes": 2, "output_bytes": 446, "input_bytes": 198, "delivered": "main/billing"},
+    {"pair": 4, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 437.5, "wall_ms": 621.3813, "cpu_ms": 437.5, "peak_commit_mib": 33.14453125, "processes": 6, "output_bytes": 447, "input_bytes": 196, "delivered": "main/billing"},
+    {"pair": 4, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 406.25, "wall_ms": 533.6981, "cpu_ms": 406.25, "peak_commit_mib": 33.09375, "processes": 6, "output_bytes": 426, "input_bytes": 201, "delivered": "main/io"},
+    {"pair": 4, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 96.6965, "cpu_ms": 15.625, "peak_commit_mib": 13.453125, "processes": 2, "output_bytes": 425, "input_bytes": 203, "delivered": "main/io"},
+    {"pair": 4, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 96.788, "cpu_ms": 31.25, "peak_commit_mib": 13.8359375, "processes": 2, "output_bytes": 3, "input_bytes": 194, "delivered": null},
+    {"pair": 4, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 171.875, "wall_ms": 196.3583, "cpu_ms": 171.875, "peak_commit_mib": 13.31640625, "processes": 3, "output_bytes": 4, "input_bytes": 192, "delivered": null},
+    {"pair": 5, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 421.875, "wall_ms": 578.973, "cpu_ms": 421.875, "peak_commit_mib": 33.29296875, "processes": 6, "output_bytes": 426, "input_bytes": 201, "delivered": "main/io"},
+    {"pair": 5, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 98.2314, "cpu_ms": 31.25, "peak_commit_mib": 13.47265625, "processes": 2, "output_bytes": 425, "input_bytes": 203, "delivered": "main/io"},
+    {"pair": 5, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 343.75, "wall_ms": 426.0196, "cpu_ms": 343.75, "peak_commit_mib": 29.39453125, "processes": 6, "output_bytes": 4, "input_bytes": 166, "delivered": null},
+    {"pair": 5, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 62.5, "wall_ms": 84.553, "cpu_ms": 62.5, "peak_commit_mib": 13.9609375, "processes": 2, "output_bytes": 3, "input_bytes": 168, "delivered": null},
+    {"pair": 5, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 15.625, "combined_cpu_ms": 437.5, "wall_ms": 569.0846, "cpu_ms": 421.875, "peak_commit_mib": 33.203125, "processes": 6, "output_bytes": 428, "input_bytes": 184, "delivered": "main/rule"},
+    {"pair": 5, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 89.1369, "cpu_ms": 31.25, "peak_commit_mib": 13.6328125, "processes": 2, "output_bytes": 427, "input_bytes": 186, "delivered": "main/rule"},
+    {"pair": 5, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 46.875, "wall_ms": 87.0799, "cpu_ms": 31.25, "peak_commit_mib": 13.46875, "processes": 2, "output_bytes": 446, "input_bytes": 198, "delivered": "main/billing"},
+    {"pair": 5, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 406.25, "wall_ms": 497.9456, "cpu_ms": 406.25, "peak_commit_mib": 33.328125, "processes": 6, "output_bytes": 447, "input_bytes": 196, "delivered": "main/billing"},
+    {"pair": 5, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 421.875, "wall_ms": 771.9658, "cpu_ms": 421.875, "peak_commit_mib": 33.40234375, "processes": 6, "output_bytes": 419, "input_bytes": 240244, "delivered": "main/io"},
+    {"pair": 5, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 98.3331, "cpu_ms": 15.625, "peak_commit_mib": 15.2421875, "processes": 2, "output_bytes": 418, "input_bytes": 240246, "delivered": "main/io"},
+    {"pair": 5, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 109.375, "wall_ms": 190.6147, "cpu_ms": 109.375, "peak_commit_mib": 13.5703125, "processes": 3, "output_bytes": 4, "input_bytes": 192, "delivered": null},
+    {"pair": 5, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 81.7423, "cpu_ms": 15.625, "peak_commit_mib": 13.59765625, "processes": 2, "output_bytes": 3, "input_bytes": 194, "delivered": null},
+    {"pair": 6, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 390.625, "wall_ms": 521.7152, "cpu_ms": 390.625, "peak_commit_mib": 33.1484375, "processes": 6, "output_bytes": 428, "input_bytes": 184, "delivered": "main/rule"},
+    {"pair": 6, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 85.3749, "cpu_ms": 31.25, "peak_commit_mib": 13.6171875, "processes": 2, "output_bytes": 427, "input_bytes": 186, "delivered": "main/rule"},
+    {"pair": 6, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 89.8539, "cpu_ms": 31.25, "peak_commit_mib": 13.6015625, "processes": 2, "output_bytes": 3, "input_bytes": 168, "delivered": null},
+    {"pair": 6, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 15.625, "combined_cpu_ms": 343.75, "wall_ms": 439.929, "cpu_ms": 328.125, "peak_commit_mib": 29.44921875, "processes": 6, "output_bytes": 4, "input_bytes": 166, "delivered": null},
+    {"pair": 6, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 437.5, "wall_ms": 561.8543, "cpu_ms": 437.5, "peak_commit_mib": 33.40625, "processes": 6, "output_bytes": 419, "input_bytes": 240244, "delivered": "main/io"},
+    {"pair": 6, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 86.1732, "cpu_ms": 31.25, "peak_commit_mib": 15.24609375, "processes": 2, "output_bytes": 418, "input_bytes": 240246, "delivered": "main/io"},
+    {"pair": 6, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 79.6384, "cpu_ms": 15.625, "peak_commit_mib": 13.58203125, "processes": 2, "output_bytes": 425, "input_bytes": 203, "delivered": "main/io"},
+    {"pair": 6, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 421.875, "wall_ms": 576.355, "cpu_ms": 421.875, "peak_commit_mib": 33.08203125, "processes": 6, "output_bytes": 426, "input_bytes": 201, "delivered": "main/io"},
+    {"pair": 6, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 83.4593, "cpu_ms": 15.625, "peak_commit_mib": 13.62109375, "processes": 2, "output_bytes": 446, "input_bytes": 198, "delivered": "main/billing"},
+    {"pair": 6, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 312.5, "wall_ms": 469.6242, "cpu_ms": 312.5, "peak_commit_mib": 33.1953125, "processes": 6, "output_bytes": 447, "input_bytes": 196, "delivered": "main/billing"},
+    {"pair": 6, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 93.75, "wall_ms": 170.821, "cpu_ms": 93.75, "peak_commit_mib": 13.5234375, "processes": 3, "output_bytes": 4, "input_bytes": 192, "delivered": null},
+    {"pair": 6, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 72.5165, "cpu_ms": 31.25, "peak_commit_mib": 13.828125, "processes": 2, "output_bytes": 3, "input_bytes": 194, "delivered": null},
+    {"pair": 7, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 421.875, "wall_ms": 494.8515, "cpu_ms": 421.875, "peak_commit_mib": 33.31640625, "processes": 6, "output_bytes": 426, "input_bytes": 201, "delivered": "main/io"},
+    {"pair": 7, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 73.4863, "cpu_ms": 31.25, "peak_commit_mib": 13.4921875, "processes": 2, "output_bytes": 425, "input_bytes": 203, "delivered": "main/io"},
+    {"pair": 7, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 495.1253, "cpu_ms": 375.0, "peak_commit_mib": 33.37890625, "processes": 6, "output_bytes": 428, "input_bytes": 184, "delivered": "main/rule"},
+    {"pair": 7, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 88.3867, "cpu_ms": 15.625, "peak_commit_mib": 13.44921875, "processes": 2, "output_bytes": 427, "input_bytes": 186, "delivered": "main/rule"},
+    {"pair": 7, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 519.6979, "cpu_ms": 375.0, "peak_commit_mib": 33.1796875, "processes": 6, "output_bytes": 447, "input_bytes": 196, "delivered": "main/billing"},
+    {"pair": 7, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 87.6241, "cpu_ms": 15.625, "peak_commit_mib": 13.83203125, "processes": 2, "output_bytes": 446, "input_bytes": 198, "delivered": "main/billing"},
+    {"pair": 7, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 86.8351, "cpu_ms": 31.25, "peak_commit_mib": 15.25, "processes": 2, "output_bytes": 418, "input_bytes": 240246, "delivered": "main/io"},
+    {"pair": 7, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 507.872, "cpu_ms": 375.0, "peak_commit_mib": 33.6328125, "processes": 6, "output_bytes": 419, "input_bytes": 240244, "delivered": "main/io"},
+    {"pair": 7, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 281.25, "wall_ms": 417.9056, "cpu_ms": 281.25, "peak_commit_mib": 29.59765625, "processes": 6, "output_bytes": 4, "input_bytes": 166, "delivered": null},
+    {"pair": 7, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 87.051, "cpu_ms": 15.625, "peak_commit_mib": 13.640625, "processes": 2, "output_bytes": 3, "input_bytes": 168, "delivered": null},
+    {"pair": 7, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 75.2082, "cpu_ms": 15.625, "peak_commit_mib": 13.44140625, "processes": 2, "output_bytes": 3, "input_bytes": 194, "delivered": null},
+    {"pair": 7, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 15.625, "combined_cpu_ms": 109.375, "wall_ms": 161.0372, "cpu_ms": 93.75, "peak_commit_mib": 13.51953125, "processes": 3, "output_bytes": 4, "input_bytes": 192, "delivered": null},
+    {"pair": 8, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 296.875, "wall_ms": 392.5289, "cpu_ms": 296.875, "peak_commit_mib": 29.53515625, "processes": 6, "output_bytes": 4, "input_bytes": 166, "delivered": null},
+    {"pair": 8, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 79.5658, "cpu_ms": 15.625, "peak_commit_mib": 13.57421875, "processes": 2, "output_bytes": 3, "input_bytes": 168, "delivered": null},
+    {"pair": 8, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 68.696, "cpu_ms": 15.625, "peak_commit_mib": 13.50390625, "processes": 2, "output_bytes": 3, "input_bytes": 194, "delivered": null},
+    {"pair": 8, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 109.375, "wall_ms": 161.2586, "cpu_ms": 109.375, "peak_commit_mib": 13.33984375, "processes": 3, "output_bytes": 4, "input_bytes": 192, "delivered": null},
+    {"pair": 8, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 494.5527, "cpu_ms": 375.0, "peak_commit_mib": 33.359375, "processes": 6, "output_bytes": 447, "input_bytes": 196, "delivered": "main/billing"},
+    {"pair": 8, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 46.875, "wall_ms": 79.8911, "cpu_ms": 31.25, "peak_commit_mib": 13.9921875, "processes": 2, "output_bytes": 446, "input_bytes": 198, "delivered": "main/billing"},
+    {"pair": 8, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 97.3402, "cpu_ms": 31.25, "peak_commit_mib": 15.25, "processes": 2, "output_bytes": 418, "input_bytes": 240246, "delivered": "main/io"},
+    {"pair": 8, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 359.375, "wall_ms": 494.4984, "cpu_ms": 359.375, "peak_commit_mib": 33.34375, "processes": 6, "output_bytes": 419, "input_bytes": 240244, "delivered": "main/io"},
+    {"pair": 8, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 15.625, "wall_ms": 78.488, "cpu_ms": 0.0, "peak_commit_mib": 13.609375, "processes": 2, "output_bytes": 425, "input_bytes": 203, "delivered": "main/io"},
+    {"pair": 8, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 390.625, "wall_ms": 481.8469, "cpu_ms": 390.625, "peak_commit_mib": 33.234375, "processes": 6, "output_bytes": 426, "input_bytes": 201, "delivered": "main/io"},
+    {"pair": 8, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 80.5751, "cpu_ms": 15.625, "peak_commit_mib": 13.6015625, "processes": 2, "output_bytes": 427, "input_bytes": 186, "delivered": "main/rule"},
+    {"pair": 8, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 390.625, "wall_ms": 471.4966, "cpu_ms": 390.625, "peak_commit_mib": 33.14453125, "processes": 6, "output_bytes": 428, "input_bytes": 184, "delivered": "main/rule"},
+    {"pair": 9, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 281.25, "wall_ms": 449.3454, "cpu_ms": 281.25, "peak_commit_mib": 33.08984375, "processes": 6, "output_bytes": 447, "input_bytes": 196, "delivered": "main/billing"},
+    {"pair": 9, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 72.9309, "cpu_ms": 15.625, "peak_commit_mib": 13.4765625, "processes": 2, "output_bytes": 446, "input_bytes": 198, "delivered": "main/billing"},
+    {"pair": 9, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 109.375, "wall_ms": 168.7448, "cpu_ms": 109.375, "peak_commit_mib": 13.3515625, "processes": 3, "output_bytes": 4, "input_bytes": 192, "delivered": null},
+    {"pair": 9, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 86.3543, "cpu_ms": 15.625, "peak_commit_mib": 13.43359375, "processes": 2, "output_bytes": 3, "input_bytes": 194, "delivered": null},
+    {"pair": 9, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 78.2358, "cpu_ms": 15.625, "peak_commit_mib": 13.46875, "processes": 2, "output_bytes": 427, "input_bytes": 186, "delivered": "main/rule"},
+    {"pair": 9, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 343.75, "wall_ms": 465.2933, "cpu_ms": 343.75, "peak_commit_mib": 33.23046875, "processes": 6, "output_bytes": 428, "input_bytes": 184, "delivered": "main/rule"},
+    {"pair": 9, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 15.625, "combined_cpu_ms": 46.875, "wall_ms": 83.9131, "cpu_ms": 31.25, "peak_commit_mib": 13.57421875, "processes": 2, "output_bytes": 3, "input_bytes": 168, "delivered": null},
+    {"pair": 9, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 265.625, "wall_ms": 407.283, "cpu_ms": 265.625, "peak_commit_mib": 29.41796875, "processes": 6, "output_bytes": 4, "input_bytes": 166, "delivered": null},
+    {"pair": 9, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 15.625, "combined_cpu_ms": 15.625, "wall_ms": 78.8329, "cpu_ms": 0.0, "peak_commit_mib": 15.2734375, "processes": 2, "output_bytes": 418, "input_bytes": 240246, "delivered": "main/io"},
+    {"pair": 9, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 250.0, "wall_ms": 449.6434, "cpu_ms": 250.0, "peak_commit_mib": 33.0078125, "processes": 6, "output_bytes": 419, "input_bytes": 240244, "delivered": "main/io"},
+    {"pair": 9, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 504.5226, "cpu_ms": 375.0, "peak_commit_mib": 33.15234375, "processes": 6, "output_bytes": 426, "input_bytes": 201, "delivered": "main/io"},
+    {"pair": 9, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 89.2364, "cpu_ms": 15.625, "peak_commit_mib": 13.4453125, "processes": 2, "output_bytes": 425, "input_bytes": 203, "delivered": "main/io"},
+    {"pair": 10, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 359.375, "wall_ms": 421.4157, "cpu_ms": 359.375, "peak_commit_mib": 29.43359375, "processes": 6, "output_bytes": 4, "input_bytes": 167, "delivered": null},
+    {"pair": 10, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 85.8792, "cpu_ms": 31.25, "peak_commit_mib": 13.4296875, "processes": 2, "output_bytes": 3, "input_bytes": 169, "delivered": null},
+    {"pair": 10, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 85.2867, "cpu_ms": 15.625, "peak_commit_mib": 13.83984375, "processes": 2, "output_bytes": 425, "input_bytes": 204, "delivered": "main/io"},
+    {"pair": 10, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 328.125, "wall_ms": 515.4385, "cpu_ms": 312.5, "peak_commit_mib": 33.09375, "processes": 6, "output_bytes": 426, "input_bytes": 202, "delivered": "main/io"},
+    {"pair": 10, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 81.6878, "cpu_ms": 15.625, "peak_commit_mib": 15.26953125, "processes": 2, "output_bytes": 418, "input_bytes": 240247, "delivered": "main/io"},
+    {"pair": 10, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 359.375, "wall_ms": 476.0614, "cpu_ms": 359.375, "peak_commit_mib": 33.5546875, "processes": 6, "output_bytes": 419, "input_bytes": 240245, "delivered": "main/io"},
+    {"pair": 10, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 103.6605, "cpu_ms": 31.25, "peak_commit_mib": 13.58203125, "processes": 2, "output_bytes": 427, "input_bytes": 187, "delivered": "main/rule"},
+    {"pair": 10, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 537.4286, "cpu_ms": 375.0, "peak_commit_mib": 33.203125, "processes": 6, "output_bytes": 428, "input_bytes": 185, "delivered": "main/rule"},
+    {"pair": 10, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 390.625, "wall_ms": 534.1204, "cpu_ms": 390.625, "peak_commit_mib": 33.3046875, "processes": 6, "output_bytes": 447, "input_bytes": 197, "delivered": "main/billing"},
+    {"pair": 10, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 87.2879, "cpu_ms": 31.25, "peak_commit_mib": 13.8671875, "processes": 2, "output_bytes": 446, "input_bytes": 199, "delivered": "main/billing"},
+    {"pair": 10, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 78.125, "wall_ms": 169.1853, "cpu_ms": 78.125, "peak_commit_mib": 13.3828125, "processes": 3, "output_bytes": 4, "input_bytes": 193, "delivered": null},
+    {"pair": 10, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 46.875, "wall_ms": 77.1116, "cpu_ms": 46.875, "peak_commit_mib": 13.97265625, "processes": 2, "output_bytes": 3, "input_bytes": 195, "delivered": null},
+    {"pair": 11, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 312.5, "wall_ms": 491.0593, "cpu_ms": 312.5, "peak_commit_mib": 33.23046875, "processes": 6, "output_bytes": 426, "input_bytes": 202, "delivered": "main/io"},
+    {"pair": 11, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 77.1924, "cpu_ms": 15.625, "peak_commit_mib": 13.9765625, "processes": 2, "output_bytes": 425, "input_bytes": 204, "delivered": "main/io"},
+    {"pair": 11, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 74.3597, "cpu_ms": 31.25, "peak_commit_mib": 13.43359375, "processes": 2, "output_bytes": 3, "input_bytes": 195, "delivered": null},
+    {"pair": 11, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 78.125, "wall_ms": 162.3956, "cpu_ms": 78.125, "peak_commit_mib": 13.37890625, "processes": 3, "output_bytes": 4, "input_bytes": 193, "delivered": null},
+    {"pair": 11, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 359.375, "wall_ms": 495.6864, "cpu_ms": 359.375, "peak_commit_mib": 33.18359375, "processes": 6, "output_bytes": 447, "input_bytes": 197, "delivered": "main/billing"},
+    {"pair": 11, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 80.007, "cpu_ms": 15.625, "peak_commit_mib": 13.59765625, "processes": 2, "output_bytes": 446, "input_bytes": 199, "delivered": "main/billing"},
+    {"pair": 11, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 328.125, "wall_ms": 481.5835, "cpu_ms": 328.125, "peak_commit_mib": 33.30859375, "processes": 6, "output_bytes": 428, "input_bytes": 185, "delivered": "main/rule"},
+    {"pair": 11, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 73.7506, "cpu_ms": 15.625, "peak_commit_mib": 13.46875, "processes": 2, "output_bytes": 427, "input_bytes": 187, "delivered": "main/rule"},
+    {"pair": 11, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 46.875, "wall_ms": 75.741, "cpu_ms": 46.875, "peak_commit_mib": 15.2421875, "processes": 2, "output_bytes": 418, "input_bytes": 240247, "delivered": "main/io"},
+    {"pair": 11, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 516.1603, "cpu_ms": 375.0, "peak_commit_mib": 33.3515625, "processes": 6, "output_bytes": 419, "input_bytes": 240245, "delivered": "main/io"},
+    {"pair": 11, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 94.7835, "cpu_ms": 31.25, "peak_commit_mib": 13.5703125, "processes": 2, "output_bytes": 3, "input_bytes": 169, "delivered": null},
+    {"pair": 11, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 15.625, "combined_cpu_ms": 390.625, "wall_ms": 483.6885, "cpu_ms": 375.0, "peak_commit_mib": 29.40234375, "processes": 6, "output_bytes": 4, "input_bytes": 167, "delivered": null},
+    {"pair": 12, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 46.875, "wall_ms": 106.7688, "cpu_ms": 46.875, "peak_commit_mib": 13.5859375, "processes": 2, "output_bytes": 3, "input_bytes": 195, "delivered": null},
+    {"pair": 12, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 125.0, "wall_ms": 202.181, "cpu_ms": 125.0, "peak_commit_mib": 13.4765625, "processes": 3, "output_bytes": 4, "input_bytes": 193, "delivered": null},
+    {"pair": 12, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 86.4531, "cpu_ms": 31.25, "peak_commit_mib": 13.44921875, "processes": 2, "output_bytes": 427, "input_bytes": 187, "delivered": "main/rule"},
+    {"pair": 12, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 390.625, "wall_ms": 544.8712, "cpu_ms": 390.625, "peak_commit_mib": 33.34375, "processes": 6, "output_bytes": 428, "input_bytes": 185, "delivered": "main/rule"},
+    {"pair": 12, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 88.0673, "cpu_ms": 15.625, "peak_commit_mib": 15.24609375, "processes": 2, "output_bytes": 418, "input_bytes": 240247, "delivered": "main/io"},
+    {"pair": 12, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 15.625, "combined_cpu_ms": 453.125, "wall_ms": 602.4525, "cpu_ms": 437.5, "peak_commit_mib": 33.2265625, "processes": 6, "output_bytes": 419, "input_bytes": 240245, "delivered": "main/io"},
+    {"pair": 12, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 328.125, "wall_ms": 427.1718, "cpu_ms": 328.125, "peak_commit_mib": 29.56640625, "processes": 6, "output_bytes": 4, "input_bytes": 167, "delivered": null},
+    {"pair": 12, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 84.1576, "cpu_ms": 15.625, "peak_commit_mib": 13.421875, "processes": 2, "output_bytes": 3, "input_bytes": 169, "delivered": null},
+    {"pair": 12, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 80.5431, "cpu_ms": 15.625, "peak_commit_mib": 13.44921875, "processes": 2, "output_bytes": 446, "input_bytes": 199, "delivered": "main/billing"},
+    {"pair": 12, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 406.25, "wall_ms": 480.1035, "cpu_ms": 406.25, "peak_commit_mib": 33.29296875, "processes": 6, "output_bytes": 447, "input_bytes": 197, "delivered": "main/billing"},
+    {"pair": 12, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 31.25, "combined_cpu_ms": 375.0, "wall_ms": 515.2424, "cpu_ms": 343.75, "peak_commit_mib": 33.3671875, "processes": 6, "output_bytes": 426, "input_bytes": 202, "delivered": "main/io"},
+    {"pair": 12, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 81.6042, "cpu_ms": 15.625, "peak_commit_mib": 13.47265625, "processes": 2, "output_bytes": 425, "input_bytes": 204, "delivered": "main/io"},
+    {"pair": 13, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 538.1385, "cpu_ms": 375.0, "peak_commit_mib": 33.3046875, "processes": 6, "output_bytes": 419, "input_bytes": 240245, "delivered": "main/io"},
+    {"pair": 13, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 96.9977, "cpu_ms": 31.25, "peak_commit_mib": 15.2734375, "processes": 2, "output_bytes": 418, "input_bytes": 240247, "delivered": "main/io"},
+    {"pair": 13, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 75.2221, "cpu_ms": 15.625, "peak_commit_mib": 13.44140625, "processes": 2, "output_bytes": 3, "input_bytes": 195, "delivered": null},
+    {"pair": 13, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 15.625, "combined_cpu_ms": 109.375, "wall_ms": 156.699, "cpu_ms": 93.75, "peak_commit_mib": 13.55078125, "processes": 3, "output_bytes": 4, "input_bytes": 193, "delivered": null},
+    {"pair": 13, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 488.4829, "cpu_ms": 375.0, "peak_commit_mib": 33.16015625, "processes": 6, "output_bytes": 428, "input_bytes": 185, "delivered": "main/rule"},
+    {"pair": 13, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 81.5314, "cpu_ms": 15.625, "peak_commit_mib": 13.62109375, "processes": 2, "output_bytes": 427, "input_bytes": 187, "delivered": "main/rule"},
+    {"pair": 13, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 85.8407, "cpu_ms": 15.625, "peak_commit_mib": 13.640625, "processes": 2, "output_bytes": 3, "input_bytes": 169, "delivered": null},
+    {"pair": 13, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 312.5, "wall_ms": 385.4701, "cpu_ms": 312.5, "peak_commit_mib": 29.34375, "processes": 6, "output_bytes": 4, "input_bytes": 167, "delivered": null},
+    {"pair": 13, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 328.125, "wall_ms": 488.5832, "cpu_ms": 312.5, "peak_commit_mib": 33.23046875, "processes": 6, "output_bytes": 426, "input_bytes": 202, "delivered": "main/io"},
+    {"pair": 13, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 84.4263, "cpu_ms": 15.625, "peak_commit_mib": 13.83984375, "processes": 2, "output_bytes": 425, "input_bytes": 204, "delivered": "main/io"},
+    {"pair": 13, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 84.5296, "cpu_ms": 15.625, "peak_commit_mib": 13.47265625, "processes": 2, "output_bytes": 446, "input_bytes": 199, "delivered": "main/billing"},
+    {"pair": 13, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 421.875, "wall_ms": 480.8871, "cpu_ms": 421.875, "peak_commit_mib": 33.04296875, "processes": 6, "output_bytes": 447, "input_bytes": 197, "delivered": "main/billing"},
+    {"pair": 14, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 46.875, "wall_ms": 77.233, "cpu_ms": 46.875, "peak_commit_mib": 13.97265625, "processes": 2, "output_bytes": 3, "input_bytes": 195, "delivered": null},
+    {"pair": 14, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 109.375, "wall_ms": 175.6019, "cpu_ms": 109.375, "peak_commit_mib": 13.59765625, "processes": 3, "output_bytes": 4, "input_bytes": 193, "delivered": null},
+    {"pair": 14, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 390.625, "wall_ms": 548.3908, "cpu_ms": 390.625, "peak_commit_mib": 33.01953125, "processes": 6, "output_bytes": 447, "input_bytes": 197, "delivered": "main/billing"},
+    {"pair": 14, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 100.9708, "cpu_ms": 15.625, "peak_commit_mib": 13.44140625, "processes": 2, "output_bytes": 446, "input_bytes": 199, "delivered": "main/billing"},
+    {"pair": 14, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 453.125, "wall_ms": 649.7741, "cpu_ms": 453.125, "peak_commit_mib": 33.2421875, "processes": 6, "output_bytes": 426, "input_bytes": 202, "delivered": "main/io"},
+    {"pair": 14, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 97.1815, "cpu_ms": 15.625, "peak_commit_mib": 13.4765625, "processes": 2, "output_bytes": 425, "input_bytes": 204, "delivered": "main/io"},
+    {"pair": 14, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 359.375, "wall_ms": 536.9581, "cpu_ms": 359.375, "peak_commit_mib": 33.12890625, "processes": 6, "output_bytes": 428, "input_bytes": 185, "delivered": "main/rule"},
+    {"pair": 14, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 91.399, "cpu_ms": 15.625, "peak_commit_mib": 13.58984375, "processes": 2, "output_bytes": 427, "input_bytes": 187, "delivered": "main/rule"},
+    {"pair": 14, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 281.25, "wall_ms": 418.1606, "cpu_ms": 281.25, "peak_commit_mib": 29.57421875, "processes": 6, "output_bytes": 4, "input_bytes": 167, "delivered": null},
+    {"pair": 14, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 79.4306, "cpu_ms": 15.625, "peak_commit_mib": 13.578125, "processes": 2, "output_bytes": 3, "input_bytes": 169, "delivered": null},
+    {"pair": 14, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 92.6802, "cpu_ms": 31.25, "peak_commit_mib": 15.23828125, "processes": 2, "output_bytes": 418, "input_bytes": 240247, "delivered": "main/io"},
+    {"pair": 14, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 15.625, "combined_cpu_ms": 375.0, "wall_ms": 502.4809, "cpu_ms": 359.375, "peak_commit_mib": 33.40625, "processes": 6, "output_bytes": 419, "input_bytes": 240245, "delivered": "main/io"},
+    {"pair": 15, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 281.25, "wall_ms": 396.1914, "cpu_ms": 281.25, "peak_commit_mib": 29.546875, "processes": 6, "output_bytes": 4, "input_bytes": 167, "delivered": null},
+    {"pair": 15, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 83.2694, "cpu_ms": 15.625, "peak_commit_mib": 13.56640625, "processes": 2, "output_bytes": 3, "input_bytes": 169, "delivered": null},
+    {"pair": 15, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 71.6458, "cpu_ms": 15.625, "peak_commit_mib": 13.42578125, "processes": 2, "output_bytes": 3, "input_bytes": 195, "delivered": null},
+    {"pair": 15, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 109.375, "wall_ms": 158.8918, "cpu_ms": 109.375, "peak_commit_mib": 13.4765625, "processes": 3, "output_bytes": 4, "input_bytes": 193, "delivered": null},
+    {"pair": 15, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 390.625, "wall_ms": 755.0289, "cpu_ms": 390.625, "peak_commit_mib": 33.14453125, "processes": 6, "output_bytes": 447, "input_bytes": 197, "delivered": "main/billing"},
+    {"pair": 15, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 88.6385, "cpu_ms": 15.625, "peak_commit_mib": 13.98046875, "processes": 2, "output_bytes": 446, "input_bytes": 199, "delivered": "main/billing"},
+    {"pair": 15, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 86.7662, "cpu_ms": 15.625, "peak_commit_mib": 13.4609375, "processes": 2, "output_bytes": 425, "input_bytes": 204, "delivered": "main/io"},
+    {"pair": 15, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 390.625, "wall_ms": 498.5982, "cpu_ms": 375.0, "peak_commit_mib": 33.08984375, "processes": 6, "output_bytes": 426, "input_bytes": 202, "delivered": "main/io"},
+    {"pair": 15, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 343.75, "wall_ms": 516.1356, "cpu_ms": 343.75, "peak_commit_mib": 33.1484375, "processes": 6, "output_bytes": 428, "input_bytes": 185, "delivered": "main/rule"},
+    {"pair": 15, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 93.0464, "cpu_ms": 15.625, "peak_commit_mib": 13.58984375, "processes": 2, "output_bytes": 427, "input_bytes": 187, "delivered": "main/rule"},
+    {"pair": 15, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 91.2559, "cpu_ms": 31.25, "peak_commit_mib": 15.24609375, "processes": 2, "output_bytes": 418, "input_bytes": 240247, "delivered": "main/io"},
+    {"pair": 15, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 390.625, "wall_ms": 537.3958, "cpu_ms": 390.625, "peak_commit_mib": 33.296875, "processes": 6, "output_bytes": 419, "input_bytes": 240245, "delivered": "main/io"},
+    {"pair": 16, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 89.2192, "cpu_ms": 15.625, "peak_commit_mib": 14.015625, "processes": 2, "output_bytes": 425, "input_bytes": 204, "delivered": "main/io"},
+    {"pair": 16, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 359.375, "wall_ms": 549.8145, "cpu_ms": 359.375, "peak_commit_mib": 33.02734375, "processes": 6, "output_bytes": 426, "input_bytes": 202, "delivered": "main/io"},
+    {"pair": 16, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 125.0, "wall_ms": 160.6511, "cpu_ms": 125.0, "peak_commit_mib": 13.49609375, "processes": 3, "output_bytes": 4, "input_bytes": 193, "delivered": null},
+    {"pair": 16, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 93.654, "cpu_ms": 31.25, "peak_commit_mib": 13.43359375, "processes": 2, "output_bytes": 3, "input_bytes": 195, "delivered": null},
+    {"pair": 16, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 79.4892, "cpu_ms": 15.625, "peak_commit_mib": 15.25390625, "processes": 2, "output_bytes": 418, "input_bytes": 240247, "delivered": "main/io"},
+    {"pair": 16, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 281.25, "wall_ms": 471.0342, "cpu_ms": 281.25, "peak_commit_mib": 33.328125, "processes": 6, "output_bytes": 419, "input_bytes": 240245, "delivered": "main/io"},
+    {"pair": 16, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 83.9014, "cpu_ms": 31.25, "peak_commit_mib": 13.45703125, "processes": 2, "output_bytes": 3, "input_bytes": 169, "delivered": null},
+    {"pair": 16, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 312.5, "wall_ms": 437.8926, "cpu_ms": 312.5, "peak_commit_mib": 29.453125, "processes": 6, "output_bytes": 4, "input_bytes": 167, "delivered": null},
+    {"pair": 16, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 343.75, "wall_ms": 494.8052, "cpu_ms": 343.75, "peak_commit_mib": 33.078125, "processes": 6, "output_bytes": 428, "input_bytes": 185, "delivered": "main/rule"},
+    {"pair": 16, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 0.0, "wall_ms": 83.3801, "cpu_ms": 0.0, "peak_commit_mib": 13.625, "processes": 2, "output_bytes": 427, "input_bytes": 187, "delivered": "main/rule"},
+    {"pair": 16, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 81.8682, "cpu_ms": 15.625, "peak_commit_mib": 13.46875, "processes": 2, "output_bytes": 446, "input_bytes": 199, "delivered": "main/billing"},
+    {"pair": 16, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 505.4846, "cpu_ms": 375.0, "peak_commit_mib": 33.09765625, "processes": 6, "output_bytes": 447, "input_bytes": 197, "delivered": "main/billing"},
+    {"pair": 17, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 80.4967, "cpu_ms": 31.25, "peak_commit_mib": 13.47265625, "processes": 2, "output_bytes": 3, "input_bytes": 195, "delivered": null},
+    {"pair": 17, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 125.0, "wall_ms": 182.9503, "cpu_ms": 125.0, "peak_commit_mib": 13.33203125, "processes": 3, "output_bytes": 4, "input_bytes": 193, "delivered": null},
+    {"pair": 17, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 421.875, "wall_ms": 485.5974, "cpu_ms": 421.875, "peak_commit_mib": 33.16796875, "processes": 6, "output_bytes": 428, "input_bytes": 185, "delivered": "main/rule"},
+    {"pair": 17, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 15.625, "combined_cpu_ms": 46.875, "wall_ms": 85.026, "cpu_ms": 31.25, "peak_commit_mib": 13.44921875, "processes": 2, "output_bytes": 427, "input_bytes": 187, "delivered": "main/rule"},
+    {"pair": 17, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 87.2221, "cpu_ms": 15.625, "peak_commit_mib": 13.45703125, "processes": 2, "output_bytes": 446, "input_bytes": 199, "delivered": "main/billing"},
+    {"pair": 17, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 359.375, "wall_ms": 487.496, "cpu_ms": 343.75, "peak_commit_mib": 33.16015625, "processes": 6, "output_bytes": 447, "input_bytes": 197, "delivered": "main/billing"},
+    {"pair": 17, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 453.125, "wall_ms": 512.8854, "cpu_ms": 453.125, "peak_commit_mib": 33.48046875, "processes": 6, "output_bytes": 419, "input_bytes": 240245, "delivered": "main/io"},
+    {"pair": 17, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 88.3382, "cpu_ms": 15.625, "peak_commit_mib": 15.234375, "processes": 2, "output_bytes": 418, "input_bytes": 240247, "delivered": "main/io"},
+    {"pair": 17, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 83.1307, "cpu_ms": 15.625, "peak_commit_mib": 13.6328125, "processes": 2, "output_bytes": 425, "input_bytes": 204, "delivered": "main/io"},
+    {"pair": 17, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 343.75, "wall_ms": 564.9845, "cpu_ms": 343.75, "peak_commit_mib": 32.96484375, "processes": 6, "output_bytes": 426, "input_bytes": 202, "delivered": "main/io"},
+    {"pair": 17, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 84.4875, "cpu_ms": 15.625, "peak_commit_mib": 13.86328125, "processes": 2, "output_bytes": 3, "input_bytes": 169, "delivered": null},
+    {"pair": 17, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 15.625, "combined_cpu_ms": 375.0, "wall_ms": 405.8191, "cpu_ms": 359.375, "peak_commit_mib": 29.53125, "processes": 6, "output_bytes": 4, "input_bytes": 167, "delivered": null},
+    {"pair": 18, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 46.875, "wall_ms": 90.3879, "cpu_ms": 46.875, "peak_commit_mib": 15.2421875, "processes": 2, "output_bytes": 418, "input_bytes": 240247, "delivered": "main/io"},
+    {"pair": 18, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 437.5, "wall_ms": 519.4015, "cpu_ms": 437.5, "peak_commit_mib": 33.03125, "processes": 6, "output_bytes": 419, "input_bytes": 240245, "delivered": "main/io"},
+    {"pair": 18, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 390.625, "wall_ms": 518.07, "cpu_ms": 390.625, "peak_commit_mib": 33.09375, "processes": 6, "output_bytes": 447, "input_bytes": 197, "delivered": "main/billing"},
+    {"pair": 18, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 89.3526, "cpu_ms": 15.625, "peak_commit_mib": 13.4453125, "processes": 2, "output_bytes": 446, "input_bytes": 199, "delivered": "main/billing"},
+    {"pair": 18, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 265.625, "wall_ms": 413.0974, "cpu_ms": 265.625, "peak_commit_mib": 29.4609375, "processes": 6, "output_bytes": 4, "input_bytes": 167, "delivered": null},
+    {"pair": 18, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 90.7709, "cpu_ms": 15.625, "peak_commit_mib": 13.6015625, "processes": 2, "output_bytes": 3, "input_bytes": 169, "delivered": null},
+    {"pair": 18, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 15.625, "combined_cpu_ms": 31.25, "wall_ms": 86.8441, "cpu_ms": 15.625, "peak_commit_mib": 13.8359375, "processes": 2, "output_bytes": 425, "input_bytes": 204, "delivered": "main/io"},
+    {"pair": 18, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 517.6858, "cpu_ms": 375.0, "peak_commit_mib": 33.1328125, "processes": 6, "output_bytes": 426, "input_bytes": 202, "delivered": "main/io"},
+    {"pair": 18, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 375.0, "wall_ms": 538.0494, "cpu_ms": 375.0, "peak_commit_mib": 33.078125, "processes": 6, "output_bytes": 428, "input_bytes": 185, "delivered": "main/rule"},
+    {"pair": 18, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 85.8071, "cpu_ms": 15.625, "peak_commit_mib": 13.61328125, "processes": 2, "output_bytes": 427, "input_bytes": 187, "delivered": "main/rule"},
+    {"pair": 18, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 79.9303, "cpu_ms": 31.25, "peak_commit_mib": 13.43359375, "processes": 2, "output_bytes": 3, "input_bytes": 195, "delivered": null},
+    {"pair": 18, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 140.625, "wall_ms": 208.5649, "cpu_ms": 140.625, "peak_commit_mib": 13.47265625, "processes": 3, "output_bytes": 4, "input_bytes": 193, "delivered": null},
+    {"pair": 19, "arm": "resident", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 102.481, "cpu_ms": 31.25, "peak_commit_mib": 13.98046875, "processes": 2, "output_bytes": 446, "input_bytes": 199, "delivered": "main/billing"},
+    {"pair": 19, "arm": "python", "client": "codex", "case": "submit", "broker_cpu_ms": 0.0, "combined_cpu_ms": 515.625, "wall_ms": 707.834, "cpu_ms": 515.625, "peak_commit_mib": 33.3671875, "processes": 6, "output_bytes": 447, "input_bytes": 197, "delivered": "main/billing"},
+    {"pair": 19, "arm": "resident", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 117.5287, "cpu_ms": 31.25, "peak_commit_mib": 13.6171875, "processes": 2, "output_bytes": 427, "input_bytes": 187, "delivered": "main/rule"},
+    {"pair": 19, "arm": "python", "client": "claude", "case": "pre", "broker_cpu_ms": 0.0, "combined_cpu_ms": 468.75, "wall_ms": 648.6077, "cpu_ms": 468.75, "peak_commit_mib": 32.94140625, "processes": 6, "output_bytes": 428, "input_bytes": 185, "delivered": "main/rule"},
+    {"pair": 19, "arm": "python", "client": "codex", "case": "start", "broker_cpu_ms": 15.625, "combined_cpu_ms": 328.125, "wall_ms": 451.5591, "cpu_ms": 312.5, "peak_commit_mib": 29.57421875, "processes": 6, "output_bytes": 4, "input_bytes": 167, "delivered": null},
+    {"pair": 19, "arm": "resident", "client": "codex", "case": "start", "broker_cpu_ms": 0.0, "combined_cpu_ms": 46.875, "wall_ms": 96.132, "cpu_ms": 46.875, "peak_commit_mib": 13.58203125, "processes": 2, "output_bytes": 3, "input_bytes": 169, "delivered": null},
+    {"pair": 19, "arm": "resident", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 31.25, "wall_ms": 98.1802, "cpu_ms": 31.25, "peak_commit_mib": 13.47265625, "processes": 2, "output_bytes": 425, "input_bytes": 204, "delivered": "main/io"},
+    {"pair": 19, "arm": "python", "client": "claude", "case": "failure", "broker_cpu_ms": 0.0, "combined_cpu_ms": 437.5, "wall_ms": 583.4452, "cpu_ms": 437.5, "peak_commit_mib": 33.20703125, "processes": 6, "output_bytes": 426, "input_bytes": 202, "delivered": "main/io"},
+    {"pair": 19, "arm": "resident", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 15.625, "wall_ms": 89.5618, "cpu_ms": 15.625, "peak_commit_mib": 13.5703125, "processes": 2, "output_bytes": 3, "input_bytes": 195, "delivered": null},
+    {"pair": 19, "arm": "python", "client": "codex", "case": "pre_empty", "broker_cpu_ms": 0.0, "combined_cpu_ms": 187.5, "wall_ms": 221.0321, "cpu_ms": 187.5, "peak_commit_mib": 13.51171875, "processes": 3, "output_bytes": 4, "input_bytes": 193, "delivered": null},
+    {"pair": 19, "arm": "resident", "client": "codex", "case": "post_large", "broker_cpu_ms": 15.625, "combined_cpu_ms": 46.875, "wall_ms": 101.6282, "cpu_ms": 31.25, "peak_commit_mib": 15.44921875, "processes": 2, "output_bytes": 418, "input_bytes": 240247, "delivered": "main/io"},
+    {"pair": 19, "arm": "python", "client": "codex", "case": "post_large", "broker_cpu_ms": 0.0, "combined_cpu_ms": 328.125, "wall_ms": 545.7474, "cpu_ms": 328.125, "peak_commit_mib": 33.32421875, "processes": 6, "output_bytes": 419, "input_bytes": 240245, "delivered": "main/io"}
+  ]
+}

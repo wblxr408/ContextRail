@@ -1,0 +1,103 @@
+"""Explicitly bound task adapter for a trusted, already running Bridge."""
+from pathlib import Path
+import sqlite3
+
+from .errors import AccessDenied, Unavailable
+from .native_clients import (MemoryHookResult, delivered_memory_receipt, host_hook,
+                             read_registry)
+from .native_assistance import acknowledge_return
+
+
+def fallback(path, client, payload, home, rail_only):
+    """Local recovery before dispatch only, never start a command from the registry."""
+    from .native_clients import existing_memory_hook
+    registry = read_registry(path)
+    match, = [b for b in registry['bindings'] if b['client']==client]
+    route = match.get('resident',{})
+    if route.get('rail_only') is not rail_only or Path(route['home']).resolve()!=home.resolve():
+        raise AccessDenied('Fallback must use the original listener.')
+    def fetch(event):
+        event = dict(event)
+        for key in ('_context_hint','_native_hook_client','_native_codex_hook'):
+            event.pop(key,None)
+        result = existing_memory_hook(home,event)
+        return dict(output=result,receipt=result.memory_receipt)
+    resident = Resident(dict(registry=str(path),client=client,workspace=match['workspace']),home,fetch)
+    return host_hook(path,client,payload,native_memory=rail_only,resident=resident)
+
+
+def installed(user_root, home, name, client):
+    """Only the user's managed install receipt can name a dynamic binding."""
+    from .client_config import USER_RECEIPT
+    from .native_clients import _read_json
+    root = Path(user_root).resolve()
+    receipt = _read_json(root/USER_RECEIPT)
+    if receipt.get('workspace')!=str(root) or receipt.get('config_scope')!='user' or receipt.get('schema')!=1:
+        raise AccessDenied('Unexpected receipt owner.')
+    item = receipt['clients'][client]
+    approved = item['resident']
+    route = approved['resident']
+    if route['name']!=name or Path(route['home']).resolve()!=Path(home).resolve() or approved['client']!=client:
+        raise AccessDenied('Inactive resident binding.')
+    return dict(registry=str(Path(item['layout'])/'registry.json'), workspace=item['bound_workspace'],
+                approved=approved, client=client, rail_only=route['rail_only'],
+                replaces_bridge=bool(item.get('bridge_submit')))
+
+
+class Resident:
+    def __init__(self, route, home, prepare):
+        self.home = Path(home).resolve()
+        self.fetch = prepare
+        self.replaces_bridge = route.get('replaces_bridge', False)
+        self.path = Path(route['registry'])
+        if not self.path.is_absolute():
+            raise AccessDenied('Local hook registry must be configured by the service.')
+        self.registry = read_registry(self.path)
+        matches = [b for b in self.registry['bindings'] if b['client'] == route['client']]
+        if len(matches) != 1 or Path(matches[0]['workspace']).resolve() != Path(route['workspace']).resolve():
+            raise AccessDenied('Listener binding must select exactly one workspace.')
+        self.binding = matches[0]
+        if self.binding.get('memory') or self.registry.get('memory'):
+            raise AccessDenied('Custom command hooks require the separate command adapter.')
+        if self.binding.get('memory_home') and Path(self.binding['memory_home']).resolve() != self.home:
+            raise AccessDenied('Unexpected memory service.')
+        if 'approved' in route and {k:v for k,v in self.binding.items() if k!='enabled'} != route['approved']:
+            raise AccessDenied('The task binding changed since registration.')
+
+    def check_query(self, query):
+        if query and query.memory_home and query.memory_home.resolve() != self.home:
+            raise AccessDenied('Query source must belong to the selected listener.')
+
+    def prepare(self, event):
+        try:
+            item = self.fetch(event)
+        except (OSError, RuntimeError, sqlite3.Error, Unavailable):
+            return {}, 'unavailable'
+        return MemoryHookResult(item['output'], self.home, item['receipt']), 'returned'
+
+    def personal(self, client, payload):
+        if not self.replaces_bridge or payload.get('agent_id') not in (None,payload['session_id']):
+            return {}
+        return self.prepare(dict(payload, _native_hook_client=client))[0]
+
+
+def dispatch(route, home, payload, prepare):
+    resident = Resident(route, home, prepare)
+    if not resident.binding['enabled']:
+        if route.get('replaces_bridge') and payload.get('hook_event_name')=='UserPromptSubmit':
+            return None
+        return {}, None
+    client = route['client']
+    output = host_hook(resident.path, client, payload, native_memory=route['rail_only'], resident=resident)
+    receipt = delivered_memory_receipt(output)
+    if not receipt and not getattr(output, 'delivery', None):
+        return output, None
+
+    def flushed(ack):
+        if resident.registry != read_registry(resident.path):
+            return False
+        if getattr(output, 'delivery', None) and not acknowledge_return(resident.path, client, payload, output):
+            return False
+        return ack(receipt) if receipt else True
+
+    return output, flushed

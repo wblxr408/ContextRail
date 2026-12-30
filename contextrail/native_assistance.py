@@ -23,7 +23,7 @@ SCHEMA = '''CREATE TABLE IF NOT EXISTS native_context_deliveries(
 EVENTS = {'PostCompact','SessionStart','PostToolUse','UserPromptSubmit','PreToolUse'}
 
 
-def selected(path, client, payload):
+def selected(path, client, payload, *, resident=None):
     from .native_clients import read_registry, CLIENTS
     if client not in CLIENTS or not isinstance(payload,dict) or payload.get('hook_event_name') not in EVENTS:
         raise InvalidRequest('Unsupported native assistance event.')
@@ -33,15 +33,18 @@ def selected(path, client, payload):
     if payload.get('agent_id') not in (None,payload['session_id']):
         return None,None
     cwd=native_path(payload['cwd']).resolve()
-    matches=[b for b in read_registry(path)['bindings'] if b['client']==client and b['enabled'] and
+    registry = read_registry(path) if resident is None else resident.registry
+    matches=[b for b in registry['bindings'] if b['client']==client and b['enabled'] and
         cwd.is_relative_to(native_path(b['workspace']).resolve())]
     if len(matches)>1:raise InvalidRequest('Native assistance requires exactly one workspace binding.')
     if not matches or not matches[0].get('context_assistance'):return None,None
-    return _session_binding(matches[0],client,payload)
+    return _session_binding(matches[0],client,payload,resident)
 
 
-def _session_binding(binding,client,payload):
+def _session_binding(binding,client,payload,resident=None):
     query=QueryBinding.load(binding.get('query_binding'),binding['scope']['task'],binding['workspace'])
+    if resident is not None:
+        resident.check_query(query)
     if binding.get('native_session_binding')=='current_hook' and payload.get('agent_id') in (None,payload['session_id']):
         from dataclasses import replace
         current=(client,payload['session_id'])
@@ -227,14 +230,14 @@ class RequiredContextFailure(RailError):
         super().__init__(message)
 
 
-def assist(path, client, payload, *, optional=False):
+def assist(path, client, payload, *, optional=False, resident=None):
     try:
-        return _assist(*selected(path,client,payload),client,payload,optional=optional)
+        return _assist(*selected(path,client,payload,resident=resident),client,payload,optional=optional)
     except (RailError,OSError,sqlite3.Error) as exc:
         return _failure(payload,exc)
 
 
-def submission(binding,client,payload):
+def submission(binding,client,payload,*,resident=None):
     """Use a single session decision for recovery, memory override and first delivery."""
     if not binding or payload.get('agent_id') not in (None,payload['session_id']):
         return None,None,None
@@ -242,8 +245,10 @@ def submission(binding,client,payload):
         if not binding.get('context_assistance'):
             path = binding.get('query_binding')
             query = QueryBinding.load(path, binding['scope']['task'], binding['workspace']) if path else None
+            if resident is not None:
+                resident.check_query(query)
             return binding,query,None
-        binding,query=_session_binding(binding,client,payload)
+        binding,query=_session_binding(binding,client,payload,resident)
         if binding is None or (client,payload['session_id']) not in query.native_sessions:
             return None,None,None
         return binding,query,_assist(binding,query,client,payload,optional=True)
@@ -314,6 +319,7 @@ def acknowledge_return(path, client, payload, result):
                     generation=prepared['generation'],prepared_sequence=prepared_sequence,selected_refs=prepared['selected_refs'],
                     prefix_sha256=prepared.get('prefix_sha256'),prefix_bytes=prepared.get('prefix_bytes'),
                     transport='stdout_flushed',model_consumption='unknown')
+        return True
     except (OSError,ValueError,sqlite3.Error,RailError):
         # A sent context cannot be unsent. Prepared stays uncertain; never report it returned.
         return

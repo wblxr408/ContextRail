@@ -94,12 +94,19 @@ def read_registry(path):
     _validate_memory(registry.get("memory"))
     for binding in registry["bindings"]:
         keys = {"client", "workspace", "store", "scope", "session", "base_snapshot", "owner", "enabled", "context_bytes", "hook_bytes"}
-        if (not isinstance(binding, dict) or not keys <= binding.keys() or binding.keys() - keys - {"memory", "memory_home", "query_binding", "context_assistance", "native_session_binding", "packet_armor"}
+        if (not isinstance(binding, dict) or not keys <= binding.keys() or binding.keys() - keys - {"memory", "memory_home", "query_binding", "context_assistance", "native_session_binding", "packet_armor", "resident"}
                 or binding["client"] not in CLIENTS or type(binding["enabled"]) is not bool):
             raise InvalidRequest("Invalid native task binding.")
         if binding.get("packet_armor") is not None and binding["packet_armor"] not in ("envelope", "delimiter", "prefix"):
             raise InvalidRequest("Binding packet_armor must be envelope, delimiter, or prefix.")
         _validate_memory(binding.get("memory"))
+        if "resident" in binding:
+            route = binding["resident"]
+            if (not isinstance(route,dict) or set(route)!={"name","home","rail_only"}
+                    or type(route["rail_only"]) is not bool or not isinstance(route["home"],str)
+                    or not Path(route["home"]).is_absolute() or binding.get("memory") or registry.get("memory")):
+                raise InvalidRequest("Invalid resident client route.")
+            identifier(route["name"])
         home = binding.get("memory_home")
         if home is not None and (not isinstance(home, str) or not Path(home).is_absolute() or binding.get("query_binding")):
             raise InvalidRequest("Bind one absolute memory home directly or through the query binding.")
@@ -131,7 +138,7 @@ def read_registry(path):
 
 def prepare_clients(store, config, lease, base_snapshot, output, *, clients=CLIENTS, memory_command=None,
                     context_bytes=None, hook_bytes=None, task_memory_command=None, native_memory_clients=(), query_binding=None, context_assistance=False,
-                    tool_profile="daily", allow_repo_local=False, trust_attestation=None):
+                    tool_profile="daily", allow_repo_local=False, trust_attestation=None, resident_home=None):
     from dataclasses import asdict
     from .client_config import is_repo_local_host_config_path, validate_trust_attestation
     settings = config.context_settings()
@@ -146,9 +153,16 @@ def prepare_clients(store, config, lease, base_snapshot, output, *, clients=CLIE
             settings["sources"][key] = "explicit"
     context_bytes, hook_bytes = settings["context_bytes"], settings["hook_bytes"]
     clients = tuple(clients)
+    if resident_home is not None:
+        resident_home = Path(resident_home).resolve()
+        launcher = resident_home/'app'/('native-hook.exe' if os.name=='nt' else 'native-hook')
+        if not launcher.is_file() or memory_command or task_memory_command:
+            raise InvalidRequest("A resident layout requires the installed native launcher and no custom memory command.")
     if query_binding is not None:
         from .query_sources import QueryBinding
-        QueryBinding.load(query_binding,config.scope.task,config.workspace)
+        source = QueryBinding.load(query_binding,config.scope.task,config.workspace)
+        if resident_home and source.memory_home and source.memory_home.resolve()!=resident_home:
+            raise InvalidRequest("Resident query and launcher must use the same service.")
         query_binding=Path(query_binding).resolve()
     if not clients or len(set(clients)) != len(clients) or any(client not in CLIENTS for client in clients):
         raise InvalidRequest("Choose distinct supported clients.")
@@ -187,6 +201,9 @@ def prepare_clients(store, config, lease, base_snapshot, output, *, clients=CLIE
             registry["bindings"][-1]["context_assistance"] = True
         if task_command:
             registry["bindings"][-1]["memory"] = {"command": task_command, "timeout_seconds": 18}
+        if resident_home:
+            registry["bindings"][-1]["resident"] = {"name":"rail-"+uuid.uuid4().hex,
+                "home":str(resident_home),"rail_only":client in native_memory_clients}
     # Validate with the same consumer contract before membership/file publication.
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix="rail-client-stage-") as stage:
@@ -217,6 +234,17 @@ def prepare_clients(store, config, lease, base_snapshot, output, *, clients=CLIE
             # Both native command-hook APIs use a shell command string.
             hook_command = subprocess.list2cmdline(hook_args) if os.name == "nt" else __import__("shlex").join(hook_args)
             handler = {"type": "command", "command": hook_command, "timeout": 25}
+            if resident_home:
+                import shlex
+                route = next(b['resident'] for b in registry['bindings'] if b['client']==client)
+                vector = [launcher.as_posix(),'--home',resident_home.as_posix(),'--client',client,
+                          '--binding',route['name']]
+                if route['rail_only']:
+                    vector.append('--rail-only')
+                vector.extend(['--',*hook_args,'--bridge-home',resident_home.as_posix()])
+                handler['command'] = shlex.join(vector)
+                if client=='codex' and os.name=='nt':
+                    handler['commandWindows'] = "& "+" ".join("'"+arg.replace("'","''")+"'" for arg in vector)
             if client == "codex":
                 handler["additionalContextLimit"] = 12000
                 name = "codex.config.toml"
@@ -368,7 +396,7 @@ def memory_hook_transport(result):
     return result
 
 
-def acknowledge_memory_return(result):
+def delivered_memory_receipt(result):
     """Only full optional evidence successfully flushed by its final owner counts."""
     if not isinstance(result, MemoryHookResult) or not result.memory_receipt:
         return
@@ -401,6 +429,12 @@ def acknowledge_memory_return(result):
         )
         if memory.get("text") != expected["memory"]["text"]:
             return
+    return result.memory_receipt
+
+
+def acknowledge_memory_return(result):
+    if not delivered_memory_receipt(result):
+        return
     application = str(Path(result.memory_home) / 'app')
     sys.path.insert(0, application)
     try:
@@ -484,10 +518,10 @@ def _memory_hook(memory, payload):
         return {"systemMessage": "The existing memory hook is unavailable or returned invalid JSON."}, "unavailable"
 
 
-def host_hook(path, client, payload, *, native_memory=False):
+def host_hook(path, client, payload, *, native_memory=False, resident=None):
     if isinstance(payload, dict) and payload.get("hook_event_name") != "UserPromptSubmit":
         from .native_assistance import assist
-        return assist(path, client, payload)
+        return assist(path, client, payload, resident=resident)
     if client not in CLIENTS or not isinstance(payload, dict) or payload.get("hook_event_name") != "UserPromptSubmit":
         raise InvalidRequest("Only the configured clients' UserPromptSubmit event is supported.")
     identifier(payload.get("session_id"))
@@ -500,19 +534,26 @@ def host_hook(path, client, payload, *, native_memory=False):
     turn = payload.get("turn_id")
     if turn is not None:
         identifier(turn)
-    registry = read_registry(path)
+    registry = read_registry(path) if resident is None else resident.registry
     matches = [binding for binding in registry["bindings"] if binding["client"] == client and
                cwd.is_relative_to(native_path(binding["workspace"]).resolve())]
     if len(matches) > 1:
         raise InvalidRequest("Native cwd matches multiple explicit task bindings; choose one in the registry.")
     from .native_assistance import submission
     active = matches[0] if matches and matches[0]["enabled"] else None
-    binding, query, recovery = submission(active, client, payload)
+    binding, query, recovery = submission(active, client, payload, resident=resident)
     if recovery is not None:
         return recovery
+    if resident is not None and not binding:
+        return resident.personal(client,payload)
     home = query.memory_home if query else binding and binding.get('memory_home')
     if home and not read_project_lifecycle(home, binding['workspace'])['allows_current_use']:
         return {}
+    if resident is not None:
+        # No command from a workspace registry may run inside the listener.
+        status = "provided_by_existing_native_hook_not_observed" if native_memory else "returned"
+        return _task_context(binding, payload, client, {}, status,
+                             provider=None if native_memory else resident.prepare, profile_query=query)
     memory = (binding and binding.get("memory")) or registry.get("memory")
     memory_payload = dict(payload)
     # Only a composed memory hook consumes the trusted generation override.
@@ -774,7 +815,8 @@ def _memory_only(binding, client, original):
     return result
 
 
-def _task_context(binding, payload, client, original, memory_status, *, recovery=None):
+def _task_context(binding, payload, client, original, memory_status, *, recovery=None,
+                  provider=None, profile_query=None):
     cwd = native_path(payload["cwd"]).resolve()
     turn = payload.get("turn_id")
     try:
@@ -785,6 +827,10 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
             bridge = BridgeEvidence(store, scope, binding["session"])
             sid = bridge.refresh(binding["base_snapshot"], owner)
             generation = recovery['source_event'] if recovery else _generation(store,scope,client,payload['session_id'])
+            if provider is not None:
+                original, memory_status = provider(dict(payload, cwd=str(cwd), task_id=scope.task,
+                    context_generation=[client,scope.key,binding['base_snapshot'],owner.epoch,
+                                        generation if generation is not None else 0]))
             known = None if recovery else _delivered_refs(store,binding,scope,payload['session_id'],sid,generation)
             from .query_selection import automatic_query
             from .retrieval import _terms
@@ -802,7 +848,14 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
             except BudgetExceeded:
                 if known is not None:
                     return _memory_only(binding, client, original)
-                raise
+                if query is None:
+                    raise
+                # Query annotations can overflow a small packet even though the
+                # required task fits. Drop only the optional query, then let
+                # the same compiler enforce the original mandatory budget.
+                query = None
+                packet = bridge.packet(sid, budget=binding["context_bytes"], intent_details=False,
+                                       query=None, automatic=automatic)
             task = _supplement(packet, known)
             if task is None:
                 return _memory_only(binding, client, original)
@@ -849,7 +902,9 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
         # First reclaim repeated display metadata when the combined packet is tight.
         target = len(history) if len(history.encode('utf-8')) <= binding["hook_bytes"] and (
             inline_characters is None or len(history.encode('utf-16-le')) // 2 <= inline_characters) else 0
-        if not fits(target):
+        initial_fits = fits(target)
+        full = initial_fits and target == len(history)
+        if not initial_fits:
             # The full required intent remains in START/evidence. Avoid repeating
             # its source inventory in the transport envelope, then let the
             # original compiler omit optional pages within native limits.
@@ -892,13 +947,13 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                     if smaller is None:
                         break
                     task=smaller;context['task']=compact(smaller)
-        if not fits(0):
+        if not full and not fits(0):
             if known is not None:
                 # This generation already received its required packet. Leave
                 # the optional supplement unacknowledged for a later request.
                 return _memory_only(binding, client, original)
             raise BudgetExceeded("Complete current task context does not fit the native hook byte/inline budget.")
-        low, high = 0, len(history)
+        low, high = len(history) if full else 0, len(history)
         while low < high:
             middle = (low + high + 1) // 2
             if fits(middle):
@@ -909,7 +964,7 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
             from .profile_brief import load_profile
             from .query_sources import QueryBinding
             try:
-                profile_binding = QueryBinding.load(binding["query_binding"], scope.task, binding["workspace"])
+                profile_binding = profile_query or QueryBinding.load(binding["query_binding"], scope.task, binding["workspace"])
             except RailError:
                 profile_binding = None
             profile = load_profile(profile_binding, task["context"]["task"], prompt=payload.get("prompt"), seconds=1.5)
@@ -920,7 +975,8 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
                     profile["omitted"] = profile.get("omitted", 0) + 1
                 if not fits(low):
                     context.pop("personal_profile")
-        prepared_bytes = render(low)
+        # The successful full render is still in result unless a profile was added.
+        prepared_bytes = len(canonical(result).encode("utf-8")) if full and not binding.get('query_binding') else render(low)
         # Existing task audit only: an invocation receipt, not raw prompt,
         # transcript capture or proof that a model acted on this context.
         with Store(binding["store"]) as store:

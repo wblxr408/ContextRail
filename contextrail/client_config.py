@@ -242,6 +242,34 @@ def update_hook_groups(groups, owned, desired):
     return updated, additions
 
 
+def _bridge_submit(groups, route, client):
+    """Recognize only the complete Bridge-generated standalone submit group."""
+    import shlex
+    home = Path(route['home'])
+    binary = home/'app'/('native-hook.exe' if os.name=='nt' else 'native-hook')
+    prefix = [binary.as_posix(),'--home',home.as_posix(),'--client',client,'--']
+    tail = [(home/'app/memory_cli.py').as_posix(),'hook','--home',home.as_posix(),'--kind',client]
+    matches = []
+    for group in groups:
+        for hook in group.get('hooks',[]):
+            try:
+                args = shlex.split(hook.get('command',''))
+            except ValueError:
+                continue
+            if args[:len(prefix)]!=prefix:
+                continue
+            expected = {'type':'command','command':shlex.join(args),'timeout':30}
+            if os.name=='nt' and client=='codex':
+                expected['commandWindows'] = "& "+" ".join("'"+arg.replace("'","''")+"'" for arg in args)
+            if (len(args)!=len(prefix)+1+len(tail) or not Path(args[len(prefix)]).is_absolute()
+                    or args[-len(tail):]!=tail or group!={'hooks':[expected]}):
+                raise Conflict('Custom memory hook requires separate native memory delivery.')
+            matches.append(group)
+    if len(matches)>1:
+        raise Conflict('Multiple standalone memory hooks require reconciliation.')
+    return matches
+
+
 def change_clients(
     workspace,
     clients,
@@ -412,6 +440,26 @@ def change_clients(
             old_events = dict(owned.get('event_groups', {}))
             if owned.get('groups'): old_events['UserPromptSubmit'] = owned['groups']
             wanted = hook_fragment['hooks'] if registry else {}
+            # Restore only the exact group we replaced. Then re-evaluate the
+            # new layout, including upgrades between joint and separate delivery.
+            if owned.get('bridge_submit'):
+                previous_groups, _ = update_hook_groups(hooks.get('UserPromptSubmit',[]),
+                    old_events.pop('UserPromptSubmit'), owned['bridge_submit'])
+                hooks['UserPromptSubmit'] = previous_groups
+            if registry and matches[0].get('resident'):
+                if effective_scope!='user':
+                    raise AccessDenied('Resident routes require a user-owned installation receipt.')
+                binding = matches[0]
+                new_owned['resident'] = {key:value for key,value in binding.items() if key!='enabled'}
+                route = binding['resident']
+                if not route['rail_only']:
+                    submit = _bridge_submit(hooks.get('UserPromptSubmit',[]),route,client)
+                    if submit:
+                        if old_events.get('UserPromptSubmit'):
+                            hooks['UserPromptSubmit'],_ = update_hook_groups(hooks['UserPromptSubmit'],
+                                old_events.pop('UserPromptSubmit'),[])
+                        old_events['UserPromptSubmit'] = submit
+                        new_owned['bridge_submit'] = submit
             if set(wanted) - {'UserPromptSubmit','SessionStart','PostCompact','PostToolUse','PreToolUse'}:
                 raise InvalidRequest('Generated hook event is unsupported.')
             created_events = set(owned.get('created_hook_events', ()))

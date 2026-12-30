@@ -439,6 +439,7 @@ def parser(*, selected_hook: str | None = None) -> argparse.ArgumentParser:
             sub.add_argument("--memory-command", type=Path, help="JSON argv for the existing memory hook")
             sub.add_argument("--task-memory-command", type=Path, help="Optional explicit argv override only while this task binding is enabled")
             sub.add_argument("--native-memory-client", choices=("codex", "claude"), action="append", default=[])
+            sub.add_argument("--resident-home", type=Path, help="Use the installed Bridge command and its existing listener")
             sub.add_argument('--query-binding',type=Path)
             sub.add_argument('--context-assistance',action='store_true',help='Enable exact compact recovery and optional file history on supported main-session hooks')
         elif command in {"portable-export", "portable-import"}:
@@ -470,6 +471,7 @@ def parser(*, selected_hook: str | None = None) -> argparse.ArgumentParser:
                 group.add_argument("--disabled", action="store_true")
             else:
                 sub.add_argument("--native-memory", action="store_true", help="Existing native hook independently delivers memory; do not invoke it twice")
+                sub.add_argument("--bridge-home",type=Path,help="Bound fallback for a resident layout")
         elif command == "deliverable-register":
             sub.add_argument("--epoch",type=int,required=True)
             sub.add_argument("--input",type=Path,required=True)
@@ -960,7 +962,7 @@ def project_command(args):
                                       clients=args.client or ("codex", "claude"), memory_command=args.memory_command,
                                       task_memory_command=args.task_memory_command,
                                       native_memory_clients=args.native_memory_client,query_binding=args.query_binding,context_assistance=args.context_assistance,
-                                      tool_profile=args.tool_profile)
+                                      tool_profile=args.tool_profile,resident_home=args.resident_home)
             print(canonical(result))
         elif args.command.startswith("bridge-"):
             from .bridge import BridgeEvidence
@@ -1116,7 +1118,11 @@ def main(argv: list[str] | None = None) -> int:
             except (ValueError, RecursionError):
                 raise InvalidRequest("Invalid native event JSON.") from None
             if args.command == "host-hook":
-                result = host_hook(args.registry, args.client, payload, native_memory=args.native_memory)
+                if args.bridge_home:
+                    from .resident import fallback
+                    result = fallback(args.registry,args.client,payload,args.bridge_home,args.native_memory)
+                else:
+                    result = host_hook(args.registry, args.client, payload, native_memory=args.native_memory)
             else:
                 optional_deadline = None
                 if os.environ.get('CONTEXTRAIL_MEMORY_DELIVERY'):

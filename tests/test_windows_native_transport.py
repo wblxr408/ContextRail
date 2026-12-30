@@ -156,7 +156,9 @@ class WindowsNativeTransport(unittest.TestCase):
         self.fixture.registry["memory"] = {
             "command": [sys.executable, str(script), str(marker), str(delay)], "timeout_seconds": 2}
         self.fixture.registry_path.write_text(json.dumps(self.fixture.registry), encoding="utf-8")
-        body = json.loads(self.fixture.hook()["hookSpecificOutput"]["additionalContext"])
+        # A second submission in a confirmed session deliberately omits the
+        # task. Each process-lifetime case needs its own first delivery.
+        body = json.loads(self.fixture.hook(session=f"worker-{delay}")["hookSpecificOutput"]["additionalContext"])
         child = inspect_process(json.loads(marker.read_bytes()))
         if child.get("state") == "running":
             self.addCleanup(cancel_tree, child)

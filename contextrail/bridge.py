@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from copy import copy
 from dataclasses import asdict, dataclass
 import json
+import os
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
@@ -40,9 +41,14 @@ def _json(raw):
 
 def _read(path, limit):
     with Path(path).open("rb") as stream:
-        content = stream.read(limit + 1)
-    if len(content) > limit:
-        raise InvalidRequest("Bridge capture exceeds its source byte limit.")
+        # A buffered read allocates the requested amount even for tiny files.
+        # Size the open file, not a pathname that can be replaced mid-read.
+        size = os.fstat(stream.fileno()).st_size
+        if size > limit:
+            raise InvalidRequest("Bridge capture exceeds its source byte limit.")
+        content = stream.read(size + 1)
+        if len(content) != size:
+            raise InvalidRequest("Bridge source size changed during capture.")
     return content
 
 

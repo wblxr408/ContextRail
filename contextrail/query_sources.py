@@ -184,6 +184,34 @@ def event_revision(db,binding):
     return tuple(row)
 
 
+def _rank_dialogue(rows, query):
+    """Rerank already matched message bodies, preserving other events' positions."""
+    from .session_retrieval import SessionIndex
+
+    positions = []
+    messages = []
+    for index, row in enumerate(rows):
+        if row["event_type"] not in ("user.message", "assistant.message", "assistant.final"):
+            continue
+        content = json.loads(row["content"])["final"]
+        if not isinstance(content, dict) or not isinstance(content.get("text"), str):
+            continue
+        positions.append(index)
+        messages.append([{"role": row["role"], "content": content["text"]}])
+    if len(messages) < 2:
+        return False
+    ranked = SessionIndex(messages).search(query, limit=len(messages))
+    if not ranked:
+        return False
+    # SQL also matches substrings and JSON fields. Retain those candidates
+    # in their existing order behind full-token matches so no page loses them.
+    order = dict.fromkeys([*ranked, *range(len(messages))])
+    ordered_rows = [rows[positions[i]] for i in order]
+    for position, row in zip(positions, ordered_rows, strict=True):
+        rows[position] = row
+    return True
+
+
 def events_search(db,binding,query,limit,offset,view,since=None,until=None):
     where,args=event_selection(binding)
     terms=[term for term in _terms(query) if len(term.encode("utf-8"))<=512][:16]
@@ -197,10 +225,23 @@ def events_search(db,binding,query,limit,offset,view,since=None,until=None):
     filtered=[*args,*terms]
     for value,op in ((since,'>='),(until,'<')):
         if value is not None:joins+=' AND julianday(json_extract(n.metadata,\'$.occurred_at\'))'+op+'julianday(?)';filtered.append(value)
-    total=db.execute('SELECT count(*)'+joins,filtered).fetchone()[0]
+    # Only the relevance view can reorder messages. Bound both candidate count
+    # and cumulative bytes before fetching any additional bodies. Always reorder
+    # the same complete set before pagination, never an offset-dependent page.
+    relevance = view == 'relevance'
+    size = ',sum(length(CAST(s.content AS BLOB))+length(CAST(n.metadata AS BLOB)))' if relevance else ''
+    counts = db.execute('SELECT count(*)'+size+joins,filtered).fetchone()
+    total = counts[0]
+    rerank = relevance and 2 <= total <= 256 and counts[1] <= 1_048_576
     ordering='julianday(json_extract(n.metadata,\'$.occurred_at\')) IS NULL,julianday(json_extract(n.metadata,\'$.occurred_at\')),n.sequence'
-    if view=='relevance':ordering='matched DESC,n.sequence DESC'
-    rows=db.execute('SELECT n.event_id,n.metadata,s.content,('+score+') AS matched'+joins+' ORDER BY '+ordering+' LIMIT ? OFFSET ?',(*terms,*filtered,limit,offset)).fetchall()
+    if relevance:ordering='matched DESC,n.sequence DESC'
+    page = (total, 0) if rerank else (limit, offset)
+    rows=db.execute('SELECT n.event_id,n.metadata,n.role,n.event_type,s.content,('+score+') AS matched'+joins+' ORDER BY '+ordering+' LIMIT ? OFFSET ?',(*terms,*filtered,*page)).fetchall()
+    ranking = 'matched_lexical_terms' if relevance else 'matching_events_by_occurrence'
+    if rerank:
+        if _rank_dialogue(rows, query):
+            ranking = 'matched_lexical_terms_with_message_reranking'
+        rows = rows[offset:offset+limit]
     hits=[]
     for row in rows:
         event=json.loads(row['metadata']);content=json.loads(row['content'])['final']
@@ -213,7 +254,7 @@ def events_search(db,binding,query,limit,offset,view,since=None,until=None):
             'ref':{'reader':'memory.stream_get','workspace':binding.workspace,'client':event['client'],'native_session':event['native_session'],'event_id':event['id']},
             'current_task_membership':False,'evidence_role':'historical_event','source_score':row['matched']})
     oversized=db.execute('SELECT count(*) FROM normalized_events n JOIN source_events s ON s.id=n.event_id WHERE '+where+' AND length(s.content)>4194304',args).fetchone()[0]
-    return hits,total,{'scope':'bound_workspace_and_exact_sessions','oversized_excluded':oversized,'complete':oversized==0,'ranking':'matched_lexical_terms' if view=='relevance' else 'matching_events_by_occurrence'}
+    return hits,total,{'scope':'bound_workspace_and_exact_sessions','oversized_excluded':oversized,'complete':oversized==0,'ranking':ranking}
 
 
 class ExistingMemory:

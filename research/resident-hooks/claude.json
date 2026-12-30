@@ -1,0 +1,1478 @@
+{
+  "client": "claude",
+  "rounds": 20,
+  "broker_initial": {
+    "cpu_ms": 265.625,
+    "peak_commit_mib": 20.953125,
+    "processes": 5,
+    "starts": 0,
+    "private_mib": 16.72265625,
+    "rss_mib": 27.22265625,
+    "peak_rss_mib": 27.22265625
+  },
+  "warm": [
+    {
+      "pair": -1,
+      "arm": "file",
+      "case": "query",
+      "passed": true,
+      "client": "claude-cli/2.1.288",
+      "wall_ms": 1768.3199000000513,
+      "cpu_ms": 1406.25,
+      "peak_commit_mib": 314.40234375,
+      "processes": 28,
+      "calls": [
+        {
+          "at_ms": 1710.03,
+          "input_bytes": 16286,
+          "notes": [
+            "billing",
+            "format"
+          ],
+          "foreign": false,
+          "read_result": false
+        }
+      ],
+      "request_ms": 1710.03,
+      "request_bytes": 16286,
+      "needed": 1,
+      "relevant": 1,
+      "irrelevant": 1,
+      "broker_cpu_ms": 15.625,
+      "combined_cpu_ms": 1421.875,
+      "broker_private_mib": 17.29296875,
+      "broker_rss_mib": 27.59375
+    },
+    {
+      "pair": -1,
+      "arm": "python",
+      "case": "query",
+      "passed": true,
+      "client": "claude-cli/2.1.288",
+      "wall_ms": 1647.0715999998902,
+      "cpu_ms": 1640.625,
+      "peak_commit_mib": 333.34765625,
+      "processes": 36,
+      "calls": [
+        {
+          "at_ms": 1589.06,
+          "input_bytes": 16253,
+          "notes": [
+            "billing"
+          ],
+          "foreign": false,
+          "read_result": false
+        }
+      ],
+      "request_ms": 1589.06,
+      "request_bytes": 16253,
+      "needed": 1,
+      "relevant": 1,
+      "irrelevant": 0,
+      "broker_cpu_ms": 62.5,
+      "combined_cpu_ms": 1703.125,
+      "broker_private_mib": 20.3359375,
+      "broker_rss_mib": 30.85546875
+    },
+    {
+      "pair": -1,
+      "arm": "resident",
+      "case": "query",
+      "passed": true,
+      "client": "claude-cli/2.1.288",
+      "wall_ms": 1246.5042000001176,
+      "cpu_ms": 1015.625,
+      "peak_commit_mib": 336.796875,
+      "processes": 32,
+      "calls": [
+        {
+          "at_ms": 1200.42,
+          "input_bytes": 16253,
+          "notes": [
+            "billing"
+          ],
+          "foreign": false,
+          "read_result": false
+        }
+      ],
+      "request_ms": 1200.42,
+      "request_bytes": 16253,
+      "needed": 1,
+      "relevant": 1,
+      "irrelevant": 0,
+      "broker_cpu_ms": 31.25,
+      "combined_cpu_ms": 1046.875,
+      "broker_private_mib": 20.21875,
+      "broker_rss_mib": 30.98828125
+    }
+  ],
+  "broker_end": {
+    "cpu_ms": 1921.875,
+    "peak_commit_mib": 23.6328125,
+    "processes": 5,
+    "starts": 0,
+    "private_mib": 21.3828125,
+    "rss_mib": 23.20703125,
+    "peak_rss_mib": 31.78125
+  },
+  "summary": {
+    "file": {
+      "n": 100,
+      "passed": 100,
+      "wall_ms": {
+        "p50": 894.3487500000629,
+        "p95": 1214.7016000003532,
+        "mean": 912.3760980000225
+      },
+      "request_ms": {
+        "p50": 819.2850000000001,
+        "p95": 1083.54,
+        "mean": 840.7855
+      },
+      "cpu_ms": {
+        "p50": 1046.875,
+        "p95": 1296.875,
+        "mean": 1052.34375
+      },
+      "peak_commit_mib": {
+        "p50": 307.97265625,
+        "p95": 326.1953125,
+        "mean": 309.80515625
+      },
+      "request_bytes": {
+        "p50": 16286.0,
+        "p95": 32957,
+        "mean": 22855.8
+      },
+      "processes": {
+        "p50": 28.0,
+        "p95": 28,
+        "mean": 28
+      },
+      "broker_cpu_ms": {
+        "p50": 0.0,
+        "p95": 15.625,
+        "mean": 2.1875
+      },
+      "combined_cpu_ms": {
+        "p50": 1046.875,
+        "p95": 1296.875,
+        "mean": 1054.53125
+      },
+      "broker_private_mib": {
+        "p50": 20.94921875,
+        "p95": 21.2109375,
+        "mean": 20.9544921875
+      },
+      "broker_rss_mib": {
+        "p50": 26.748046875,
+        "p95": 31.62109375,
+        "mean": 27.2611328125
+      },
+      "needed": 40,
+      "relevant": 40,
+      "irrelevant": 120,
+      "foreign": 0
+    },
+    "python": {
+      "n": 100,
+      "passed": 100,
+      "wall_ms": {
+        "p50": 1645.4858999998123,
+        "p95": 2315.6331000000137,
+        "mean": 1711.3207920000195
+      },
+      "request_ms": {
+        "p50": 1466.2600000000002,
+        "p95": 1715.07,
+        "mean": 1470.6687
+      },
+      "cpu_ms": {
+        "p50": 1804.6875,
+        "p95": 2500.0,
+        "mean": 1845.3125
+      },
+      "peak_commit_mib": {
+        "p50": 336.85546875,
+        "p95": 352.65234375,
+        "mean": 337.9873046875
+      },
+      "request_bytes": {
+        "p50": 16253.0,
+        "p95": 32462,
+        "mean": 22457.2
+      },
+      "processes": {
+        "p50": 36.0,
+        "p95": 44,
+        "mean": 38.6
+      },
+      "broker_cpu_ms": {
+        "p50": 0.0,
+        "p95": 31.25,
+        "mean": 6.5625
+      },
+      "combined_cpu_ms": {
+        "p50": 1820.3125,
+        "p95": 2515.625,
+        "mean": 1851.875
+      },
+      "broker_private_mib": {
+        "p50": 20.947265625,
+        "p95": 21.2109375,
+        "mean": 20.9147265625
+      },
+      "broker_rss_mib": {
+        "p50": 26.724609375,
+        "p95": 31.73828125,
+        "mean": 27.2251171875
+      },
+      "needed": 40,
+      "relevant": 40,
+      "irrelevant": 0,
+      "foreign": 0
+    },
+    "resident": {
+      "n": 100,
+      "passed": 100,
+      "wall_ms": {
+        "p50": 1014.3949499997689,
+        "p95": 1324.8192000000927,
+        "mean": 1037.4025279999887
+      },
+      "request_ms": {
+        "p50": 915.5350000000001,
+        "p95": 1146.76,
+        "mean": 933.0446000000001
+      },
+      "cpu_ms": {
+        "p50": 1140.625,
+        "p95": 1562.5,
+        "mean": 1172.96875
+      },
+      "peak_commit_mib": {
+        "p50": 312.4453125,
+        "p95": 333.83984375,
+        "mean": 314.2607421875
+      },
+      "request_bytes": {
+        "p50": 16253.0,
+        "p95": 32462,
+        "mean": 22457.2
+      },
+      "processes": {
+        "p50": 32.0,
+        "p95": 36,
+        "mean": 33.6
+      },
+      "broker_cpu_ms": {
+        "p50": 0.0,
+        "p95": 15.625,
+        "mean": 6.09375
+      },
+      "combined_cpu_ms": {
+        "p50": 1156.25,
+        "p95": 1578.125,
+        "mean": 1179.0625
+      },
+      "broker_private_mib": {
+        "p50": 20.947265625,
+        "p95": 21.2109375,
+        "mean": 20.936796875
+      },
+      "broker_rss_mib": {
+        "p50": 26.63671875,
+        "p95": 31.73828125,
+        "mean": 27.2677734375
+      },
+      "needed": 40,
+      "relevant": 40,
+      "irrelevant": 0,
+      "foreign": 0
+    }
+  },
+  "by_case": {
+    "query": {
+      "file": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 905.9577999998965,
+          "p95": 1132.4651999998423,
+          "mean": 898.9217999999937
+        },
+        "request_ms": {
+          "p50": 848.87,
+          "p95": 1052.97,
+          "mean": 846.9675
+        },
+        "cpu_ms": {
+          "p50": 1062.5,
+          "p95": 1250.0,
+          "mean": 1031.25
+        },
+        "peak_commit_mib": {
+          "p50": 307.974609375,
+          "p95": 329.3125,
+          "mean": 311.187890625
+        },
+        "request_bytes": {
+          "p50": 16286.0,
+          "p95": 16286,
+          "mean": 16286
+        },
+        "processes": {
+          "p50": 28.0,
+          "p95": 28,
+          "mean": 28
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 1.5625
+        },
+        "combined_cpu_ms": {
+          "p50": 1062.5,
+          "p95": 1265.625,
+          "mean": 1032.8125
+        },
+        "broker_private_mib": {
+          "p50": 20.947265625,
+          "p95": 21.2109375,
+          "mean": 20.9205078125
+        },
+        "broker_rss_mib": {
+          "p50": 26.544921875,
+          "p95": 31.58984375,
+          "mean": 27.1095703125
+        },
+        "needed": 20,
+        "relevant": 20,
+        "irrelevant": 20,
+        "foreign": 0
+      },
+      "python": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 1579.6272000002318,
+          "p95": 1805.6647000003068,
+          "mean": 1523.074310000004
+        },
+        "request_ms": {
+          "p50": 1530.2649999999999,
+          "p95": 1752.45,
+          "mean": 1469.9625
+        },
+        "cpu_ms": {
+          "p50": 1710.9375,
+          "p95": 1921.875,
+          "mean": 1658.59375
+        },
+        "peak_commit_mib": {
+          "p50": 335.63671875,
+          "p95": 341.25390625,
+          "mean": 335.4728515625
+        },
+        "request_bytes": {
+          "p50": 16253.0,
+          "p95": 16253,
+          "mean": 16253
+        },
+        "processes": {
+          "p50": 36.0,
+          "p95": 36,
+          "mean": 36
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 31.25,
+          "mean": 7.03125
+        },
+        "combined_cpu_ms": {
+          "p50": 1718.75,
+          "p95": 1921.875,
+          "mean": 1665.625
+        },
+        "broker_private_mib": {
+          "p50": 20.94921875,
+          "p95": 21.2109375,
+          "mean": 20.896484375
+        },
+        "broker_rss_mib": {
+          "p50": 26.54296875,
+          "p95": 31.4609375,
+          "mean": 27.052734375
+        },
+        "needed": 20,
+        "relevant": 20,
+        "irrelevant": 0,
+        "foreign": 0
+      },
+      "resident": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 997.343199999932,
+          "p95": 1257.7300000002651,
+          "mean": 1007.6693500000715
+        },
+        "request_ms": {
+          "p50": 946.77,
+          "p95": 1181.33,
+          "mean": 954.0175
+        },
+        "cpu_ms": {
+          "p50": 1125.0,
+          "p95": 1468.75,
+          "mean": 1146.09375
+        },
+        "peak_commit_mib": {
+          "p50": 308.115234375,
+          "p95": 319.07421875,
+          "mean": 310.439453125
+        },
+        "request_bytes": {
+          "p50": 16253.0,
+          "p95": 16253,
+          "mean": 16253
+        },
+        "processes": {
+          "p50": 32.0,
+          "p95": 32,
+          "mean": 32
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 4.6875
+        },
+        "combined_cpu_ms": {
+          "p50": 1132.8125,
+          "p95": 1468.75,
+          "mean": 1150.78125
+        },
+        "broker_private_mib": {
+          "p50": 20.947265625,
+          "p95": 21.2109375,
+          "mean": 20.919921875
+        },
+        "broker_rss_mib": {
+          "p50": 26.70703125,
+          "p95": 31.46875,
+          "mean": 27.14453125
+        },
+        "needed": 20,
+        "relevant": 20,
+        "irrelevant": 0,
+        "foreign": 0
+      }
+    },
+    "unrelated": {
+      "file": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 898.8104000000021,
+          "p95": 1101.2387999999191,
+          "mean": 901.8877499999803
+        },
+        "request_ms": {
+          "p50": 848.4849999999999,
+          "p95": 1034.08,
+          "mean": 848.708
+        },
+        "cpu_ms": {
+          "p50": 1046.875,
+          "p95": 1234.375,
+          "mean": 1057.8125
+        },
+        "peak_commit_mib": {
+          "p50": 307.193359375,
+          "p95": 314.42578125,
+          "mean": 306.8544921875
+        },
+        "request_bytes": {
+          "p50": 16283.0,
+          "p95": 16283,
+          "mean": 16283
+        },
+        "processes": {
+          "p50": 28.0,
+          "p95": 28,
+          "mean": 28
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 2.34375
+        },
+        "combined_cpu_ms": {
+          "p50": 1046.875,
+          "p95": 1234.375,
+          "mean": 1060.15625
+        },
+        "broker_private_mib": {
+          "p50": 20.94921875,
+          "p95": 21.2109375,
+          "mean": 20.9654296875
+        },
+        "broker_rss_mib": {
+          "p50": 27.056640625,
+          "p95": 31.61328125,
+          "mean": 27.350390625
+        },
+        "needed": 0,
+        "relevant": 0,
+        "irrelevant": 40,
+        "foreign": 0
+      },
+      "python": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 1508.052799999973,
+          "p95": 1768.8353999997162,
+          "mean": 1519.3104400000038
+        },
+        "request_ms": {
+          "p50": 1448.26,
+          "p95": 1712.91,
+          "mean": 1467.409
+        },
+        "cpu_ms": {
+          "p50": 1726.5625,
+          "p95": 1968.75,
+          "mean": 1671.09375
+        },
+        "peak_commit_mib": {
+          "p50": 333.46484375,
+          "p95": 344.296875,
+          "mean": 334.505859375
+        },
+        "request_bytes": {
+          "p50": 15794.0,
+          "p95": 15794,
+          "mean": 15794
+        },
+        "processes": {
+          "p50": 36.0,
+          "p95": 36,
+          "mean": 36
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 7.03125
+        },
+        "combined_cpu_ms": {
+          "p50": 1726.5625,
+          "p95": 1984.375,
+          "mean": 1678.125
+        },
+        "broker_private_mib": {
+          "p50": 20.947265625,
+          "p95": 21.2109375,
+          "mean": 20.940234375
+        },
+        "broker_rss_mib": {
+          "p50": 27.060546875,
+          "p95": 31.73828125,
+          "mean": 27.3283203125
+        },
+        "needed": 0,
+        "relevant": 0,
+        "irrelevant": 0,
+        "foreign": 0
+      },
+      "resident": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 929.6692999998868,
+          "p95": 1193.2723999998416,
+          "mean": 959.4836899999223
+        },
+        "request_ms": {
+          "p50": 881.825,
+          "p95": 1129.43,
+          "mean": 908.174
+        },
+        "cpu_ms": {
+          "p50": 1093.75,
+          "p95": 1421.875,
+          "mean": 1103.90625
+        },
+        "peak_commit_mib": {
+          "p50": 309.060546875,
+          "p95": 315.4375,
+          "mean": 311.2361328125
+        },
+        "request_bytes": {
+          "p50": 15794.0,
+          "p95": 15794,
+          "mean": 15794
+        },
+        "processes": {
+          "p50": 32.0,
+          "p95": 32,
+          "mean": 32
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 5.46875
+        },
+        "combined_cpu_ms": {
+          "p50": 1109.375,
+          "p95": 1421.875,
+          "mean": 1109.375
+        },
+        "broker_private_mib": {
+          "p50": 20.94921875,
+          "p95": 21.2109375,
+          "mean": 20.9654296875
+        },
+        "broker_rss_mib": {
+          "p50": 26.974609375,
+          "p95": 31.4921875,
+          "mean": 27.3470703125
+        },
+        "needed": 0,
+        "relevant": 0,
+        "irrelevant": 0,
+        "foreign": 0
+      }
+    },
+    "other": {
+      "file": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 845.8505500000228,
+          "p95": 1093.0091999998695,
+          "mean": 857.0602900000154
+        },
+        "request_ms": {
+          "p50": 798.905,
+          "p95": 1003.86,
+          "mean": 806.208
+        },
+        "cpu_ms": {
+          "p50": 976.5625,
+          "p95": 1218.75,
+          "mean": 992.1875
+        },
+        "peak_commit_mib": {
+          "p50": 309.15234375,
+          "p95": 317.21875,
+          "mean": 309.208203125
+        },
+        "request_bytes": {
+          "p50": 15796.0,
+          "p95": 15796,
+          "mean": 15796
+        },
+        "processes": {
+          "p50": 28.0,
+          "p95": 28,
+          "mean": 28
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 2.34375
+        },
+        "combined_cpu_ms": {
+          "p50": 976.5625,
+          "p95": 1218.75,
+          "mean": 994.53125
+        },
+        "broker_private_mib": {
+          "p50": 20.9453125,
+          "p95": 21.2109375,
+          "mean": 20.9666015625
+        },
+        "broker_rss_mib": {
+          "p50": 27.052734375,
+          "p95": 31.4609375,
+          "mean": 27.2673828125
+        },
+        "needed": 0,
+        "relevant": 0,
+        "irrelevant": 0,
+        "foreign": 0
+      },
+      "python": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 1471.959249999827,
+          "p95": 1748.9696000002368,
+          "mean": 1499.0081700000019
+        },
+        "request_ms": {
+          "p50": 1428.14,
+          "p95": 1699.1,
+          "mean": 1447.392
+        },
+        "cpu_ms": {
+          "p50": 1585.9375,
+          "p95": 1859.375,
+          "mean": 1610.9375
+        },
+        "peak_commit_mib": {
+          "p50": 333.78125,
+          "p95": 342.3984375,
+          "mean": 334.346484375
+        },
+        "request_bytes": {
+          "p50": 15796.0,
+          "p95": 15796,
+          "mean": 15796
+        },
+        "processes": {
+          "p50": 36.0,
+          "p95": 36,
+          "mean": 36
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 5.46875
+        },
+        "combined_cpu_ms": {
+          "p50": 1593.75,
+          "p95": 1875.0,
+          "mean": 1616.40625
+        },
+        "broker_private_mib": {
+          "p50": 20.947265625,
+          "p95": 21.2109375,
+          "mean": 20.94453125
+        },
+        "broker_rss_mib": {
+          "p50": 27.041015625,
+          "p95": 31.58984375,
+          "mean": 27.253125
+        },
+        "needed": 0,
+        "relevant": 0,
+        "irrelevant": 0,
+        "foreign": 0
+      },
+      "resident": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 960.2952499999446,
+          "p95": 1172.3566000000574,
+          "mean": 980.3114299999947
+        },
+        "request_ms": {
+          "p50": 908.03,
+          "p95": 1112.49,
+          "mean": 927.7715000000001
+        },
+        "cpu_ms": {
+          "p50": 1078.125,
+          "p95": 1328.125,
+          "mean": 1090.625
+        },
+        "peak_commit_mib": {
+          "p50": 308.875,
+          "p95": 314.39453125,
+          "mean": 309.2529296875
+        },
+        "request_bytes": {
+          "p50": 15796.0,
+          "p95": 15796,
+          "mean": 15796
+        },
+        "processes": {
+          "p50": 32.0,
+          "p95": 32,
+          "mean": 32
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 3.125
+        },
+        "combined_cpu_ms": {
+          "p50": 1078.125,
+          "p95": 1328.125,
+          "mean": 1093.75
+        },
+        "broker_private_mib": {
+          "p50": 20.9453125,
+          "p95": 21.2109375,
+          "mean": 20.9310546875
+        },
+        "broker_rss_mib": {
+          "p50": 26.736328125,
+          "p95": 31.46484375,
+          "mean": 27.24765625
+        },
+        "needed": 0,
+        "relevant": 0,
+        "irrelevant": 0,
+        "foreign": 0
+      }
+    },
+    "read": {
+      "file": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 947.2253999999793,
+          "p95": 1260.0563000000875,
+          "mean": 974.2884450000929
+        },
+        "request_ms": {
+          "p50": 841.95,
+          "p95": 1126.01,
+          "mean": 869.9895
+        },
+        "cpu_ms": {
+          "p50": 1062.5,
+          "p95": 1515.625,
+          "mean": 1104.6875
+        },
+        "peak_commit_mib": {
+          "p50": 307.734375,
+          "p95": 326.1953125,
+          "mean": 309.8787109375
+        },
+        "request_bytes": {
+          "p50": 32957.0,
+          "p95": 32957,
+          "mean": 32957
+        },
+        "processes": {
+          "p50": 28.0,
+          "p95": 28,
+          "mean": 28
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 3.90625
+        },
+        "combined_cpu_ms": {
+          "p50": 1062.5,
+          "p95": 1531.25,
+          "mean": 1108.59375
+        },
+        "broker_private_mib": {
+          "p50": 20.947265625,
+          "p95": 21.2109375,
+          "mean": 20.9458984375
+        },
+        "broker_rss_mib": {
+          "p50": 27.26171875,
+          "p95": 31.5390625,
+          "mean": 27.38828125
+        },
+        "needed": 20,
+        "relevant": 20,
+        "irrelevant": 20,
+        "foreign": 0
+      },
+      "python": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 2210.907200000065,
+          "p95": 2452.950299999884,
+          "mean": 2196.9626749999975
+        },
+        "request_ms": {
+          "p50": 1451.44,
+          "p95": 1624.73,
+          "mean": 1463.252
+        },
+        "cpu_ms": {
+          "p50": 2367.1875,
+          "p95": 2625.0,
+          "mean": 2317.96875
+        },
+        "peak_commit_mib": {
+          "p50": 349.025390625,
+          "p95": 361.765625,
+          "mean": 350.143359375
+        },
+        "request_bytes": {
+          "p50": 32462.0,
+          "p95": 32462,
+          "mean": 32462
+        },
+        "processes": {
+          "p50": 44.0,
+          "p95": 44,
+          "mean": 44
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 31.25,
+          "mean": 10.9375
+        },
+        "combined_cpu_ms": {
+          "p50": 2382.8125,
+          "p95": 2625.0,
+          "mean": 2328.90625
+        },
+        "broker_private_mib": {
+          "p50": 20.935546875,
+          "p95": 21.2109375,
+          "mean": 20.8181640625
+        },
+        "broker_rss_mib": {
+          "p50": 27.427734375,
+          "p95": 31.4609375,
+          "mean": 27.3015625
+        },
+        "needed": 20,
+        "relevant": 20,
+        "irrelevant": 0,
+        "foreign": 0
+      },
+      "resident": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 1089.23649999997,
+          "p95": 1361.981200000173,
+          "mean": 1123.944304999975
+        },
+        "request_ms": {
+          "p50": 921.5550000000001,
+          "p95": 1146.76,
+          "mean": 940.212
+        },
+        "cpu_ms": {
+          "p50": 1203.125,
+          "p95": 1500.0,
+          "mean": 1246.09375
+        },
+        "peak_commit_mib": {
+          "p50": 317.962890625,
+          "p95": 333.83984375,
+          "mean": 320.24296875
+        },
+        "request_bytes": {
+          "p50": 32462.0,
+          "p95": 32462,
+          "mean": 32462
+        },
+        "processes": {
+          "p50": 36.0,
+          "p95": 36,
+          "mean": 36
+        },
+        "broker_cpu_ms": {
+          "p50": 15.625,
+          "p95": 31.25,
+          "mean": 12.5
+        },
+        "combined_cpu_ms": {
+          "p50": 1210.9375,
+          "p95": 1546.875,
+          "mean": 1258.59375
+        },
+        "broker_private_mib": {
+          "p50": 20.9453125,
+          "p95": 21.2109375,
+          "mean": 20.8935546875
+        },
+        "broker_rss_mib": {
+          "p50": 27.580078125,
+          "p95": 31.45703125,
+          "mean": 27.3779296875
+        },
+        "needed": 20,
+        "relevant": 20,
+        "irrelevant": 0,
+        "foreign": 0
+      }
+    },
+    "empty": {
+      "file": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 946.4705499999582,
+          "p95": 1083.7539999997716,
+          "mean": 929.72220500003
+        },
+        "request_ms": {
+          "p50": 853.9300000000001,
+          "p95": 971.73,
+          "mean": 832.0545
+        },
+        "cpu_ms": {
+          "p50": 1078.125,
+          "p95": 1328.125,
+          "mean": 1075.78125
+        },
+        "peak_commit_mib": {
+          "p50": 311.16015625,
+          "p95": 319.515625,
+          "mean": 311.896484375
+        },
+        "request_bytes": {
+          "p50": 32957.0,
+          "p95": 32957,
+          "mean": 32957
+        },
+        "processes": {
+          "p50": 28.0,
+          "p95": 28,
+          "mean": 28
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "mean": 0.78125
+        },
+        "combined_cpu_ms": {
+          "p50": 1078.125,
+          "p95": 1328.125,
+          "mean": 1076.5625
+        },
+        "broker_private_mib": {
+          "p50": 20.94921875,
+          "p95": 21.2109375,
+          "mean": 20.9740234375
+        },
+        "broker_rss_mib": {
+          "p50": 26.4375,
+          "p95": 31.62109375,
+          "mean": 27.1900390625
+        },
+        "needed": 0,
+        "relevant": 0,
+        "irrelevant": 40,
+        "foreign": 0
+      },
+      "python": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 1809.0344499998992,
+          "p95": 2057.731700000204,
+          "mean": 1818.2483650000904
+        },
+        "request_ms": {
+          "p50": 1511.61,
+          "p95": 1706.04,
+          "mean": 1505.328
+        },
+        "cpu_ms": {
+          "p50": 1960.9375,
+          "p95": 2234.375,
+          "mean": 1967.96875
+        },
+        "peak_commit_mib": {
+          "p50": 334.169921875,
+          "p95": 342.36328125,
+          "mean": 335.46796875
+        },
+        "request_bytes": {
+          "p50": 31981.0,
+          "p95": 31981,
+          "mean": 31981
+        },
+        "processes": {
+          "p50": 41.0,
+          "p95": 41,
+          "mean": 41
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 2.34375
+        },
+        "combined_cpu_ms": {
+          "p50": 1960.9375,
+          "p95": 2234.375,
+          "mean": 1970.3125
+        },
+        "broker_private_mib": {
+          "p50": 20.94921875,
+          "p95": 21.2109375,
+          "mean": 20.97421875
+        },
+        "broker_rss_mib": {
+          "p50": 26.40234375,
+          "p95": 31.62109375,
+          "mean": 27.18984375
+        },
+        "needed": 0,
+        "relevant": 0,
+        "irrelevant": 0,
+        "foreign": 0
+      },
+      "resident": {
+        "n": 20,
+        "passed": 20,
+        "wall_ms": {
+          "p50": 1106.6885999998703,
+          "p95": 1324.8192000000927,
+          "mean": 1115.60386499998
+        },
+        "request_ms": {
+          "p50": 934.38,
+          "p95": 1127.75,
+          "mean": 935.048
+        },
+        "cpu_ms": {
+          "p50": 1250.0,
+          "p95": 1656.25,
+          "mean": 1278.125
+        },
+        "peak_commit_mib": {
+          "p50": 318.154296875,
+          "p95": 335.6640625,
+          "mean": 320.1322265625
+        },
+        "request_bytes": {
+          "p50": 31981.0,
+          "p95": 31981,
+          "mean": 31981
+        },
+        "processes": {
+          "p50": 36.0,
+          "p95": 36,
+          "mean": 36
+        },
+        "broker_cpu_ms": {
+          "p50": 0.0,
+          "p95": 15.625,
+          "mean": 4.6875
+        },
+        "combined_cpu_ms": {
+          "p50": 1250.0,
+          "p95": 1671.875,
+          "mean": 1282.8125
+        },
+        "broker_private_mib": {
+          "p50": 20.94921875,
+          "p95": 21.2109375,
+          "mean": 20.9740234375
+        },
+        "broker_rss_mib": {
+          "p50": 26.412109375,
+          "p95": 31.73828125,
+          "mean": 27.2216796875
+        },
+        "needed": 0,
+        "relevant": 0,
+        "irrelevant": 0,
+        "foreign": 0
+      }
+    }
+  },
+  "rows": [
+    {"pair": 0, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 966.7223999999806, "cpu_ms": 1078.125, "peak_commit_mib": 302.98828125, "processes": 28, "calls": [{"at_ms": 822.98, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 923.33, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 822.98, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1093.75, "broker_private_mib": 20.4453125, "broker_rss_mib": 31.1484375},
+    {"pair": 0, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2132.2665000000143, "cpu_ms": 2078.125, "peak_commit_mib": 355.69921875, "processes": 44, "calls": [{"at_ms": 1379.9, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2085.57, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1379.9, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 2093.75, "broker_private_mib": 20.4453125, "broker_rss_mib": 31.16015625},
+    {"pair": 0, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1039.9253999999019, "cpu_ms": 1250.0, "peak_commit_mib": 314.03125, "processes": 36, "calls": [{"at_ms": 880.47, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1004.5, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 880.47, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 31.25, "combined_cpu_ms": 1281.25, "broker_private_mib": 20.53125, "broker_rss_mib": 31.27734375},
+    {"pair": 0, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 878.6129000000074, "cpu_ms": 1031.25, "peak_commit_mib": 308.12890625, "processes": 32, "calls": [{"at_ms": 824.53, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 824.53, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1031.25, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.375},
+    {"pair": 0, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1506.0283000000254, "cpu_ms": 1890.625, "peak_commit_mib": 334.17578125, "processes": 36, "calls": [{"at_ms": 1456.53, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1456.53, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1890.625, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.375},
+    {"pair": 0, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 799.3706000002021, "cpu_ms": 937.5, "peak_commit_mib": 307.390625, "processes": 28, "calls": [{"at_ms": 752.3, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 752.3, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 937.5, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.375},
+    {"pair": 0, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 848.0207000000064, "cpu_ms": 1015.625, "peak_commit_mib": 312.0703125, "processes": 28, "calls": [{"at_ms": 798.89, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 798.89, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1015.625, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.375},
+    {"pair": 0, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 870.2917000000525, "cpu_ms": 921.875, "peak_commit_mib": 309.2109375, "processes": 32, "calls": [{"at_ms": 818.96, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 818.96, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 937.5, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.37890625},
+    {"pair": 0, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1578.828200000089, "cpu_ms": 1765.625, "peak_commit_mib": 332.85546875, "processes": 36, "calls": [{"at_ms": 1527.78, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1527.78, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1781.25, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.39453125},
+    {"pair": 0, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1065.2839999997923, "cpu_ms": 1328.125, "peak_commit_mib": 309.1796875, "processes": 32, "calls": [{"at_ms": 1002.95, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1002.95, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1328.125, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.39453125},
+    {"pair": 0, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1477.2892000000866, "cpu_ms": 1718.75, "peak_commit_mib": 341.04296875, "processes": 36, "calls": [{"at_ms": 1426.84, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1426.84, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1718.75, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.40234375},
+    {"pair": 0, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 905.5072000001019, "cpu_ms": 1125.0, "peak_commit_mib": 307.7109375, "processes": 28, "calls": [{"at_ms": 847.62, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 847.62, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1125.0, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.40234375},
+    {"pair": 0, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 958.1208999998125, "cpu_ms": 1125.0, "peak_commit_mib": 312.40625, "processes": 28, "calls": [{"at_ms": 849.19, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 910.02, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 849.19, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1125.0, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.40234375},
+    {"pair": 0, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1158.2492000000002, "cpu_ms": 1203.125, "peak_commit_mib": 314.09375, "processes": 36, "calls": [{"at_ms": 966.36, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1114.33, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 966.36, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1218.75, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.40234375},
+    {"pair": 0, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1605.6575000000066, "cpu_ms": 1781.25, "peak_commit_mib": 347.8671875, "processes": 41, "calls": [{"at_ms": 1315.8, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1562.57, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1315.8, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1781.25, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.40234375},
+    {"pair": 1, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2074.8632999998335, "cpu_ms": 2343.75, "peak_commit_mib": 349.6171875, "processes": 44, "calls": [{"at_ms": 1430.9, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2037.58, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1430.9, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2343.75, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.40234375},
+    {"pair": 1, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1043.836699999929, "cpu_ms": 1109.375, "peak_commit_mib": 314.0078125, "processes": 36, "calls": [{"at_ms": 854.68, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 992.1, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 854.68, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1109.375, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.40234375},
+    {"pair": 1, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 852.7475000000777, "cpu_ms": 953.125, "peak_commit_mib": 305.2265625, "processes": 28, "calls": [{"at_ms": 768.61, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 815.97, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 768.61, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 953.125, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.41015625},
+    {"pair": 1, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 918.6459000000013, "cpu_ms": 1078.125, "peak_commit_mib": 313.26171875, "processes": 32, "calls": [{"at_ms": 871.14, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 871.14, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1078.125, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.421875},
+    {"pair": 1, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 816.9576999998753, "cpu_ms": 968.75, "peak_commit_mib": 305.8671875, "processes": 28, "calls": [{"at_ms": 767.24, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 767.24, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 968.75, "broker_private_mib": 20.6171875, "broker_rss_mib": 31.421875},
+    {"pair": 1, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1392.2734000000219, "cpu_ms": 1500.0, "peak_commit_mib": 333.76953125, "processes": 36, "calls": [{"at_ms": 1350.62, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1350.62, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1500.0, "broker_private_mib": 20.20703125, "broker_rss_mib": 31.03515625},
+    {"pair": 1, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1475.8331000000453, "cpu_ms": 1765.625, "peak_commit_mib": 333.43359375, "processes": 36, "calls": [{"at_ms": 1436.89, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1436.89, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1765.625, "broker_private_mib": 20.8125, "broker_rss_mib": 31.41015625},
+    {"pair": 1, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 946.1751999999706, "cpu_ms": 1250.0, "peak_commit_mib": 312.7421875, "processes": 32, "calls": [{"at_ms": 898.82, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 898.82, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1250.0, "broker_private_mib": 20.8125, "broker_rss_mib": 31.41796875},
+    {"pair": 1, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 923.5012999999981, "cpu_ms": 1046.875, "peak_commit_mib": 309.9296875, "processes": 28, "calls": [{"at_ms": 879.85, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 879.85, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1046.875, "broker_private_mib": 20.8125, "broker_rss_mib": 31.421875},
+    {"pair": 1, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1068.2560000000194, "cpu_ms": 1156.25, "peak_commit_mib": 318.23828125, "processes": 36, "calls": [{"at_ms": 904.74, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1024.65, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 904.74, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1171.875, "broker_private_mib": 20.8125, "broker_rss_mib": 31.4296875},
+    {"pair": 1, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1724.469800000179, "cpu_ms": 2109.375, "peak_commit_mib": 340.453125, "processes": 41, "calls": [{"at_ms": 1398.42, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1680.52, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1398.42, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 2125.0, "broker_private_mib": 20.8125, "broker_rss_mib": 31.4296875},
+    {"pair": 1, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 887.8036999999495, "cpu_ms": 1078.125, "peak_commit_mib": 345.984375, "processes": 28, "calls": [{"at_ms": 783.09, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 839.84, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 783.09, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1093.75, "broker_private_mib": 20.8125, "broker_rss_mib": 31.43359375},
+    {"pair": 1, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1542.3373999999512, "cpu_ms": 1703.125, "peak_commit_mib": 333.6015625, "processes": 36, "calls": [{"at_ms": 1493.92, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1493.92, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 31.25, "combined_cpu_ms": 1734.375, "broker_private_mib": 20.8125, "broker_rss_mib": 31.4375},
+    {"pair": 1, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 794.1080000000511, "cpu_ms": 1015.625, "peak_commit_mib": 312.98046875, "processes": 28, "calls": [{"at_ms": 744.86, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 744.86, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1015.625, "broker_private_mib": 20.8125, "broker_rss_mib": 31.4375},
+    {"pair": 1, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 940.3184000000238, "cpu_ms": 1046.875, "peak_commit_mib": 309.05078125, "processes": 32, "calls": [{"at_ms": 882.51, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 882.51, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1046.875, "broker_private_mib": 20.8125, "broker_rss_mib": 31.44140625},
+    {"pair": 2, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1042.6245000001018, "cpu_ms": 1312.5, "peak_commit_mib": 318.82421875, "processes": 36, "calls": [{"at_ms": 881.13, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1003.46, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 881.13, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1312.5, "broker_private_mib": 20.8125, "broker_rss_mib": 31.44140625},
+    {"pair": 2, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1723.5054000002492, "cpu_ms": 1953.125, "peak_commit_mib": 339.44140625, "processes": 41, "calls": [{"at_ms": 1414.23, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1679.87, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1414.23, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1953.125, "broker_private_mib": 20.8125, "broker_rss_mib": 31.44140625},
+    {"pair": 2, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 894.6654000001217, "cpu_ms": 1078.125, "peak_commit_mib": 305.79296875, "processes": 28, "calls": [{"at_ms": 797.93, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 850.13, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 797.93, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1078.125, "broker_private_mib": 20.8125, "broker_rss_mib": 31.44140625},
+    {"pair": 2, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2082.7401999999893, "cpu_ms": 2390.625, "peak_commit_mib": 352.65234375, "processes": 44, "calls": [{"at_ms": 1407.86, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2034.16, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1407.86, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 2406.25, "broker_private_mib": 20.0859375, "broker_rss_mib": 30.92578125},
+    {"pair": 2, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 894.6753000000172, "cpu_ms": 1046.875, "peak_commit_mib": 312.07421875, "processes": 28, "calls": [{"at_ms": 798.43, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 849.59, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 798.43, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1046.875, "broker_private_mib": 20.8125, "broker_rss_mib": 31.35546875},
+    {"pair": 2, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1006.8652999998449, "cpu_ms": 1140.625, "peak_commit_mib": 317.46875, "processes": 36, "calls": [{"at_ms": 855.66, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 966.36, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 855.66, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1156.25, "broker_private_mib": 20.8125, "broker_rss_mib": 31.359375},
+    {"pair": 2, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 736.0296000001654, "cpu_ms": 921.875, "peak_commit_mib": 305.63671875, "processes": 28, "calls": [{"at_ms": 694.8, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 694.8, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 921.875, "broker_private_mib": 20.8125, "broker_rss_mib": 31.359375},
+    {"pair": 2, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1320.9701999999197, "cpu_ms": 1359.375, "peak_commit_mib": 337.68359375, "processes": 36, "calls": [{"at_ms": 1279.3, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1279.3, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1359.375, "broker_private_mib": 20.8125, "broker_rss_mib": 31.36328125},
+    {"pair": 2, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 933.1452999999783, "cpu_ms": 1078.125, "peak_commit_mib": 312.171875, "processes": 32, "calls": [{"at_ms": 885.19, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 885.19, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1078.125, "broker_private_mib": 20.8125, "broker_rss_mib": 31.36328125},
+    {"pair": 2, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 848.3535000000302, "cpu_ms": 890.625, "peak_commit_mib": 304.68359375, "processes": 32, "calls": [{"at_ms": 806.48, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 806.48, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 890.625, "broker_private_mib": 20.8125, "broker_rss_mib": 31.3671875},
+    {"pair": 2, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1317.833199999768, "cpu_ms": 1375.0, "peak_commit_mib": 336.984375, "processes": 36, "calls": [{"at_ms": 1273.51, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1273.51, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1375.0, "broker_private_mib": 20.8125, "broker_rss_mib": 31.3671875},
+    {"pair": 2, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 835.2388000002975, "cpu_ms": 1062.5, "peak_commit_mib": 308.64453125, "processes": 28, "calls": [{"at_ms": 785.04, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 785.04, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1062.5, "broker_private_mib": 20.8125, "broker_rss_mib": 31.3671875},
+    {"pair": 2, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 784.8392000000786, "cpu_ms": 1031.25, "peak_commit_mib": 306.99609375, "processes": 28, "calls": [{"at_ms": 739.77, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 739.77, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1031.25, "broker_private_mib": 20.8125, "broker_rss_mib": 31.3671875},
+    {"pair": 2, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1442.7548000003299, "cpu_ms": 1781.25, "peak_commit_mib": 333.49609375, "processes": 36, "calls": [{"at_ms": 1404.11, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1404.11, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1781.25, "broker_private_mib": 20.8125, "broker_rss_mib": 31.3671875},
+    {"pair": 2, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 885.2858000000197, "cpu_ms": 1140.625, "peak_commit_mib": 314.40625, "processes": 32, "calls": [{"at_ms": 830.12, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 830.12, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1156.25, "broker_private_mib": 20.8125, "broker_rss_mib": 31.3671875},
+    {"pair": 3, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1405.8084000002964, "cpu_ms": 1531.25, "peak_commit_mib": 325.7734375, "processes": 36, "calls": [{"at_ms": 1367.56, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1367.56, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1531.25, "broker_private_mib": 20.8125, "broker_rss_mib": 31.3671875},
+    {"pair": 3, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 832.7509999999165, "cpu_ms": 937.5, "peak_commit_mib": 311.1640625, "processes": 28, "calls": [{"at_ms": 786.77, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 786.77, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 937.5, "broker_private_mib": 20.84765625, "broker_rss_mib": 31.38671875},
+    {"pair": 3, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 889.1668999999638, "cpu_ms": 1000.0, "peak_commit_mib": 307.02734375, "processes": 32, "calls": [{"at_ms": 836.2, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 836.2, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1000.0, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.32421875},
+    {"pair": 3, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2193.0357999999615, "cpu_ms": 2375.0, "peak_commit_mib": 348.671875, "processes": 44, "calls": [{"at_ms": 1431.24, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2145.68, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1431.24, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 31.25, "combined_cpu_ms": 2406.25, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.32421875},
+    {"pair": 3, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 890.74010000013, "cpu_ms": 968.75, "peak_commit_mib": 303.859375, "processes": 28, "calls": [{"at_ms": 798.05, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 845.02, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 798.05, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 968.75, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 3, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1217.5382000000354, "cpu_ms": 1187.5, "peak_commit_mib": 339.4453125, "processes": 36, "calls": [{"at_ms": 1042.23, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1178.59, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1042.23, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1203.125, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 3, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 967.6463000000695, "cpu_ms": 1125.0, "peak_commit_mib": 320.8046875, "processes": 36, "calls": [{"at_ms": 813.0, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 925.49, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 813.0, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1125.0, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 3, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1707.51700000028, "cpu_ms": 1875.0, "peak_commit_mib": 338.2734375, "processes": 41, "calls": [{"at_ms": 1400.71, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1665.09, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1400.71, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1875.0, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 3, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 842.249300000276, "cpu_ms": 1109.375, "peak_commit_mib": 311.1796875, "processes": 28, "calls": [{"at_ms": 759.04, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 802.32, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 759.04, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1109.375, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 3, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 850.911399999859, "cpu_ms": 984.375, "peak_commit_mib": 308.703125, "processes": 32, "calls": [{"at_ms": 809.06, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 809.06, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 984.375, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 3, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1286.5346000003228, "cpu_ms": 1390.625, "peak_commit_mib": 333.2890625, "processes": 36, "calls": [{"at_ms": 1238.95, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1238.95, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1390.625, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 3, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 792.8555000003144, "cpu_ms": 953.125, "peak_commit_mib": 303.5390625, "processes": 28, "calls": [{"at_ms": 748.88, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 748.88, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 953.125, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 3, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 818.9640000000509, "cpu_ms": 890.625, "peak_commit_mib": 308.28125, "processes": 32, "calls": [{"at_ms": 778.83, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 778.83, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 890.625, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 3, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 800.5562999996982, "cpu_ms": 1062.5, "peak_commit_mib": 304.25, "processes": 28, "calls": [{"at_ms": 753.72, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 753.72, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1062.5, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 3, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1366.7929999996886, "cpu_ms": 1500.0, "peak_commit_mib": 337.08984375, "processes": 36, "calls": [{"at_ms": 1319.41, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1319.41, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1515.625, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 4, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1259.2578000003414, "cpu_ms": 1296.875, "peak_commit_mib": 331.78515625, "processes": 36, "calls": [{"at_ms": 1214.26, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1214.26, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1312.5, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 4, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 834.8301000000902, "cpu_ms": 1046.875, "peak_commit_mib": 313.64453125, "processes": 32, "calls": [{"at_ms": 791.99, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 791.99, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1046.875, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4140625},
+    {"pair": 4, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 733.0040000001645, "cpu_ms": 859.375, "peak_commit_mib": 312.23046875, "processes": 28, "calls": [{"at_ms": 686.16, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 686.16, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 859.375, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4140625},
+    {"pair": 4, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1514.8074999997334, "cpu_ms": 1500.0, "peak_commit_mib": 338.22265625, "processes": 36, "calls": [{"at_ms": 1444.76, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1444.76, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1500.0, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4140625},
+    {"pair": 4, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 969.4678999999269, "cpu_ms": 1171.875, "peak_commit_mib": 304.71875, "processes": 32, "calls": [{"at_ms": 914.71, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 914.71, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1171.875, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4140625},
+    {"pair": 4, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 894.032100000004, "cpu_ms": 968.75, "peak_commit_mib": 300.0625, "processes": 28, "calls": [{"at_ms": 841.43, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 841.43, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 968.75, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4140625},
+    {"pair": 4, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1089.370499999859, "cpu_ms": 1265.625, "peak_commit_mib": 313.05078125, "processes": 36, "calls": [{"at_ms": 918.08, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1047.61, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 918.08, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1265.625, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4140625},
+    {"pair": 4, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1712.0640000002822, "cpu_ms": 1968.75, "peak_commit_mib": 329.6171875, "processes": 41, "calls": [{"at_ms": 1420.07, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1668.28, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1420.07, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1968.75, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41796875},
+    {"pair": 4, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 885.8122999999978, "cpu_ms": 1000.0, "peak_commit_mib": 311.76953125, "processes": 28, "calls": [{"at_ms": 792.45, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 841.19, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 792.45, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1000.0, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.5390625},
+    {"pair": 4, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 891.1596000002646, "cpu_ms": 953.125, "peak_commit_mib": 307.359375, "processes": 28, "calls": [{"at_ms": 806.65, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 851.05, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 806.65, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 953.125, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.5390625},
+    {"pair": 4, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2109.489499999654, "cpu_ms": 2140.625, "peak_commit_mib": 340.1953125, "processes": 44, "calls": [{"at_ms": 1438.25, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2069.0, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1438.25, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 2156.25, "broker_private_mib": 20.109375, "broker_rss_mib": 30.984375},
+    {"pair": 4, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1049.746800000321, "cpu_ms": 1187.5, "peak_commit_mib": 313.7109375, "processes": 36, "calls": [{"at_ms": 877.83, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1004.08, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 877.83, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1203.125, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 4, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 938.7050999998792, "cpu_ms": 1062.5, "peak_commit_mib": 308.9609375, "processes": 32, "calls": [{"at_ms": 886.14, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 886.14, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1078.125, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41015625},
+    {"pair": 4, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 846.06789999998, "cpu_ms": 906.25, "peak_commit_mib": 308.90234375, "processes": 28, "calls": [{"at_ms": 798.92, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 798.92, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 906.25, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4140625},
+    {"pair": 4, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1438.8336999995772, "cpu_ms": 1546.875, "peak_commit_mib": 330.296875, "processes": 36, "calls": [{"at_ms": 1395.4, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1395.4, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1546.875, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41796875},
+    {"pair": 5, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 947.2114999998666, "cpu_ms": 921.875, "peak_commit_mib": 311.296875, "processes": 28, "calls": [{"at_ms": 860.39, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 907.63, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 860.39, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 921.875, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41796875},
+    {"pair": 5, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1072.3353999997016, "cpu_ms": 1125.0, "peak_commit_mib": 318.0703125, "processes": 36, "calls": [{"at_ms": 901.18, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1028.99, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 901.18, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1125.0, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41796875},
+    {"pair": 5, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1768.6335000003055, "cpu_ms": 2031.25, "peak_commit_mib": 329.75, "processes": 41, "calls": [{"at_ms": 1484.35, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1724.36, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1484.35, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2031.25, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41796875},
+    {"pair": 5, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1147.644599999694, "cpu_ms": 1421.875, "peak_commit_mib": 308.3984375, "processes": 32, "calls": [{"at_ms": 1091.78, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1091.78, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1421.875, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41796875},
+    {"pair": 5, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1013.8888999999836, "cpu_ms": 1203.125, "peak_commit_mib": 300.17578125, "processes": 28, "calls": [{"at_ms": 952.99, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 952.99, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1203.125, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41796875},
+    {"pair": 5, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1792.2298000003138, "cpu_ms": 1968.75, "peak_commit_mib": 332.84375, "processes": 36, "calls": [{"at_ms": 1743.41, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1743.41, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1968.75, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.41796875},
+    {"pair": 5, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1010.8816000001752, "cpu_ms": 1234.375, "peak_commit_mib": 304.33203125, "processes": 32, "calls": [{"at_ms": 950.26, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 950.26, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1250.0, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.46875},
+    {"pair": 5, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 944.4705000000795, "cpu_ms": 1250.0, "peak_commit_mib": 308.203125, "processes": 28, "calls": [{"at_ms": 894.49, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 894.49, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1265.625, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.58984375},
+    {"pair": 5, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1611.822299999858, "cpu_ms": 1703.125, "peak_commit_mib": 344.40234375, "processes": 36, "calls": [{"at_ms": 1554.11, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1554.11, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1703.125, "broker_private_mib": 20.31640625, "broker_rss_mib": 31.18359375},
+    {"pair": 5, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 939.1648000000714, "cpu_ms": 1031.25, "peak_commit_mib": 300.85546875, "processes": 28, "calls": [{"at_ms": 860.92, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 905.8, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 860.92, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1031.25, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.42578125},
+    {"pair": 5, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1086.9112000000314, "cpu_ms": 1250.0, "peak_commit_mib": 313.98828125, "processes": 36, "calls": [{"at_ms": 901.84, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1037.64, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 901.84, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 31.25, "combined_cpu_ms": 1281.25, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.45703125},
+    {"pair": 5, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2216.486799999984, "cpu_ms": 2437.5, "peak_commit_mib": 347.94921875, "processes": 44, "calls": [{"at_ms": 1437.35, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2174.65, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1437.35, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2437.5, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4609375},
+    {"pair": 5, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 860.1819999998952, "cpu_ms": 1093.75, "peak_commit_mib": 306.16796875, "processes": 28, "calls": [{"at_ms": 802.62, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 802.62, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1109.375, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4609375},
+    {"pair": 5, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1022.615500000029, "cpu_ms": 1171.875, "peak_commit_mib": 308.53125, "processes": 32, "calls": [{"at_ms": 969.78, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 969.78, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1171.875, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4609375},
+    {"pair": 5, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1558.4391000002142, "cpu_ms": 1765.625, "peak_commit_mib": 333.09375, "processes": 36, "calls": [{"at_ms": 1500.28, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1500.28, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1765.625, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4609375},
+    {"pair": 6, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1383.9671000000635, "cpu_ms": 1453.125, "peak_commit_mib": 338.3984375, "processes": 36, "calls": [{"at_ms": 1328.4, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1328.4, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1453.125, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4609375},
+    {"pair": 6, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 755.7862000003297, "cpu_ms": 812.5, "peak_commit_mib": 307.74609375, "processes": 28, "calls": [{"at_ms": 712.48, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 712.48, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 812.5, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4609375},
+    {"pair": 6, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 892.7310000003672, "cpu_ms": 1078.125, "peak_commit_mib": 307.85546875, "processes": 32, "calls": [{"at_ms": 847.77, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 847.77, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1093.75, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4609375},
+    {"pair": 6, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 793.8727999999173, "cpu_ms": 1000.0, "peak_commit_mib": 317.21875, "processes": 28, "calls": [{"at_ms": 750.19, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 750.19, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1000.0, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.4609375},
+    {"pair": 6, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1084.8883000003298, "cpu_ms": 1265.625, "peak_commit_mib": 314.39453125, "processes": 32, "calls": [{"at_ms": 1037.42, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1037.42, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1265.625, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.46484375},
+    {"pair": 6, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1667.8055999996104, "cpu_ms": 1843.75, "peak_commit_mib": 332.6640625, "processes": 36, "calls": [{"at_ms": 1600.56, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1600.56, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1843.75, "broker_private_mib": 20.73828125, "broker_rss_mib": 31.58984375},
+    {"pair": 6, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1256.110400000125, "cpu_ms": 1500.0, "peak_commit_mib": 326.5859375, "processes": 36, "calls": [{"at_ms": 1007.53, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1182.81, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1007.53, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 46.875, "combined_cpu_ms": 1546.875, "broker_private_mib": 20.2109375, "broker_rss_mib": 31.0859375},
+    {"pair": 6, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1260.0563000000875, "cpu_ms": 1359.375, "peak_commit_mib": 329.8359375, "processes": 28, "calls": [{"at_ms": 1126.01, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 1206.47, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 1126.01, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1359.375, "broker_private_mib": 20.7734375, "broker_rss_mib": 31.44921875},
+    {"pair": 6, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2429.273099999591, "cpu_ms": 2625.0, "peak_commit_mib": 349.37890625, "processes": 44, "calls": [{"at_ms": 1599.73, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2380.33, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1599.73, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2625.0, "broker_private_mib": 20.7734375, "broker_rss_mib": 31.45703125},
+    {"pair": 6, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1960.0944000003437, "cpu_ms": 2015.625, "peak_commit_mib": 328.21875, "processes": 41, "calls": [{"at_ms": 1639.65, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1910.39, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1639.65, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2015.625, "broker_private_mib": 20.7734375, "broker_rss_mib": 31.4921875},
+    {"pair": 6, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 943.3179000002383, "cpu_ms": 1078.125, "peak_commit_mib": 309.4765625, "processes": 28, "calls": [{"at_ms": 858.67, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 905.36, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 858.67, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1078.125, "broker_private_mib": 20.7734375, "broker_rss_mib": 31.4921875},
+    {"pair": 6, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1324.35200000009, "cpu_ms": 1484.375, "peak_commit_mib": 342.61328125, "processes": 36, "calls": [{"at_ms": 1127.75, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1278.0, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1127.75, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1484.375, "broker_private_mib": 20.7734375, "broker_rss_mib": 31.4921875},
+    {"pair": 6, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1490.5986999997367, "cpu_ms": 1781.25, "peak_commit_mib": 329.984375, "processes": 36, "calls": [{"at_ms": 1444.99, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1444.99, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1781.25, "broker_private_mib": 20.7734375, "broker_rss_mib": 31.4921875},
+    {"pair": 6, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 860.4390999998941, "cpu_ms": 1046.875, "peak_commit_mib": 307.97265625, "processes": 28, "calls": [{"at_ms": 815.59, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 815.59, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1046.875, "broker_private_mib": 20.7734375, "broker_rss_mib": 31.4921875},
+    {"pair": 6, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 945.9065000000919, "cpu_ms": 1015.625, "peak_commit_mib": 312.47265625, "processes": 32, "calls": [{"at_ms": 899.46, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 899.46, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1015.625, "broker_private_mib": 20.7734375, "broker_rss_mib": 31.4921875},
+    {"pair": 7, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 905.1679999997759, "cpu_ms": 937.5, "peak_commit_mib": 309.04296875, "processes": 32, "calls": [{"at_ms": 854.79, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 854.79, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 937.5, "broker_private_mib": 20.7734375, "broker_rss_mib": 31.4921875},
+    {"pair": 7, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 968.1942000001982, "cpu_ms": 1171.875, "peak_commit_mib": 307.73046875, "processes": 28, "calls": [{"at_ms": 912.34, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 912.34, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1171.875, "broker_private_mib": 20.7734375, "broker_rss_mib": 31.61328125},
+    {"pair": 7, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1438.3662000000186, "cpu_ms": 1625.0, "peak_commit_mib": 340.18359375, "processes": 36, "calls": [{"at_ms": 1393.12, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1393.12, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1640.625, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 845.6332000000657, "cpu_ms": 1015.625, "peak_commit_mib": 313.01953125, "processes": 28, "calls": [{"at_ms": 803.6, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 803.6, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1031.25, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 908.7050000002819, "cpu_ms": 1093.75, "peak_commit_mib": 312.921875, "processes": 32, "calls": [{"at_ms": 867.23, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 867.23, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1109.375, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1398.924900000111, "cpu_ms": 1593.75, "peak_commit_mib": 322.33203125, "processes": 36, "calls": [{"at_ms": 1338.73, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1338.73, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1593.75, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1007.6680000001943, "cpu_ms": 1015.625, "peak_commit_mib": 304.98828125, "processes": 28, "calls": [{"at_ms": 911.64, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 964.31, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 911.64, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1015.625, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1805.1970999999867, "cpu_ms": 1843.75, "peak_commit_mib": 334.25390625, "processes": 41, "calls": [{"at_ms": 1476.22, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1750.54, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1476.22, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1843.75, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1157.2975999997652, "cpu_ms": 1421.875, "peak_commit_mib": 318.70703125, "processes": 36, "calls": [{"at_ms": 971.66, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1112.67, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 971.66, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1437.5, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 979.4913000000633, "cpu_ms": 1109.375, "peak_commit_mib": 309.3203125, "processes": 28, "calls": [{"at_ms": 891.21, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 933.53, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 891.21, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1125.0, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2318.826700000045, "cpu_ms": 2390.625, "peak_commit_mib": 349.515625, "processes": 44, "calls": [{"at_ms": 1575.0, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2282.78, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1575.0, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2390.625, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1248.8594999999805, "cpu_ms": 1578.125, "peak_commit_mib": 325.61328125, "processes": 36, "calls": [{"at_ms": 1031.57, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1202.2, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1031.57, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1578.125, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 961.3005000001067, "cpu_ms": 1062.5, "peak_commit_mib": 309.421875, "processes": 32, "calls": [{"at_ms": 916.24, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 916.24, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1062.5, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1580.5717000002915, "cpu_ms": 1765.625, "peak_commit_mib": 330.19921875, "processes": 36, "calls": [{"at_ms": 1532.42, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1532.42, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1765.625, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 7, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 988.6748999997508, "cpu_ms": 1031.25, "peak_commit_mib": 306.1640625, "processes": 28, "calls": [{"at_ms": 935.76, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 935.76, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1031.25, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 8, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1637.5385000001188, "cpu_ms": 1921.875, "peak_commit_mib": 332.01171875, "processes": 36, "calls": [{"at_ms": 1574.67, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1574.67, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1937.5, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.73828125},
+    {"pair": 8, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 942.2359000000142, "cpu_ms": 1125.0, "peak_commit_mib": 304.2890625, "processes": 28, "calls": [{"at_ms": 894.6, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 894.6, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1125.0, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.75390625},
+    {"pair": 8, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1014.7373999998308, "cpu_ms": 1140.625, "peak_commit_mib": 309.4765625, "processes": 32, "calls": [{"at_ms": 958.57, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 958.57, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1140.625, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.75390625},
+    {"pair": 8, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1124.0066999998817, "cpu_ms": 1281.25, "peak_commit_mib": 313.67578125, "processes": 36, "calls": [{"at_ms": 950.68, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1077.33, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 950.68, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1281.25, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.75390625},
+    {"pair": 8, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1871.73249999978, "cpu_ms": 1984.375, "peak_commit_mib": 330.64453125, "processes": 41, "calls": [{"at_ms": 1562.3, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1824.87, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1562.3, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1984.375, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.62109375},
+    {"pair": 8, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 945.7296000000497, "cpu_ms": 1046.875, "peak_commit_mib": 319.515625, "processes": 28, "calls": [{"at_ms": 842.33, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 893.33, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 842.33, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1046.875, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.62109375},
+    {"pair": 8, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1061.6564000001745, "cpu_ms": 1078.125, "peak_commit_mib": 307.76171875, "processes": 28, "calls": [{"at_ms": 942.75, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 1012.73, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 942.75, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1078.125, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.27734375},
+    {"pair": 8, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1361.981200000173, "cpu_ms": 1203.125, "peak_commit_mib": 310.20703125, "processes": 36, "calls": [{"at_ms": 1192.08, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1317.51, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1192.08, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1203.125, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.16015625},
+    {"pair": 8, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2217.3060000000078, "cpu_ms": 2187.5, "peak_commit_mib": 358.5859375, "processes": 44, "calls": [{"at_ms": 1450.93, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2177.29, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1450.93, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 31.25, "combined_cpu_ms": 2218.75, "broker_private_mib": 20.9453125, "broker_rss_mib": 31.16015625},
+    {"pair": 8, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1071.883600000092, "cpu_ms": 1062.5, "peak_commit_mib": 312.41796875, "processes": 32, "calls": [{"at_ms": 1019.23, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1019.23, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1062.5, "broker_private_mib": 20.9453125, "broker_rss_mib": 30.9140625},
+    {"pair": 8, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1550.0390000001971, "cpu_ms": 1687.5, "peak_commit_mib": 329.546875, "processes": 36, "calls": [{"at_ms": 1500.09, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1500.09, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1687.5, "broker_private_mib": 20.9453125, "broker_rss_mib": 30.29296875},
+    {"pair": 8, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1093.0091999998695, "cpu_ms": 1250.0, "peak_commit_mib": 309.40234375, "processes": 28, "calls": [{"at_ms": 1003.86, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1003.86, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1250.0, "broker_private_mib": 20.9453125, "broker_rss_mib": 30.01171875},
+    {"pair": 8, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1190.2075000002696, "cpu_ms": 1359.375, "peak_commit_mib": 307.94921875, "processes": 32, "calls": [{"at_ms": 1127.72, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1127.72, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1375.0, "broker_private_mib": 20.9453125, "broker_rss_mib": 29.73046875},
+    {"pair": 8, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 908.8686000000052, "cpu_ms": 1015.625, "peak_commit_mib": 311.4140625, "processes": 28, "calls": [{"at_ms": 850.12, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 850.12, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1031.25, "broker_private_mib": 20.9453125, "broker_rss_mib": 29.29296875},
+    {"pair": 8, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1585.7097999996768, "cpu_ms": 1828.125, "peak_commit_mib": 329.5703125, "processes": 36, "calls": [{"at_ms": 1530.19, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1530.19, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1828.125, "broker_private_mib": 20.28125, "broker_rss_mib": 28.46875},
+    {"pair": 9, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1197.2169999999096, "cpu_ms": 1468.75, "peak_commit_mib": 327.53125, "processes": 36, "calls": [{"at_ms": 1009.52, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1142.46, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1009.52, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1468.75, "broker_private_mib": 20.92578125, "broker_rss_mib": 28.859375},
+    {"pair": 9, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2202.9310000002624, "cpu_ms": 2343.75, "peak_commit_mib": 343.671875, "processes": 44, "calls": [{"at_ms": 1471.64, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2164.16, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1471.64, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 31.25, "combined_cpu_ms": 2375.0, "broker_private_mib": 20.92578125, "broker_rss_mib": 28.5390625},
+    {"pair": 9, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 955.2859999998873, "cpu_ms": 1156.25, "peak_commit_mib": 314.6328125, "processes": 28, "calls": [{"at_ms": 867.22, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 914.08, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 867.22, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1156.25, "broker_private_mib": 20.92578125, "broker_rss_mib": 28.203125},
+    {"pair": 9, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1505.084800000077, "cpu_ms": 1578.125, "peak_commit_mib": 334.3203125, "processes": 36, "calls": [{"at_ms": 1460.88, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1460.88, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1578.125, "broker_private_mib": 20.92578125, "broker_rss_mib": 27.9375},
+    {"pair": 9, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 851.1342000001605, "cpu_ms": 953.125, "peak_commit_mib": 311.3046875, "processes": 28, "calls": [{"at_ms": 802.87, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 802.87, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 953.125, "broker_private_mib": 20.92578125, "broker_rss_mib": 27.9375},
+    {"pair": 9, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 981.8854000000101, "cpu_ms": 1109.375, "peak_commit_mib": 304.81640625, "processes": 32, "calls": [{"at_ms": 929.92, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 929.92, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1109.375, "broker_private_mib": 20.92578125, "broker_rss_mib": 27.640625},
+    {"pair": 9, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1510.0772999999208, "cpu_ms": 1546.875, "peak_commit_mib": 333.09765625, "processes": 36, "calls": [{"at_ms": 1451.53, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1451.53, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1562.5, "broker_private_mib": 20.94921875, "broker_rss_mib": 27.4140625},
+    {"pair": 9, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1193.2723999998416, "cpu_ms": 1343.75, "peak_commit_mib": 308.96484375, "processes": 32, "calls": [{"at_ms": 1129.43, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1129.43, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1359.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 27.41796875},
+    {"pair": 9, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1101.2387999999191, "cpu_ms": 1234.375, "peak_commit_mib": 319.38671875, "processes": 28, "calls": [{"at_ms": 1034.08, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 1034.08, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1250.0, "broker_private_mib": 20.94921875, "broker_rss_mib": 27.37109375},
+    {"pair": 9, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1182.2434000000612, "cpu_ms": 1281.25, "peak_commit_mib": 306.70703125, "processes": 32, "calls": [{"at_ms": 1128.16, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1128.16, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1281.25, "broker_private_mib": 20.94921875, "broker_rss_mib": 27.0703125},
+    {"pair": 9, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1709.7568999997748, "cpu_ms": 1718.75, "peak_commit_mib": 332.96484375, "processes": 36, "calls": [{"at_ms": 1658.31, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1658.31, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1718.75, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.7421875},
+    {"pair": 9, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1016.893699999855, "cpu_ms": 1187.5, "peak_commit_mib": 311.22265625, "processes": 28, "calls": [{"at_ms": 960.6, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 960.6, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1187.5, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.75390625},
+    {"pair": 9, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2057.731700000204, "cpu_ms": 2203.125, "peak_commit_mib": 333.2421875, "processes": 41, "calls": [{"at_ms": 1706.04, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2003.29, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1706.04, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 31.25, "combined_cpu_ms": 2234.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.75390625},
+    {"pair": 9, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1113.0710000002182, "cpu_ms": 1140.625, "peak_commit_mib": 312.0390625, "processes": 28, "calls": [{"at_ms": 997.01, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 1058.75, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 997.01, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1140.625, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.75390625},
+    {"pair": 9, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1382.1084999999584, "cpu_ms": 1656.25, "peak_commit_mib": 335.6640625, "processes": 36, "calls": [{"at_ms": 1146.88, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1305.94, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1146.88, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1671.875, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.7421875},
+    {"pair": 10, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1285.09669999994, "cpu_ms": 1156.25, "peak_commit_mib": 314.42578125, "processes": 28, "calls": [{"at_ms": 1229.87, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 1229.87, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1156.25, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.7421875},
+    {"pair": 10, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1768.8353999997162, "cpu_ms": 1796.875, "peak_commit_mib": 331.91015625, "processes": 36, "calls": [{"at_ms": 1712.91, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1712.91, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1812.5, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.70703125},
+    {"pair": 10, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 991.6068000002269, "cpu_ms": 1187.5, "peak_commit_mib": 315.4375, "processes": 32, "calls": [{"at_ms": 942.18, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 942.18, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1187.5, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.53125},
+    {"pair": 10, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 906.408399999691, "cpu_ms": 1109.375, "peak_commit_mib": 303.79296875, "processes": 28, "calls": [{"at_ms": 858.77, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 858.77, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1109.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.3359375},
+    {"pair": 10, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 999.729699999989, "cpu_ms": 1140.625, "peak_commit_mib": 313.21484375, "processes": 32, "calls": [{"at_ms": 954.29, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 954.29, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1140.625, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.34375},
+    {"pair": 10, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1605.221100000108, "cpu_ms": 1843.75, "peak_commit_mib": 332.42578125, "processes": 36, "calls": [{"at_ms": 1553.27, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1553.27, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1843.75, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.34375},
+    {"pair": 10, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1167.4689999999828, "cpu_ms": 1296.875, "peak_commit_mib": 317.25, "processes": 36, "calls": [{"at_ms": 985.97, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1123.34, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 985.97, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1312.5, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.30078125},
+    {"pair": 10, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2315.6331000000137, "cpu_ms": 2296.875, "peak_commit_mib": 342.6796875, "processes": 44, "calls": [{"at_ms": 1563.06, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2268.74, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1563.06, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2296.875, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.31640625},
+    {"pair": 10, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 974.4353999999475, "cpu_ms": 1187.5, "peak_commit_mib": 306.72265625, "processes": 28, "calls": [{"at_ms": 886.88, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 933.5, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 886.88, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1187.5, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.3203125},
+    {"pair": 10, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1010.5925999996543, "cpu_ms": 1125.0, "peak_commit_mib": 308.765625, "processes": 32, "calls": [{"at_ms": 965.01, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 965.01, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1125.0, "broker_private_mib": 20.34375, "broker_rss_mib": 25.83203125},
+    {"pair": 10, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 888.601799999833, "cpu_ms": 1031.25, "peak_commit_mib": 323.90234375, "processes": 28, "calls": [{"at_ms": 839.68, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 839.68, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1046.875, "broker_private_mib": 20.9453125, "broker_rss_mib": 26.16796875},
+    {"pair": 10, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1420.5040000001645, "cpu_ms": 1578.125, "peak_commit_mib": 340.87109375, "processes": 36, "calls": [{"at_ms": 1370.8, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1370.8, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1593.75, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.14453125},
+    {"pair": 10, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 889.9358000003303, "cpu_ms": 1015.625, "peak_commit_mib": 311.84375, "processes": 28, "calls": [{"at_ms": 800.14, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 845.96, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 800.14, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1015.625, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.12109375},
+    {"pair": 10, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1751.9800999998552, "cpu_ms": 1984.375, "peak_commit_mib": 334.0390625, "processes": 41, "calls": [{"at_ms": 1479.07, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1709.27, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1479.07, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1984.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.05078125},
+    {"pair": 10, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1045.5008999997517, "cpu_ms": 1234.375, "peak_commit_mib": 310.19140625, "processes": 36, "calls": [{"at_ms": 868.93, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 993.65, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 868.93, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1234.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.08203125},
+    {"pair": 11, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2205.327600000146, "cpu_ms": 2359.375, "peak_commit_mib": 346.01171875, "processes": 44, "calls": [{"at_ms": 1451.95, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2167.77, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1451.95, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2359.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.0859375},
+    {"pair": 11, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1091.5617999999085, "cpu_ms": 1203.125, "peak_commit_mib": 308.73828125, "processes": 36, "calls": [{"at_ms": 914.83, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1046.42, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 914.83, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1218.75, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.1875},
+    {"pair": 11, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 851.9403000000239, "cpu_ms": 984.375, "peak_commit_mib": 307.70703125, "processes": 28, "calls": [{"at_ms": 767.95, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 813.01, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 767.95, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 984.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.1328125},
+    {"pair": 11, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1011.3102999998773, "cpu_ms": 1078.125, "peak_commit_mib": 309.03515625, "processes": 32, "calls": [{"at_ms": 965.59, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 965.59, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1093.75, "broker_private_mib": 20.94921875, "broker_rss_mib": 26.04296875},
+    {"pair": 11, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1627.962899999602, "cpu_ms": 1812.5, "peak_commit_mib": 332.94921875, "processes": 36, "calls": [{"at_ms": 1588.18, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1588.18, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1828.125, "broker_private_mib": 20.94921875, "broker_rss_mib": 25.69921875},
+    {"pair": 11, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 997.9834999999184, "cpu_ms": 1234.375, "peak_commit_mib": 300.83984375, "processes": 28, "calls": [{"at_ms": 942.52, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 942.52, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1234.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 25.7109375},
+    {"pair": 11, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 948.2582000000548, "cpu_ms": 1078.125, "peak_commit_mib": 301.7578125, "processes": 28, "calls": [{"at_ms": 896.6, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 896.6, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1078.125, "broker_private_mib": 20.94921875, "broker_rss_mib": 25.63671875},
+    {"pair": 11, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1638.0530999999792, "cpu_ms": 1828.125, "peak_commit_mib": 333.7109375, "processes": 36, "calls": [{"at_ms": 1577.99, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1577.99, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 31.25, "combined_cpu_ms": 1859.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 25.21875},
+    {"pair": 11, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1161.292499999945, "cpu_ms": 1265.625, "peak_commit_mib": 311.3359375, "processes": 32, "calls": [{"at_ms": 1098.68, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1098.68, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1265.625, "broker_private_mib": 20.94921875, "broker_rss_mib": 24.9140625},
+    {"pair": 11, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1406.4993000001778, "cpu_ms": 1296.875, "peak_commit_mib": 329.3125, "processes": 28, "calls": [{"at_ms": 1351.49, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 1351.49, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1296.875, "broker_private_mib": 20.34375, "broker_rss_mib": 24.171875},
+    {"pair": 11, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1183.4398999999394, "cpu_ms": 1171.875, "peak_commit_mib": 305.53515625, "processes": 32, "calls": [{"at_ms": 1122.35, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1122.35, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1171.875, "broker_private_mib": 20.94921875, "broker_rss_mib": 24.4765625},
+    {"pair": 11, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1693.3868000000984, "cpu_ms": 1968.75, "peak_commit_mib": 341.25390625, "processes": 36, "calls": [{"at_ms": 1637.64, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1637.64, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 31.25, "combined_cpu_ms": 2000.0, "broker_private_mib": 20.94921875, "broker_rss_mib": 24.3515625},
+    {"pair": 11, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1324.8192000000927, "cpu_ms": 1765.625, "peak_commit_mib": 334.91796875, "processes": 36, "calls": [{"at_ms": 1092.13, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1268.21, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1092.13, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1765.625, "broker_private_mib": 20.94921875, "broker_rss_mib": 24.09765625},
+    {"pair": 11, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1938.5498999999982, "cpu_ms": 2234.375, "peak_commit_mib": 333.28125, "processes": 41, "calls": [{"at_ms": 1620.03, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1888.7, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1620.03, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2234.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 23.578125},
+    {"pair": 11, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 966.0489000002599, "cpu_ms": 1156.25, "peak_commit_mib": 307.76953125, "processes": 28, "calls": [{"at_ms": 862.07, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 921.63, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 862.07, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1156.25, "broker_private_mib": 20.94921875, "broker_rss_mib": 23.3984375},
+    {"pair": 12, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1242.6830999997946, "cpu_ms": 1390.625, "peak_commit_mib": 332.7265625, "processes": 36, "calls": [{"at_ms": 1012.33, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1171.97, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1012.33, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1406.25, "broker_private_mib": 20.94921875, "broker_rss_mib": 23.375},
+    {"pair": 12, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2485.2082000002156, "cpu_ms": 2546.875, "peak_commit_mib": 351.50390625, "processes": 44, "calls": [{"at_ms": 1624.73, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2427.17, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1624.73, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2546.875, "broker_private_mib": 20.94921875, "broker_rss_mib": 23.33984375},
+    {"pair": 12, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1067.7526000004036, "cpu_ms": 1265.625, "peak_commit_mib": 308.73828125, "processes": 28, "calls": [{"at_ms": 953.66, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 1017.84, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 953.66, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1281.25, "broker_private_mib": 20.94921875, "broker_rss_mib": 23.34765625},
+    {"pair": 12, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1089.1853000002811, "cpu_ms": 1265.625, "peak_commit_mib": 304.63671875, "processes": 32, "calls": [{"at_ms": 1035.3, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1035.3, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1265.625, "broker_private_mib": 20.94921875, "broker_rss_mib": 23.1328125},
+    {"pair": 12, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 952.9142999999749, "cpu_ms": 1062.5, "peak_commit_mib": 303.87890625, "processes": 28, "calls": [{"at_ms": 904.98, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 904.98, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1062.5, "broker_private_mib": 20.94921875, "broker_rss_mib": 22.98828125},
+    {"pair": 12, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1578.6827000001722, "cpu_ms": 1734.375, "peak_commit_mib": 337.03515625, "processes": 36, "calls": [{"at_ms": 1530.34, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1530.34, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1734.375, "broker_private_mib": 20.94921875, "broker_rss_mib": 22.89453125},
+    {"pair": 12, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1651.4753999999812, "cpu_ms": 2000.0, "peak_commit_mib": 336.1171875, "processes": 36, "calls": [{"at_ms": 1608.26, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1608.26, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2000.0, "broker_private_mib": 20.4453125, "broker_rss_mib": 22.390625},
+    {"pair": 12, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 903.5887000000002, "cpu_ms": 1046.875, "peak_commit_mib": 304.30078125, "processes": 28, "calls": [{"at_ms": 855.54, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 855.54, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1046.875, "broker_private_mib": 21.12109375, "broker_rss_mib": 22.80859375},
+    {"pair": 12, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1048.982199999955, "cpu_ms": 1140.625, "peak_commit_mib": 304.0625, "processes": 32, "calls": [{"at_ms": 998.22, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 998.22, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1140.625, "broker_private_mib": 21.12109375, "broker_rss_mib": 22.8125},
+    {"pair": 12, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1172.3566000000574, "cpu_ms": 1328.125, "peak_commit_mib": 309.80078125, "processes": 32, "calls": [{"at_ms": 1112.49, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1112.49, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1328.125, "broker_private_mib": 21.12109375, "broker_rss_mib": 22.8671875},
+    {"pair": 12, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1942.919399999937, "cpu_ms": 2031.25, "peak_commit_mib": 338.73046875, "processes": 36, "calls": [{"at_ms": 1882.32, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1882.32, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2031.25, "broker_private_mib": 21.12109375, "broker_rss_mib": 22.8671875},
+    {"pair": 12, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 933.1428999998934, "cpu_ms": 1093.75, "peak_commit_mib": 313.16796875, "processes": 28, "calls": [{"at_ms": 874.59, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 874.59, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1093.75, "broker_private_mib": 21.12109375, "broker_rss_mib": 22.8671875},
+    {"pair": 12, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 982.2620999998435, "cpu_ms": 1093.75, "peak_commit_mib": 315.953125, "processes": 28, "calls": [{"at_ms": 882.78, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 934.7, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 882.78, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1093.75, "broker_private_mib": 21.12109375, "broker_rss_mib": 22.8671875},
+    {"pair": 12, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1145.897800000057, "cpu_ms": 1281.25, "peak_commit_mib": 310.4765625, "processes": 36, "calls": [{"at_ms": 951.98, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1093.06, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 951.98, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1281.25, "broker_private_mib": 21.12109375, "broker_rss_mib": 22.8671875},
+    {"pair": 12, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1974.4006000000809, "cpu_ms": 1921.875, "peak_commit_mib": 339.1015625, "processes": 41, "calls": [{"at_ms": 1616.04, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1923.25, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1616.04, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1921.875, "broker_private_mib": 21.125, "broker_rss_mib": 22.84375},
+    {"pair": 13, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 998.6822999999276, "cpu_ms": 1140.625, "peak_commit_mib": 303.765625, "processes": 28, "calls": [{"at_ms": 930.66, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 930.66, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1140.625, "broker_private_mib": 21.125, "broker_rss_mib": 22.84375},
+    {"pair": 13, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1767.7695000002132, "cpu_ms": 1968.75, "peak_commit_mib": 344.40234375, "processes": 36, "calls": [{"at_ms": 1707.17, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1707.17, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1984.375, "broker_private_mib": 21.125, "broker_rss_mib": 22.84765625},
+    {"pair": 13, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1446.2416999999732, "cpu_ms": 1500.0, "peak_commit_mib": 333.7109375, "processes": 32, "calls": [{"at_ms": 1354.45, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1354.45, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1515.625, "broker_private_mib": 21.125, "broker_rss_mib": 22.84765625},
+    {"pair": 13, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1214.7016000003532, "cpu_ms": 1218.75, "peak_commit_mib": 306.2890625, "processes": 28, "calls": [{"at_ms": 1147.47, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1147.47, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1218.75, "broker_private_mib": 21.125, "broker_rss_mib": 22.8515625},
+    {"pair": 13, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1748.9696000002368, "cpu_ms": 1859.375, "peak_commit_mib": 329.6171875, "processes": 36, "calls": [{"at_ms": 1699.1, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1699.1, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1875.0, "broker_private_mib": 21.125, "broker_rss_mib": 22.97265625},
+    {"pair": 13, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1158.2828000000518, "cpu_ms": 1265.625, "peak_commit_mib": 308.7734375, "processes": 32, "calls": [{"at_ms": 1093.01, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1093.01, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1281.25, "broker_private_mib": 21.125, "broker_rss_mib": 22.9765625},
+    {"pair": 13, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1414.972999999918, "cpu_ms": 1453.125, "peak_commit_mib": 333.83984375, "processes": 36, "calls": [{"at_ms": 1146.76, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1362.33, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1146.76, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1468.75, "broker_private_mib": 20.5703125, "broker_rss_mib": 22.484375},
+    {"pair": 13, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1163.9476999998806, "cpu_ms": 1234.375, "peak_commit_mib": 302.5703125, "processes": 28, "calls": [{"at_ms": 1032.0, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 1109.62, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 1032.0, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1234.375, "broker_private_mib": 21.125, "broker_rss_mib": 22.828125},
+    {"pair": 13, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2452.950299999884, "cpu_ms": 2890.625, "peak_commit_mib": 361.765625, "processes": 44, "calls": [{"at_ms": 1715.07, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2406.27, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1715.07, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 2906.25, "broker_private_mib": 21.125, "broker_rss_mib": 22.84375},
+    {"pair": 13, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2034.3551000000843, "cpu_ms": 2125.0, "peak_commit_mib": 337.2890625, "processes": 41, "calls": [{"at_ms": 1702.99, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1984.84, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1702.99, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2125.0, "broker_private_mib": 21.125, "broker_rss_mib": 22.87890625},
+    {"pair": 13, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1283.964300000207, "cpu_ms": 1562.5, "peak_commit_mib": 322.08203125, "processes": 36, "calls": [{"at_ms": 1058.14, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1232.72, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1058.14, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1578.125, "broker_private_mib": 21.125, "broker_rss_mib": 22.8515625},
+    {"pair": 13, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1083.7539999997716, "cpu_ms": 1359.375, "peak_commit_mib": 307.30078125, "processes": 28, "calls": [{"at_ms": 971.73, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 1031.57, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 971.73, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1359.375, "broker_private_mib": 21.125, "broker_rss_mib": 22.8515625},
+    {"pair": 13, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1017.6179999998567, "cpu_ms": 1187.5, "peak_commit_mib": 305.41796875, "processes": 32, "calls": [{"at_ms": 948.58, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 948.58, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1203.125, "broker_private_mib": 20.421875, "broker_rss_mib": 22.30859375},
+    {"pair": 13, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1635.442199999943, "cpu_ms": 1718.75, "peak_commit_mib": 337.171875, "processes": 36, "calls": [{"at_ms": 1587.55, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1587.55, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1718.75, "broker_private_mib": 21.125, "broker_rss_mib": 22.75390625},
+    {"pair": 13, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 985.5941999999231, "cpu_ms": 1140.625, "peak_commit_mib": 303.06640625, "processes": 28, "calls": [{"at_ms": 931.73, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 931.73, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1140.625, "broker_private_mib": 21.125, "broker_rss_mib": 22.79296875},
+    {"pair": 14, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1045.4686999996738, "cpu_ms": 1078.125, "peak_commit_mib": 341.93359375, "processes": 28, "calls": [{"at_ms": 990.87, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 990.87, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1078.125, "broker_private_mib": 21.125, "broker_rss_mib": 22.80078125},
+    {"pair": 14, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1824.757700000191, "cpu_ms": 1921.875, "peak_commit_mib": 329.56640625, "processes": 36, "calls": [{"at_ms": 1756.38, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1756.38, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1921.875, "broker_private_mib": 21.125, "broker_rss_mib": 22.80859375},
+    {"pair": 14, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1257.7300000002651, "cpu_ms": 1468.75, "peak_commit_mib": 319.07421875, "processes": 32, "calls": [{"at_ms": 1181.33, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1181.33, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1468.75, "broker_private_mib": 21.125, "broker_rss_mib": 22.80859375},
+    {"pair": 14, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1224.7839000001477, "cpu_ms": 1515.625, "peak_commit_mib": 326.0546875, "processes": 28, "calls": [{"at_ms": 1083.54, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 1167.65, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 1083.54, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1531.25, "broker_private_mib": 21.125, "broker_rss_mib": 22.85546875},
+    {"pair": 14, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1256.8382999997993, "cpu_ms": 1375.0, "peak_commit_mib": 325.14453125, "processes": 36, "calls": [{"at_ms": 1045.87, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1195.27, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1045.87, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1375.0, "broker_private_mib": 21.125, "broker_rss_mib": 22.84765625},
+    {"pair": 14, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2263.647000000219, "cpu_ms": 2406.25, "peak_commit_mib": 352.83984375, "processes": 44, "calls": [{"at_ms": 1567.4, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2215.79, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1567.4, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2406.25, "broker_private_mib": 21.125, "broker_rss_mib": 22.84765625},
+    {"pair": 14, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1066.080300000067, "cpu_ms": 1328.125, "peak_commit_mib": 308.54296875, "processes": 28, "calls": [{"at_ms": 950.25, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 1007.97, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 950.25, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1328.125, "broker_private_mib": 21.125, "broker_rss_mib": 22.84765625},
+    {"pair": 14, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1210.8494000003702, "cpu_ms": 1093.75, "peak_commit_mib": 313.9140625, "processes": 36, "calls": [{"at_ms": 1026.1, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1162.55, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1026.1, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1093.75, "broker_private_mib": 21.125, "broker_rss_mib": 22.84375},
+    {"pair": 14, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1848.058300000048, "cpu_ms": 1781.25, "peak_commit_mib": 334.0859375, "processes": 41, "calls": [{"at_ms": 1583.26, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1810.27, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1583.26, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1781.25, "broker_private_mib": 21.125, "broker_rss_mib": 22.80078125},
+    {"pair": 14, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 812.0825000000877, "cpu_ms": 1015.625, "peak_commit_mib": 307.890625, "processes": 32, "calls": [{"at_ms": 766.59, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 766.59, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1015.625, "broker_private_mib": 21.125, "broker_rss_mib": 22.8046875},
+    {"pair": 14, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 778.8215999999011, "cpu_ms": 1000.0, "peak_commit_mib": 312.05859375, "processes": 28, "calls": [{"at_ms": 721.12, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 721.12, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1000.0, "broker_private_mib": 21.125, "broker_rss_mib": 22.80078125},
+    {"pair": 14, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1528.6344999999528, "cpu_ms": 1484.375, "peak_commit_mib": 336.45703125, "processes": 36, "calls": [{"at_ms": 1460.06, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1460.06, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1500.0, "broker_private_mib": 21.125, "broker_rss_mib": 22.80078125},
+    {"pair": 14, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1674.0712000000713, "cpu_ms": 1843.75, "peak_commit_mib": 337.18359375, "processes": 36, "calls": [{"at_ms": 1624.59, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1624.59, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1859.375, "broker_private_mib": 21.125, "broker_rss_mib": 22.8046875},
+    {"pair": 14, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 927.2955000001275, "cpu_ms": 1078.125, "peak_commit_mib": 308.7890625, "processes": 32, "calls": [{"at_ms": 870.86, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 870.86, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1078.125, "broker_private_mib": 21.125, "broker_rss_mib": 22.796875},
+    {"pair": 14, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 786.0654999999497, "cpu_ms": 968.75, "peak_commit_mib": 312.04296875, "processes": 28, "calls": [{"at_ms": 733.23, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 733.23, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 968.75, "broker_private_mib": 21.125, "broker_rss_mib": 22.79296875},
+    {"pair": 15, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1132.4651999998423, "cpu_ms": 1234.375, "peak_commit_mib": 305.703125, "processes": 28, "calls": [{"at_ms": 1052.97, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 1052.97, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1234.375, "broker_private_mib": 21.125, "broker_rss_mib": 22.91796875},
+    {"pair": 15, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1426.1869000001752, "cpu_ms": 1609.375, "peak_commit_mib": 341.1328125, "processes": 32, "calls": [{"at_ms": 1354.26, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1354.26, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1609.375, "broker_private_mib": 21.125, "broker_rss_mib": 22.9140625},
+    {"pair": 15, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1805.6647000003068, "cpu_ms": 1765.625, "peak_commit_mib": 332.5546875, "processes": 36, "calls": [{"at_ms": 1752.45, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1752.45, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1781.25, "broker_private_mib": 21.125, "broker_rss_mib": 22.91796875},
+    {"pair": 15, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1173.8523999997597, "cpu_ms": 1343.75, "peak_commit_mib": 301.3984375, "processes": 32, "calls": [{"at_ms": 1114.43, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1114.43, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1343.75, "broker_private_mib": 21.125, "broker_rss_mib": 22.953125},
+    {"pair": 15, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1655.44060000002, "cpu_ms": 1734.375, "peak_commit_mib": 335.6796875, "processes": 36, "calls": [{"at_ms": 1596.91, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1596.91, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1734.375, "broker_private_mib": 21.125, "broker_rss_mib": 22.953125},
+    {"pair": 15, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 864.1804000003503, "cpu_ms": 875.0, "peak_commit_mib": 301.546875, "processes": 28, "calls": [{"at_ms": 801.88, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 801.88, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 875.0, "broker_private_mib": 21.125, "broker_rss_mib": 22.9609375},
+    {"pair": 15, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 913.4320999996817, "cpu_ms": 1093.75, "peak_commit_mib": 308.91796875, "processes": 32, "calls": [{"at_ms": 864.83, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 864.83, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1109.375, "broker_private_mib": 21.125, "broker_rss_mib": 22.96484375},
+    {"pair": 15, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 954.5961999997417, "cpu_ms": 1125.0, "peak_commit_mib": 308.06640625, "processes": 28, "calls": [{"at_ms": 872.8, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 872.8, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1125.0, "broker_private_mib": 21.125, "broker_rss_mib": 22.96484375},
+    {"pair": 15, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1505.018100000143, "cpu_ms": 1687.5, "peak_commit_mib": 344.296875, "processes": 36, "calls": [{"at_ms": 1439.0, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1439.0, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1687.5, "broker_private_mib": 21.125, "broker_rss_mib": 22.96484375},
+    {"pair": 15, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2282.9259999998612, "cpu_ms": 2593.75, "peak_commit_mib": 347.2109375, "processes": 44, "calls": [{"at_ms": 1530.09, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2230.89, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1530.09, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2593.75, "broker_private_mib": 20.546875, "broker_rss_mib": 22.484375},
+    {"pair": 15, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1078.093699999954, "cpu_ms": 1000.0, "peak_commit_mib": 309.05078125, "processes": 36, "calls": [{"at_ms": 928.28, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1037.27, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 928.28, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1000.0, "broker_private_mib": 21.125, "broker_rss_mib": 22.9375},
+    {"pair": 15, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 777.3270000002412, "cpu_ms": 843.75, "peak_commit_mib": 302.94140625, "processes": 28, "calls": [{"at_ms": 687.94, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 731.73, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 687.94, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 843.75, "broker_private_mib": 21.125, "broker_rss_mib": 22.94921875},
+    {"pair": 15, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 804.5195999998214, "cpu_ms": 859.375, "peak_commit_mib": 305.265625, "processes": 28, "calls": [{"at_ms": 721.05, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 762.74, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 721.05, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 859.375, "broker_private_mib": 21.125, "broker_rss_mib": 22.94921875},
+    {"pair": 15, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1014.0524999997069, "cpu_ms": 1171.875, "peak_commit_mib": 313.953125, "processes": 36, "calls": [{"at_ms": 828.86, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 961.95, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 828.86, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1187.5, "broker_private_mib": 21.125, "broker_rss_mib": 22.94921875},
+    {"pair": 15, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1812.8717999998116, "cpu_ms": 1843.75, "peak_commit_mib": 338.8125, "processes": 41, "calls": [{"at_ms": 1538.87, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1772.5, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1538.87, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1843.75, "broker_private_mib": 21.125, "broker_rss_mib": 23.0078125},
+    {"pair": 16, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 818.2213000000047, "cpu_ms": 1000.0, "peak_commit_mib": 303.20703125, "processes": 28, "calls": [{"at_ms": 769.86, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 769.86, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1000.0, "broker_private_mib": 21.125, "broker_rss_mib": 23.0078125},
+    {"pair": 16, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1639.4963999996435, "cpu_ms": 1703.125, "peak_commit_mib": 336.70703125, "processes": 36, "calls": [{"at_ms": 1556.56, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1556.56, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1703.125, "broker_private_mib": 21.125, "broker_rss_mib": 23.0625},
+    {"pair": 16, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 994.9566999998751, "cpu_ms": 1109.375, "peak_commit_mib": 306.0234375, "processes": 32, "calls": [{"at_ms": 944.96, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 944.96, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1125.0, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.109375},
+    {"pair": 16, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1574.1133999999875, "cpu_ms": 1468.75, "peak_commit_mib": 336.8984375, "processes": 36, "calls": [{"at_ms": 1529.58, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1529.58, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1468.75, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.11328125},
+    {"pair": 16, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 761.2245000000257, "cpu_ms": 984.375, "peak_commit_mib": 305.41015625, "processes": 28, "calls": [{"at_ms": 719.49, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 719.49, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 984.375, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.11328125},
+    {"pair": 16, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 801.1923999997634, "cpu_ms": 843.75, "peak_commit_mib": 313.21875, "processes": 32, "calls": [{"at_ms": 763.13, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 763.13, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 843.75, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1171875},
+    {"pair": 16, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 829.8031999997875, "cpu_ms": 906.25, "peak_commit_mib": 316.35546875, "processes": 32, "calls": [{"at_ms": 763.41, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 763.41, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 906.25, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1171875},
+    {"pair": 16, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 827.3284000001695, "cpu_ms": 984.375, "peak_commit_mib": 306.171875, "processes": 28, "calls": [{"at_ms": 784.54, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 784.54, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 984.375, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1171875},
+    {"pair": 16, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1330.5845999998382, "cpu_ms": 1421.875, "peak_commit_mib": 333.79296875, "processes": 36, "calls": [{"at_ms": 1280.22, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1280.22, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1421.875, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1171875},
+    {"pair": 16, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 987.6118000001952, "cpu_ms": 1078.125, "peak_commit_mib": 318.45703125, "processes": 36, "calls": [{"at_ms": 820.34, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 937.27, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 820.34, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1093.75, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1171875},
+    {"pair": 16, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1948.2038999999531, "cpu_ms": 2000.0, "peak_commit_mib": 345.80859375, "processes": 44, "calls": [{"at_ms": 1310.55, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1895.44, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1310.55, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 46.875, "combined_cpu_ms": 2046.875, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1171875},
+    {"pair": 16, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 836.2227000002349, "cpu_ms": 937.5, "peak_commit_mib": 303.99609375, "processes": 28, "calls": [{"at_ms": 736.39, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 790.28, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 736.39, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 937.5, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1171875},
+    {"pair": 16, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1618.6584000001858, "cpu_ms": 1656.25, "peak_commit_mib": 328.875, "processes": 41, "calls": [{"at_ms": 1305.5, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1570.21, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1305.5, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1656.25, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1171875},
+    {"pair": 16, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 961.803300000156, "cpu_ms": 1031.25, "peak_commit_mib": 311.140625, "processes": 28, "calls": [{"at_ms": 866.12, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 910.94, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 866.12, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1031.25, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.12109375},
+    {"pair": 16, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 926.5811999998732, "cpu_ms": 1015.625, "peak_commit_mib": 321.74609375, "processes": 36, "calls": [{"at_ms": 802.16, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 890.06, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 802.16, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1015.625, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1015625},
+    {"pair": 17, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 768.5652000000118, "cpu_ms": 875.0, "peak_commit_mib": 308.46875, "processes": 32, "calls": [{"at_ms": 727.15, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 727.15, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 875.0, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1015625},
+    {"pair": 17, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 671.4039999997112, "cpu_ms": 890.625, "peak_commit_mib": 305.48828125, "processes": 28, "calls": [{"at_ms": 636.67, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 636.67, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 890.625, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1015625},
+    {"pair": 17, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1251.6695999997864, "cpu_ms": 1296.875, "peak_commit_mib": 345.796875, "processes": 36, "calls": [{"at_ms": 1199.18, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1199.18, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1296.875, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.10546875},
+    {"pair": 17, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 718.4365999996771, "cpu_ms": 1078.125, "peak_commit_mib": 306.41796875, "processes": 28, "calls": [{"at_ms": 629.2, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 670.21, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 629.2, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1078.125, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1015625},
+    {"pair": 17, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1824.5116999996753, "cpu_ms": 1921.875, "peak_commit_mib": 336.9609375, "processes": 41, "calls": [{"at_ms": 1551.84, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1788.91, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1551.84, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1921.875, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.1015625},
+    {"pair": 17, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 878.7732000000688, "cpu_ms": 937.5, "peak_commit_mib": 317.62890625, "processes": 36, "calls": [{"at_ms": 742.89, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 843.62, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 742.89, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 937.5, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.10546875},
+    {"pair": 17, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1281.444300000203, "cpu_ms": 1453.125, "peak_commit_mib": 339.08203125, "processes": 36, "calls": [{"at_ms": 1231.5, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1231.5, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1468.75, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.109375},
+    {"pair": 17, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 709.9439000003258, "cpu_ms": 828.125, "peak_commit_mib": 327.06640625, "processes": 28, "calls": [{"at_ms": 666.68, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 666.68, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 828.125, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.11328125},
+    {"pair": 17, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 810.9501999997519, "cpu_ms": 906.25, "peak_commit_mib": 308.91796875, "processes": 32, "calls": [{"at_ms": 768.6, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 768.6, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 921.875, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.109375},
+    {"pair": 17, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 699.551899999733, "cpu_ms": 812.5, "peak_commit_mib": 301.71875, "processes": 28, "calls": [{"at_ms": 657.33, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 657.33, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 31.25, "combined_cpu_ms": 843.75, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.10546875},
+    {"pair": 17, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 685.9441999999945, "cpu_ms": 765.625, "peak_commit_mib": 314.47265625, "processes": 32, "calls": [{"at_ms": 647.87, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 647.87, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 765.625, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.10546875},
+    {"pair": 17, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1199.577699999736, "cpu_ms": 1296.875, "peak_commit_mib": 323.58203125, "processes": 36, "calls": [{"at_ms": 1142.17, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1142.17, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1296.875, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.109375},
+    {"pair": 17, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 969.8346999998648, "cpu_ms": 1031.25, "peak_commit_mib": 321.23046875, "processes": 36, "calls": [{"at_ms": 825.5, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 928.68, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 825.5, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1031.25, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.11328125},
+    {"pair": 17, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 772.4237000002177, "cpu_ms": 875.0, "peak_commit_mib": 307.97265625, "processes": 28, "calls": [{"at_ms": 688.9, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 730.7, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 688.9, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 875.0, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.11328125},
+    {"pair": 17, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1736.2663000003522, "cpu_ms": 1625.0, "peak_commit_mib": 346.62109375, "processes": 44, "calls": [{"at_ms": 1199.23, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1691.21, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1199.23, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1625.0, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.109375},
+    {"pair": 18, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 725.43880000012, "cpu_ms": 750.0, "peak_commit_mib": 315.97265625, "processes": 32, "calls": [{"at_ms": 683.49, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 683.49, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 750.0, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.109375},
+    {"pair": 18, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 648.838699999942, "cpu_ms": 781.25, "peak_commit_mib": 311.28125, "processes": 28, "calls": [{"at_ms": 605.57, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 605.57, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 781.25, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.109375},
+    {"pair": 18, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1172.5796999999147, "cpu_ms": 1437.5, "peak_commit_mib": 333.0546875, "processes": 36, "calls": [{"at_ms": 1129.81, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1129.81, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1437.5, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.109375},
+    {"pair": 18, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1930.4306999997607, "cpu_ms": 1828.125, "peak_commit_mib": 366.92578125, "processes": 44, "calls": [{"at_ms": 1113.25, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1888.91, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1113.25, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1828.125, "broker_private_mib": 20.58984375, "broker_rss_mib": 22.52734375},
+    {"pair": 18, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 821.6746999996758, "cpu_ms": 1046.875, "peak_commit_mib": 325.10546875, "processes": 36, "calls": [{"at_ms": 691.36, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 786.27, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 691.36, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1046.875, "broker_private_mib": 21.1953125, "broker_rss_mib": 22.828125},
+    {"pair": 18, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 737.5385000000279, "cpu_ms": 890.625, "peak_commit_mib": 310.76171875, "processes": 28, "calls": [{"at_ms": 661.96, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 696.96, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 661.96, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 15.625, "combined_cpu_ms": 906.25, "broker_private_mib": 21.2109375, "broker_rss_mib": 22.9375},
+    {"pair": 18, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1261.680200000228, "cpu_ms": 1265.625, "peak_commit_mib": 325.6171875, "processes": 36, "calls": [{"at_ms": 1211.37, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1211.37, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 31.25, "combined_cpu_ms": 1296.875, "broker_private_mib": 21.2109375, "broker_rss_mib": 22.94921875},
+    {"pair": 18, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 868.6400000001413, "cpu_ms": 1093.75, "peak_commit_mib": 309.078125, "processes": 32, "calls": [{"at_ms": 827.7, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 827.7, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1109.375, "broker_private_mib": 21.2109375, "broker_rss_mib": 22.94921875},
+    {"pair": 18, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 762.70999999997, "cpu_ms": 890.625, "peak_commit_mib": 310.90625, "processes": 28, "calls": [{"at_ms": 709.46, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 709.46, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 890.625, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.07421875},
+    {"pair": 18, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 779.0279999999257, "cpu_ms": 812.5, "peak_commit_mib": 300.43359375, "processes": 32, "calls": [{"at_ms": 732.62, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 732.62, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 812.5, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.0703125},
+    {"pair": 18, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1253.8343999999597, "cpu_ms": 1296.875, "peak_commit_mib": 342.3984375, "processes": 36, "calls": [{"at_ms": 1199.96, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1199.96, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1312.5, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.07421875},
+    {"pair": 18, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 671.3199999999233, "cpu_ms": 750.0, "peak_commit_mib": 301.55078125, "processes": 28, "calls": [{"at_ms": 634.53, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 634.53, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 750.0, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.078125},
+    {"pair": 18, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1325.3753000003599, "cpu_ms": 1437.5, "peak_commit_mib": 342.36328125, "processes": 41, "calls": [{"at_ms": 1078.07, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1282.37, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1078.07, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1437.5, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.0859375},
+    {"pair": 18, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 687.4313999996957, "cpu_ms": 781.25, "peak_commit_mib": 311.54296875, "processes": 28, "calls": [{"at_ms": 605.51, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 644.23, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 605.51, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 781.25, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.0859375},
+    {"pair": 18, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 822.1675999998297, "cpu_ms": 875.0, "peak_commit_mib": 317.87890625, "processes": 36, "calls": [{"at_ms": 686.27, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 779.9, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 686.27, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 875.0, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.0859375},
+    {"pair": 19, "arm": "file", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 688.9737999999852, "cpu_ms": 671.875, "peak_commit_mib": 303.94921875, "processes": 28, "calls": [{"at_ms": 635.58, "input_bytes": 16286, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 635.58, "request_bytes": 16286, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 671.875, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.0859375},
+    {"pair": 19, "arm": "resident", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 903.0375000002095, "cpu_ms": 1093.75, "peak_commit_mib": 307.7578125, "processes": 32, "calls": [{"at_ms": 854.28, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 854.28, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1093.75, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.08203125},
+    {"pair": 19, "arm": "python", "case": "query", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1389.4722000000002, "cpu_ms": 1562.5, "peak_commit_mib": 334.56640625, "processes": 36, "calls": [{"at_ms": 1332.38, "input_bytes": 16253, "notes": ["billing"], "foreign": false, "read_result": false}], "request_ms": 1332.38, "request_bytes": 16253, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1578.125, "broker_private_mib": 21.2109375, "broker_rss_mib": 23.08203125},
+    {"pair": 19, "arm": "python", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1247.1095999999307, "cpu_ms": 1156.25, "peak_commit_mib": 336.8125, "processes": 36, "calls": [{"at_ms": 1195.57, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1195.57, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1156.25, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "file", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 812.5447000002168, "cpu_ms": 890.625, "peak_commit_mib": 311.4921875, "processes": 28, "calls": [{"at_ms": 765.21, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 765.21, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 890.625, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "resident", "case": "other", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1005.2270999999564, "cpu_ms": 968.75, "peak_commit_mib": 307.22265625, "processes": 32, "calls": [{"at_ms": 956.56, "input_bytes": 15796, "notes": [], "foreign": false, "read_result": false}], "request_ms": 956.56, "request_bytes": 15796, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 968.75, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "resident", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 939.1543000001548, "cpu_ms": 1171.875, "peak_commit_mib": 310.7265625, "processes": 36, "calls": [{"at_ms": 779.59, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 894.96, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 779.59, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 1187.5, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "python", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2341.441500000201, "cpu_ms": 2500.0, "peak_commit_mib": 345.5625, "processes": 44, "calls": [{"at_ms": 1566.91, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2287.84, "input_bytes": 16650, "notes": ["format"], "foreign": false, "read_result": true}], "request_ms": 1566.91, "request_bytes": 32462, "needed": 1, "relevant": 1, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 2515.625, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "file", "case": "read", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1387.697399999979, "cpu_ms": 1625.0, "peak_commit_mib": 326.1953125, "processes": 28, "calls": [{"at_ms": 1217.74, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 1318.64, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 1217.74, "request_bytes": 32957, "needed": 1, "relevant": 1, "irrelevant": 1, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1625.0, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "file", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1008.5225000002538, "cpu_ms": 1218.75, "peak_commit_mib": 307.703125, "processes": 28, "calls": [{"at_ms": 900.5, "input_bytes": 16301, "notes": ["billing", "format"], "foreign": false, "read_result": false}, {"at_ms": 959.88, "input_bytes": 16656, "notes": ["billing", "format"], "foreign": false, "read_result": true}], "request_ms": 900.5, "request_bytes": 32957, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1218.75, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "python", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 2299.6032000000923, "cpu_ms": 2687.5, "peak_commit_mib": 332.7890625, "processes": 41, "calls": [{"at_ms": 1813.1, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 2237.52, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1813.1, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 2687.5, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "resident", "case": "empty", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1273.2245000001967, "cpu_ms": 1593.75, "peak_commit_mib": 326.11328125, "processes": 36, "calls": [{"at_ms": 1062.04, "input_bytes": 15812, "notes": [], "foreign": false, "read_result": false}, {"at_ms": 1221.46, "input_bytes": 16169, "notes": [], "foreign": false, "read_result": true}], "request_ms": 1062.04, "request_bytes": 31981, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1593.75, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "file", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 814.9039999998422, "cpu_ms": 1046.875, "peak_commit_mib": 308.125, "processes": 28, "calls": [{"at_ms": 763.54, "input_bytes": 16283, "notes": ["billing", "format"], "foreign": false, "read_result": false}], "request_ms": 763.54, "request_bytes": 16283, "needed": 0, "relevant": 0, "irrelevant": 2, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1046.875, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "python", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 1406.3728999999512, "cpu_ms": 1468.75, "peak_commit_mib": 337.1484375, "processes": 36, "calls": [{"at_ms": 1360.52, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 1360.52, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 0.0, "combined_cpu_ms": 1468.75, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125},
+    {"pair": 19, "arm": "resident", "case": "unrelated", "passed": true, "client": "claude-cli/2.1.288", "wall_ms": 873.0594999997265, "cpu_ms": 921.875, "peak_commit_mib": 311.84375, "processes": 32, "calls": [{"at_ms": 821.65, "input_bytes": 15794, "notes": [], "foreign": false, "read_result": false}], "request_ms": 821.65, "request_bytes": 15794, "needed": 0, "relevant": 0, "irrelevant": 0, "broker_cpu_ms": 15.625, "combined_cpu_ms": 937.5, "broker_private_mib": 21.3828125, "broker_rss_mib": 23.20703125}
+  ]
+}
