@@ -1,0 +1,28 @@
+[
+ {
+  "delay": -1.0,
+  "exit": 1,
+  "requests": 0
+ },
+ {
+  "delay": 0.0,
+  "tools_now": 17,
+  "citations": 1,
+  "distinct": 1,
+  "request_ms": 602.128
+ },
+ {
+  "delay": 4.0,
+  "tools_now": 17,
+  "citations": 1,
+  "distinct": 1,
+  "request_ms": 4621.197
+ },
+ {
+  "delay": 9.5,
+  "tools_now": 17,
+  "citations": 1,
+  "distinct": 1,
+  "request_ms": 10232.703
+ }
+]

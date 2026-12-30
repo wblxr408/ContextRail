@@ -1,0 +1,23 @@
+[
+ {
+  "delay": 0.0,
+  "tools_now": 17,
+  "citations": 1,
+  "distinct": 1,
+  "request_ms": 1835.541
+ },
+ {
+  "delay": 4.0,
+  "tools_now": 0,
+  "citations": 1,
+  "distinct": 1,
+  "request_ms": 4654.743
+ },
+ {
+  "delay": 9.5,
+  "tools_now": 0,
+  "citations": 1,
+  "distinct": 1,
+  "request_ms": 10053.124
+ }
+]

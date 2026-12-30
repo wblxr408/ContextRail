@@ -1,0 +1,2923 @@
+{
+ "pairs": 40,
+ "metrics": {
+  "python": {
+   "start": [
+    4.206,
+    7.303
+   ],
+   "submit": [
+    24.882,
+    61.042
+   ],
+   "repeat": [
+    5.33,
+    56.681
+   ],
+   "empty": [
+    10.579,
+    23.087
+   ]
+  },
+  "shared": {
+   "start": [
+    3.998,
+    14.182
+   ],
+   "submit": [
+    25.244,
+    58.286
+   ],
+   "repeat": [
+    4.932,
+    83.557
+   ],
+   "empty": [
+    10.036,
+    17.532
+   ]
+  }
+ },
+ "rows": [
+  {
+   "client": "codex",
+   "pair": 1,
+   "arm": "shared",
+   "case": "start",
+   "ms": 4.9237,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 1,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 22.4576,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 1,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 6.3476,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 1,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 85.9486,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 1,
+   "arm": "python",
+   "case": "start",
+   "ms": 100.2299,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 1,
+   "arm": "python",
+   "case": "submit",
+   "ms": 28.1596,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 1,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 6.6844,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 1,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.0304,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 2,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.7979,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 2,
+   "arm": "python",
+   "case": "submit",
+   "ms": 25.2524,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 2,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 5.2599,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 2,
+   "arm": "python",
+   "case": "empty",
+   "ms": 9.5341,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 2,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.7894,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 2,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 21.2186,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 2,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.8564,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 2,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.6153,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 3,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.8862,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 3,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 25.6442,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 3,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.6913,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 3,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.7789,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 3,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.4329,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 3,
+   "arm": "python",
+   "case": "submit",
+   "ms": 21.6468,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 3,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.5861,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 3,
+   "arm": "python",
+   "case": "empty",
+   "ms": 8.0887,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 4,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.369,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 4,
+   "arm": "python",
+   "case": "submit",
+   "ms": 26.1748,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 4,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 52.9176,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 4,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.4068,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 4,
+   "arm": "shared",
+   "case": "start",
+   "ms": 4.3957,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 4,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 22.9579,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 4,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 5.0312,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 4,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.8482,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 5,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.5102,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 5,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 24.5723,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 5,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.6957,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 5,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.5713,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 5,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.9205,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 5,
+   "arm": "python",
+   "case": "submit",
+   "ms": 24.3061,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 5,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.8577,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 5,
+   "arm": "python",
+   "case": "empty",
+   "ms": 9.2843,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 6,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.5149,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 6,
+   "arm": "python",
+   "case": "submit",
+   "ms": 24.1744,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 6,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 5.507,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 6,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.5577,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 6,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.6543,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 6,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 23.624,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 6,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.6817,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 6,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.1218,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 7,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.4837,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 7,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 24.6449,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 7,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 5.9226,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 7,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 10.0138,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 7,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.5268,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 7,
+   "arm": "python",
+   "case": "submit",
+   "ms": 24.79,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 7,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 30.6453,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 7,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.5981,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 8,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.2189,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 8,
+   "arm": "python",
+   "case": "submit",
+   "ms": 23.7539,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 8,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.5148,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 8,
+   "arm": "python",
+   "case": "empty",
+   "ms": 11.031,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 8,
+   "arm": "shared",
+   "case": "start",
+   "ms": 5.889,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 8,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 58.2864,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 8,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.451,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 8,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.743,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 9,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.6434,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 9,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 22.5306,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 9,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.5646,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 9,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.1745,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 9,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.7472,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 9,
+   "arm": "python",
+   "case": "submit",
+   "ms": 23.3075,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 9,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.8035,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 9,
+   "arm": "python",
+   "case": "empty",
+   "ms": 9.2308,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 10,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.5598,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 10,
+   "arm": "python",
+   "case": "submit",
+   "ms": 22.8807,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 10,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.293,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 10,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.1737,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 10,
+   "arm": "shared",
+   "case": "start",
+   "ms": 4.0102,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 10,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 25.3083,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 10,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 3.2649,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 10,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 11.2656,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 11,
+   "arm": "shared",
+   "case": "start",
+   "ms": 2.4515,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 11,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 31.39,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 11,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 5.0076,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 11,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.8299,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 11,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.3983,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 11,
+   "arm": "python",
+   "case": "submit",
+   "ms": 23.067,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 11,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.3373,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 11,
+   "arm": "python",
+   "case": "empty",
+   "ms": 12.3918,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 12,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.725,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 12,
+   "arm": "python",
+   "case": "submit",
+   "ms": 27.4068,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 12,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 5.6177,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 12,
+   "arm": "python",
+   "case": "empty",
+   "ms": 12.0264,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 12,
+   "arm": "shared",
+   "case": "start",
+   "ms": 4.295,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 12,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 27.4844,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 12,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 9.609,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 12,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 6.1626,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 13,
+   "arm": "shared",
+   "case": "start",
+   "ms": 158.2867,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 13,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 34.7838,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 13,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 11.0742,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 13,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 17.5325,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 13,
+   "arm": "python",
+   "case": "start",
+   "ms": 6.0401,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 13,
+   "arm": "python",
+   "case": "submit",
+   "ms": 30.1049,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 13,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 8.0186,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 13,
+   "arm": "python",
+   "case": "empty",
+   "ms": 29.3957,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 14,
+   "arm": "python",
+   "case": "start",
+   "ms": 5.8439,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 14,
+   "arm": "python",
+   "case": "submit",
+   "ms": 32.6456,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 14,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 5.8754,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 14,
+   "arm": "python",
+   "case": "empty",
+   "ms": 11.8699,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 14,
+   "arm": "shared",
+   "case": "start",
+   "ms": 5.2819,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 14,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 31.8156,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 14,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 7.1321,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 14,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 12.279,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 15,
+   "arm": "shared",
+   "case": "start",
+   "ms": 4.6473,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 15,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 30.0245,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 15,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 5.669,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 15,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 9.932,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 15,
+   "arm": "python",
+   "case": "start",
+   "ms": 5.045,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 15,
+   "arm": "python",
+   "case": "submit",
+   "ms": 29.4909,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 15,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 7.0465,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 15,
+   "arm": "python",
+   "case": "empty",
+   "ms": 11.2873,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 16,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.8614,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 16,
+   "arm": "python",
+   "case": "submit",
+   "ms": 28.5601,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 16,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 7.1412,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 16,
+   "arm": "python",
+   "case": "empty",
+   "ms": 16.2391,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 16,
+   "arm": "shared",
+   "case": "start",
+   "ms": 4.8031,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 16,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 39.2607,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 16,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 126.1043,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 16,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 15.7554,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 17,
+   "arm": "shared",
+   "case": "start",
+   "ms": 6.0863,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 17,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 54.7168,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 17,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 9.0555,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 17,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 37.0798,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 17,
+   "arm": "python",
+   "case": "start",
+   "ms": 6.6688,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 17,
+   "arm": "python",
+   "case": "submit",
+   "ms": 61.0424,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 17,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 9.37,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 17,
+   "arm": "python",
+   "case": "empty",
+   "ms": 14.5487,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 18,
+   "arm": "python",
+   "case": "start",
+   "ms": 7.4485,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 18,
+   "arm": "python",
+   "case": "submit",
+   "ms": 44.1969,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 18,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 9.79,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 18,
+   "arm": "python",
+   "case": "empty",
+   "ms": 15.0091,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 18,
+   "arm": "shared",
+   "case": "start",
+   "ms": 6.1347,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 18,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 49.9008,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 18,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 8.3937,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 18,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 14.3902,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 19,
+   "arm": "shared",
+   "case": "start",
+   "ms": 6.02,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 19,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 48.6145,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 19,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 10.5182,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 19,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 17.2308,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 19,
+   "arm": "python",
+   "case": "start",
+   "ms": 7.3035,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 19,
+   "arm": "python",
+   "case": "submit",
+   "ms": 41.4868,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 19,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 9.2125,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 19,
+   "arm": "python",
+   "case": "empty",
+   "ms": 23.0869,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 20,
+   "arm": "python",
+   "case": "start",
+   "ms": 5.2036,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 20,
+   "arm": "python",
+   "case": "submit",
+   "ms": 65.4397,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 20,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 7.8021,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 20,
+   "arm": "python",
+   "case": "empty",
+   "ms": 15.3241,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 20,
+   "arm": "shared",
+   "case": "start",
+   "ms": 7.8441,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 20,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 160.3424,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 20,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 5.6809,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 20,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 10.8092,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 21,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.9866,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 21,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 26.4227,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 21,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.7343,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 21,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 10.6578,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 21,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.3669,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 21,
+   "arm": "python",
+   "case": "submit",
+   "ms": 26.3586,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 21,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 5.0311,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 21,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.3765,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 22,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.3244,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 22,
+   "arm": "python",
+   "case": "submit",
+   "ms": 67.1471,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 22,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 77.4034,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 22,
+   "arm": "python",
+   "case": "empty",
+   "ms": 11.5126,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 22,
+   "arm": "shared",
+   "case": "start",
+   "ms": 4.1491,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 22,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 26.5443,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 22,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 87.7468,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 22,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 11.7511,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 23,
+   "arm": "shared",
+   "case": "start",
+   "ms": 2.7156,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 23,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 35.2137,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 23,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 5.5049,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 23,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 9.1232,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 23,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.7123,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 23,
+   "arm": "python",
+   "case": "submit",
+   "ms": 24.9731,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 23,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 5.4001,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 23,
+   "arm": "python",
+   "case": "empty",
+   "ms": 6.1816,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 24,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.9647,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 24,
+   "arm": "python",
+   "case": "submit",
+   "ms": 24.6233,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 24,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 5.0139,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 24,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.8357,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 24,
+   "arm": "shared",
+   "case": "start",
+   "ms": 4.4188,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 24,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 27.449,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 24,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.0965,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 24,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 13.0972,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 25,
+   "arm": "shared",
+   "case": "start",
+   "ms": 14.1821,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 25,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 96.9958,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 25,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 83.5569,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 25,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 14.8657,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 25,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.0458,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 25,
+   "arm": "python",
+   "case": "submit",
+   "ms": 23.4092,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 25,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.2051,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 25,
+   "arm": "python",
+   "case": "empty",
+   "ms": 8.6369,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 26,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.4433,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 26,
+   "arm": "python",
+   "case": "submit",
+   "ms": 23.5971,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 26,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 3.9767,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 26,
+   "arm": "python",
+   "case": "empty",
+   "ms": 26.9764,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 26,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.8853,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 26,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 22.8425,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 26,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 3.6489,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 26,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 10.6386,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 27,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.7377,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 27,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 22.8084,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 27,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 3.6968,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 27,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.6126,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 27,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.0389,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 27,
+   "arm": "python",
+   "case": "submit",
+   "ms": 22.4152,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 27,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.515,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 27,
+   "arm": "python",
+   "case": "empty",
+   "ms": 9.5971,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 28,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.1938,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 28,
+   "arm": "python",
+   "case": "submit",
+   "ms": 23.1781,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 28,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 165.7835,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 28,
+   "arm": "python",
+   "case": "empty",
+   "ms": 9.1824,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 28,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.9022,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 28,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 22.8268,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 28,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 3.8494,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 28,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 10.0586,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 29,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.7503,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 29,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 22.8516,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 29,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.0633,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 29,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.7236,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 29,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.6856,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 29,
+   "arm": "python",
+   "case": "submit",
+   "ms": 23.371,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 29,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 5.5651,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 29,
+   "arm": "python",
+   "case": "empty",
+   "ms": 9.8531,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 30,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.5802,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 30,
+   "arm": "python",
+   "case": "submit",
+   "ms": 23.3539,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 30,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.5949,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 30,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.3159,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 30,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.7028,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 30,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 24.6481,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 30,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 5.4484,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 30,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 11.1316,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 31,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.1846,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 31,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 23.2272,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 31,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 3.6471,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 31,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 9.0443,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 31,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.8973,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 31,
+   "arm": "python",
+   "case": "submit",
+   "ms": 25.7451,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 31,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 32.1003,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 31,
+   "arm": "python",
+   "case": "empty",
+   "ms": 11.0894,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 32,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.2354,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 32,
+   "arm": "python",
+   "case": "submit",
+   "ms": 25.3213,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 32,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.2711,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 32,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.3606,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 32,
+   "arm": "shared",
+   "case": "start",
+   "ms": 4.0657,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 32,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 26.0323,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 32,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 5.1176,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 32,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 10.1618,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 33,
+   "arm": "shared",
+   "case": "start",
+   "ms": 5.882,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 33,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 25.9048,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 33,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.8381,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 33,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 10.9273,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 33,
+   "arm": "python",
+   "case": "start",
+   "ms": 5.7976,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 33,
+   "arm": "python",
+   "case": "submit",
+   "ms": 27.4391,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 33,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.9607,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 33,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.9891,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 34,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.5899,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 34,
+   "arm": "python",
+   "case": "submit",
+   "ms": 25.0946,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 34,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.6183,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 34,
+   "arm": "python",
+   "case": "empty",
+   "ms": 10.5603,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 34,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.6625,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 34,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 23.6552,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 34,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.0423,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 34,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 9.9608,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 35,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.7346,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 35,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 23.8589,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 35,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 3.6261,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 35,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 8.8689,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 35,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.79,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 35,
+   "arm": "python",
+   "case": "submit",
+   "ms": 24.1425,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 35,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.9224,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 35,
+   "arm": "python",
+   "case": "empty",
+   "ms": 9.8358,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 36,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.5693,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 36,
+   "arm": "python",
+   "case": "submit",
+   "ms": 24.4277,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 36,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.2091,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 36,
+   "arm": "python",
+   "case": "empty",
+   "ms": 11.9176,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 36,
+   "arm": "shared",
+   "case": "start",
+   "ms": 16.3159,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 36,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 25.1791,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 36,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 5.2995,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 36,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 10.4768,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 37,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.4762,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 37,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 23.0773,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 37,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 4.1863,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 37,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 9.7114,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 37,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.9199,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 37,
+   "arm": "python",
+   "case": "submit",
+   "ms": 37.2626,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 37,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 56.6814,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 37,
+   "arm": "python",
+   "case": "empty",
+   "ms": 13.4082,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 38,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.6481,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 38,
+   "arm": "python",
+   "case": "submit",
+   "ms": 23.5674,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 38,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.3045,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 38,
+   "arm": "python",
+   "case": "empty",
+   "ms": 9.5322,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 38,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.4969,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 38,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 22.4328,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 38,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 3.8734,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 38,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 9.2097,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 39,
+   "arm": "shared",
+   "case": "start",
+   "ms": 3.0513,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 39,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 21.866,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 39,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 5.489,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 39,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 9.9907,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 39,
+   "arm": "python",
+   "case": "start",
+   "ms": 3.8064,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 39,
+   "arm": "python",
+   "case": "submit",
+   "ms": 22.816,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 39,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 19.9724,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 39,
+   "arm": "python",
+   "case": "empty",
+   "ms": 11.3642,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 40,
+   "arm": "python",
+   "case": "start",
+   "ms": 4.7316,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 40,
+   "arm": "python",
+   "case": "submit",
+   "ms": 23.3927,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 40,
+   "arm": "python",
+   "case": "repeat",
+   "ms": 4.6409,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 40,
+   "arm": "python",
+   "case": "empty",
+   "ms": 9.1374,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 40,
+   "arm": "shared",
+   "case": "start",
+   "ms": 4.0586,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 40,
+   "arm": "shared",
+   "case": "submit",
+   "ms": 24.7022,
+   "cited": 1,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 40,
+   "arm": "shared",
+   "case": "repeat",
+   "ms": 3.6361,
+   "cited": 0,
+   "starts": 0
+  },
+  {
+   "client": "codex",
+   "pair": 40,
+   "arm": "shared",
+   "case": "empty",
+   "ms": 13.024,
+   "cited": 0,
+   "starts": 0
+  }
+ ]
+}

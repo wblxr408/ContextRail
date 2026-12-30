@@ -1,0 +1,894 @@
+{
+ "n": 6,
+ "metrics": {
+  "native": {
+   "request_ms": [
+    524.532,
+    569.903
+   ],
+   "wall_ms": [
+    2360.752,
+    2415.249
+   ],
+   "cpu_ms": [
+    804.688,
+    937.5
+   ],
+   "combined_cpu_ms": [
+    1164.062,
+    1437.5
+   ],
+   "peak_commit_mib": [
+    240.156,
+    240.668
+   ],
+   "non_git_mib": [
+    31.165,
+    31.75
+   ],
+   "processes": [
+    19.0,
+    19
+   ]
+  },
+  "python": {
+   "request_ms": [
+    1813.162,
+    1952.206
+   ],
+   "wall_ms": [
+    2357.471,
+    2393.146
+   ],
+   "cpu_ms": [
+    2023.438,
+    2171.875
+   ],
+   "combined_cpu_ms": [
+    2296.875,
+    2781.25
+   ],
+   "peak_commit_mib": [
+    312.32,
+    313.023
+   ],
+   "non_git_mib": [
+    103.39,
+    104.15
+   ],
+   "processes": [
+    31.0,
+    31
+   ]
+  },
+  "shared": {
+   "request_ms": [
+    1087.402,
+    1145.722
+   ],
+   "wall_ms": [
+    2394.206,
+    2450.537
+   ],
+   "cpu_ms": [
+    1164.062,
+    1562.5
+   ],
+   "combined_cpu_ms": [
+    1445.312,
+    2062.5
+   ],
+   "peak_commit_mib": [
+    280.725,
+    281.828
+   ],
+   "non_git_mib": [
+    71.745,
+    72.85
+   ],
+   "processes": [
+    29.0,
+    29
+   ]
+  }
+ },
+ "shared_minus": {
+  "native": {
+   "request_ms": {
+    "paired_median": 547.0245,
+    "maxT_p": 0.03125
+   },
+   "wall_ms": {
+    "paired_median": 26.918,
+    "maxT_p": 0.34375
+   },
+   "cpu_ms": {
+    "paired_median": 320.3125,
+    "maxT_p": 0.03125
+   },
+   "combined_cpu_ms": {
+    "paired_median": 375.0,
+    "maxT_p": 0.03125
+   },
+   "peak_commit_mib": {
+    "paired_median": 40.6934,
+    "maxT_p": 0.03125
+   },
+   "non_git_mib": {
+    "paired_median": 40.68,
+    "maxT_p": 0.03125
+   },
+   "processes": {
+    "paired_median": 10.0,
+    "maxT_p": null
+   }
+  },
+  "python": {
+   "request_ms": {
+    "paired_median": -725.76,
+    "maxT_p": 0.03125
+   },
+   "wall_ms": {
+    "paired_median": 33.6195,
+    "maxT_p": 0.15625
+   },
+   "cpu_ms": {
+    "paired_median": -867.1875,
+    "maxT_p": 0.03125
+   },
+   "combined_cpu_ms": {
+    "paired_median": -945.3125,
+    "maxT_p": 0.0625
+   },
+   "peak_commit_mib": {
+    "paired_median": -31.8223,
+    "maxT_p": 0.03125
+   },
+   "non_git_mib": {
+    "paired_median": -31.925,
+    "maxT_p": 0.03125
+   },
+   "processes": {
+    "paired_median": -2.0,
+    "maxT_p": null
+   }
+  }
+ },
+ "listener": {
+  "broker_private_mib": [
+   135.106,
+   138.734
+  ],
+  "broker_rss_mib": [
+   92.8,
+   96.176
+  ]
+ },
+ "rows": [
+  {
+   "client": "codex",
+   "arm": "native",
+   "pair": 0,
+   "passed": true,
+   "wall_ms": 2359.928,
+   "request_ms": 569.903,
+   "request_bytes": 45533,
+   "input_bytes": 26211,
+   "citations": 0,
+   "distinct": 0,
+   "tool_groups": 8,
+   "cpu_ms": 796.875,
+   "peak_commit_mib": 239.80859375,
+   "processes": 19,
+   "broker_cpu_ms": 515.625,
+   "combined_cpu_ms": 1312.5,
+   "broker_private_mib": 132.926,
+   "broker_rss_mib": 91.062,
+   "components": {
+    "codex.exe": 25.22,
+    "non_git_mib": 30.9,
+    "conhost.exe": 5.68,
+    "git.exe": 143.8,
+    "git-remote-https.exe": 34.1,
+    "unidentified": 11.88
+   },
+   "non_git_mib": 30.9,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 0,
+    "contextrail": 0
+   },
+   "tool_count": 0,
+   "full_catalog": null,
+   "arrival_ratio": null,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "python",
+   "pair": 0,
+   "passed": true,
+   "wall_ms": 2357.612,
+   "request_ms": 1656.55,
+   "request_bytes": 98466,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 1953.125,
+   "peak_commit_mib": 313.0234375,
+   "processes": 31,
+   "broker_cpu_ms": 828.125,
+   "combined_cpu_ms": 2781.25,
+   "broker_private_mib": 134.215,
+   "broker_rss_mib": 92.117,
+   "components": {
+    "codex.exe": 30.23,
+    "non_git_mib": 104.15,
+    "conhost.exe": 7.93,
+    "git.exe": 142.46,
+    "git-remote-https.exe": 34.1,
+    "python.exe": 66.7,
+    "unidentified": 34.55
+   },
+   "non_git_mib": 104.15,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "shared",
+   "pair": 0,
+   "passed": true,
+   "wall_ms": 2396.043,
+   "request_ms": 1103.56,
+   "request_bytes": 98337,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 1203.125,
+   "peak_commit_mib": 281.00390625,
+   "processes": 29,
+   "broker_cpu_ms": 171.875,
+   "combined_cpu_ms": 1375.0,
+   "broker_private_mib": 136.918,
+   "broker_rss_mib": 93.746,
+   "components": {
+    "codex.exe": 28.86,
+    "non_git_mib": 71.92,
+    "conhost.exe": 6.83,
+    "git.exe": 174.8,
+    "git-remote-https.exe": 34.13,
+    "python.exe": 23.62,
+    "native-hook.exe": 13.33,
+    "unidentified": 13.19
+   },
+   "non_git_mib": 71.92,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "native",
+   "pair": 1,
+   "passed": true,
+   "wall_ms": 2415.249,
+   "request_ms": 525.599,
+   "request_bytes": 45533,
+   "input_bytes": 26211,
+   "citations": 0,
+   "distinct": 0,
+   "tool_groups": 8,
+   "cpu_ms": 937.5,
+   "peak_commit_mib": 240.23828125,
+   "processes": 19,
+   "broker_cpu_ms": 218.75,
+   "combined_cpu_ms": 1156.25,
+   "broker_private_mib": 137.621,
+   "broker_rss_mib": 95.273,
+   "components": {
+    "codex.exe": 25.54,
+    "non_git_mib": 31.23,
+    "conhost.exe": 5.69,
+    "git.exe": 142.51,
+    "git-remote-https.exe": 34.13,
+    "unidentified": 11.52
+   },
+   "non_git_mib": 31.23,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 0,
+    "contextrail": 0
+   },
+   "tool_count": 0,
+   "full_catalog": null,
+   "arrival_ratio": null,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "shared",
+   "pair": 1,
+   "passed": true,
+   "wall_ms": 2385.941,
+   "request_ms": 1039.763,
+   "request_bytes": 98538,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 1062.5,
+   "peak_commit_mib": 280.4453125,
+   "processes": 29,
+   "broker_cpu_ms": 515.625,
+   "combined_cpu_ms": 1578.125,
+   "broker_private_mib": 132.176,
+   "broker_rss_mib": 90.152,
+   "components": {
+    "codex.exe": 28.29,
+    "non_git_mib": 71.57,
+    "conhost.exe": 6.82,
+    "git.exe": 140.94,
+    "git-remote-https.exe": 34.1,
+    "python.exe": 23.55,
+    "native-hook.exe": 13.39,
+    "unidentified": 11.84
+   },
+   "non_git_mib": 71.57,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "python",
+   "pair": 1,
+   "passed": true,
+   "wall_ms": 2393.146,
+   "request_ms": 1952.206,
+   "request_bytes": 98559,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 2171.875,
+   "peak_commit_mib": 312.0703125,
+   "processes": 31,
+   "broker_cpu_ms": 500.0,
+   "combined_cpu_ms": 2671.875,
+   "broker_private_mib": 133.832,
+   "broker_rss_mib": 91.098,
+   "components": {
+    "codex.exe": 29.35,
+    "non_git_mib": 103.19,
+    "conhost.exe": 7.96,
+    "git.exe": 142.34,
+    "git-remote-https.exe": 34.09,
+    "python.exe": 66.84,
+    "unidentified": 11.99
+   },
+   "non_git_mib": 103.19,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "python",
+   "pair": 2,
+   "passed": true,
+   "wall_ms": 2320.423,
+   "request_ms": 1663.502,
+   "request_bytes": 98538,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 1781.25,
+   "peak_commit_mib": 312.5703125,
+   "processes": 31,
+   "broker_cpu_ms": 78.125,
+   "combined_cpu_ms": 1859.375,
+   "broker_private_mib": 131.777,
+   "broker_rss_mib": 89.574,
+   "components": {
+    "codex.exe": 29.93,
+    "non_git_mib": 103.59,
+    "conhost.exe": 7.92,
+    "git.exe": 174.74,
+    "git-remote-https.exe": 34.11,
+    "python.exe": 66.43,
+    "unidentified": 33.62
+   },
+   "non_git_mib": 103.59,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "native",
+   "pair": 2,
+   "passed": true,
+   "wall_ms": 2355.279,
+   "request_ms": 560.596,
+   "request_bytes": 45533,
+   "input_bytes": 26211,
+   "citations": 0,
+   "distinct": 0,
+   "tool_groups": 8,
+   "cpu_ms": 781.25,
+   "peak_commit_mib": 240.07421875,
+   "processes": 19,
+   "broker_cpu_ms": 656.25,
+   "combined_cpu_ms": 1437.5,
+   "broker_private_mib": 134.93,
+   "broker_rss_mib": 92.387,
+   "components": {
+    "codex.exe": 25.69,
+    "non_git_mib": 31.1,
+    "conhost.exe": 5.68,
+    "git.exe": 174.84,
+    "git-remote-https.exe": 34.14,
+    "unidentified": 33.5
+   },
+   "non_git_mib": 31.1,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 0,
+    "contextrail": 0
+   },
+   "tool_count": 0,
+   "full_catalog": null,
+   "arrival_ratio": null,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "shared",
+   "pair": 2,
+   "passed": true,
+   "wall_ms": 2450.537,
+   "request_ms": 1145.722,
+   "request_bytes": 98337,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 1562.5,
+   "peak_commit_mib": 280.34765625,
+   "processes": 29,
+   "broker_cpu_ms": 500.0,
+   "combined_cpu_ms": 2062.5,
+   "broker_private_mib": 136.441,
+   "broker_rss_mib": 93.609,
+   "components": {
+    "codex.exe": 27.57,
+    "non_git_mib": 71.36,
+    "conhost.exe": 6.83,
+    "git.exe": 174.7,
+    "git-remote-https.exe": 34.11,
+    "native-hook.exe": 13.72,
+    "python.exe": 23.72,
+    "unidentified": 33.68
+   },
+   "non_git_mib": 71.36,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "python",
+   "pair": 3,
+   "passed": true,
+   "wall_ms": 2357.329,
+   "request_ms": 1820.435,
+   "request_bytes": 98337,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 2140.625,
+   "peak_commit_mib": 312.6875,
+   "processes": 31,
+   "broker_cpu_ms": 265.625,
+   "combined_cpu_ms": 2406.25,
+   "broker_private_mib": 136.441,
+   "broker_rss_mib": 94.098,
+   "components": {
+    "codex.exe": 29.36,
+    "non_git_mib": 103.9,
+    "conhost.exe": 7.97,
+    "git.exe": 174.7,
+    "git-remote-https.exe": 34.1,
+    "python.exe": 66.68,
+    "unidentified": 33.13
+   },
+   "non_git_mib": 103.9,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "shared",
+   "pair": 3,
+   "passed": true,
+   "wall_ms": 2405.843,
+   "request_ms": 1083.856,
+   "request_bytes": 98538,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 1125.0,
+   "peak_commit_mib": 280.31640625,
+   "processes": 29,
+   "broker_cpu_ms": 171.875,
+   "combined_cpu_ms": 1296.875,
+   "broker_private_mib": 134.074,
+   "broker_rss_mib": 91.645,
+   "components": {
+    "codex.exe": 28.0,
+    "non_git_mib": 71.42,
+    "conhost.exe": 6.81,
+    "git.exe": 174.73,
+    "git-remote-https.exe": 34.11,
+    "python.exe": 23.71,
+    "native-hook.exe": 13.43,
+    "unidentified": 13.23
+   },
+   "non_git_mib": 71.42,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "native",
+   "pair": 3,
+   "passed": true,
+   "wall_ms": 2388.122,
+   "request_ms": 523.464,
+   "request_bytes": 45533,
+   "input_bytes": 26211,
+   "citations": 0,
+   "distinct": 0,
+   "tool_groups": 8,
+   "cpu_ms": 890.625,
+   "peak_commit_mib": 240.66796875,
+   "processes": 19,
+   "broker_cpu_ms": 78.125,
+   "combined_cpu_ms": 968.75,
+   "broker_private_mib": 135.211,
+   "broker_rss_mib": 93.496,
+   "components": {
+    "codex.exe": 26.08,
+    "non_git_mib": 31.75,
+    "conhost.exe": 5.67,
+    "git.exe": 143.8,
+    "git-remote-https.exe": 34.11,
+    "unidentified": 11.76
+   },
+   "non_git_mib": 31.75,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 0,
+    "contextrail": 0
+   },
+   "tool_count": 0,
+   "full_catalog": null,
+   "arrival_ratio": null,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "shared",
+   "pair": 4,
+   "passed": true,
+   "wall_ms": 2365.614,
+   "request_ms": 988.541,
+   "request_bytes": 98538,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 937.5,
+   "peak_commit_mib": 281.828125,
+   "processes": 29,
+   "broker_cpu_ms": 562.5,
+   "combined_cpu_ms": 1500.0,
+   "broker_private_mib": 135.043,
+   "broker_rss_mib": 92.855,
+   "components": {
+    "codex.exe": 29.69,
+    "non_git_mib": 72.85,
+    "conhost.exe": 6.8,
+    "git.exe": 174.7,
+    "git-remote-https.exe": 34.14,
+    "native-hook.exe": 13.73,
+    "python.exe": 23.67,
+    "unidentified": 32.97
+   },
+   "non_git_mib": 72.85,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "native",
+   "pair": 4,
+   "passed": true,
+   "wall_ms": 2361.576,
+   "request_ms": 457.703,
+   "request_bytes": 45533,
+   "input_bytes": 26211,
+   "citations": 0,
+   "distinct": 0,
+   "tool_groups": 8,
+   "cpu_ms": 750.0,
+   "peak_commit_mib": 240.53125,
+   "processes": 19,
+   "broker_cpu_ms": 281.25,
+   "combined_cpu_ms": 1031.25,
+   "broker_private_mib": 135.824,
+   "broker_rss_mib": 93.414,
+   "components": {
+    "codex.exe": 26.19,
+    "non_git_mib": 31.6,
+    "conhost.exe": 5.69,
+    "git.exe": 143.83,
+    "git-remote-https.exe": 34.09,
+    "unidentified": 12.02
+   },
+   "non_git_mib": 31.6,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 0,
+    "contextrail": 0
+   },
+   "tool_count": 0,
+   "full_catalog": null,
+   "arrival_ratio": null,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "python",
+   "pair": 4,
+   "passed": true,
+   "wall_ms": 2336.806,
+   "request_ms": 1894.194,
+   "request_bytes": 98538,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 1859.375,
+   "peak_commit_mib": 311.65625,
+   "processes": 31,
+   "broker_cpu_ms": 93.75,
+   "combined_cpu_ms": 1953.125,
+   "broker_private_mib": 138.734,
+   "broker_rss_mib": 96.176,
+   "components": {
+    "codex.exe": 28.91,
+    "non_git_mib": 102.72,
+    "conhost.exe": 7.95,
+    "git.exe": 174.72,
+    "git-remote-https.exe": 34.09,
+    "python.exe": 66.61,
+    "unidentified": 34.68
+   },
+   "non_git_mib": 102.72,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "shared",
+   "pair": 5,
+   "passed": true,
+   "wall_ms": 2392.368,
+   "request_ms": 1090.948,
+   "request_bytes": 98337,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 1281.25,
+   "peak_commit_mib": 281.09765625,
+   "processes": 29,
+   "broker_cpu_ms": 109.375,
+   "combined_cpu_ms": 1390.625,
+   "broker_private_mib": 136.316,
+   "broker_rss_mib": 93.184,
+   "components": {
+    "codex.exe": 28.88,
+    "non_git_mib": 72.18,
+    "conhost.exe": 6.82,
+    "git.exe": 143.82,
+    "git-remote-https.exe": 34.09,
+    "python.exe": 23.61,
+    "native-hook.exe": 13.32,
+    "unidentified": 11.83
+   },
+   "non_git_mib": 72.18,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "python",
+   "pair": 5,
+   "passed": true,
+   "wall_ms": 2376.109,
+   "request_ms": 1805.889,
+   "request_bytes": 98538,
+   "input_bytes": 26783,
+   "citations": 1,
+   "distinct": 1,
+   "tool_groups": 13,
+   "cpu_ms": 2093.75,
+   "peak_commit_mib": 311.84375,
+   "processes": 31,
+   "broker_cpu_ms": 93.75,
+   "combined_cpu_ms": 2187.5,
+   "broker_private_mib": 131.738,
+   "broker_rss_mib": 89.898,
+   "components": {
+    "codex.exe": 29.41,
+    "non_git_mib": 102.9,
+    "conhost.exe": 7.95,
+    "git.exe": 174.73,
+    "git-remote-https.exe": 34.11,
+    "python.exe": 66.46,
+    "unidentified": 33.75
+   },
+   "non_git_mib": 102.9,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 17,
+    "contextrail": 40
+   },
+   "tool_count": 57,
+   "full_catalog": true,
+   "arrival_ratio": 1.0,
+   "tool_sets_compatible": true
+  },
+  {
+   "client": "codex",
+   "arm": "native",
+   "pair": 5,
+   "passed": true,
+   "wall_ms": 2324.757,
+   "request_ms": 512.632,
+   "request_bytes": 45533,
+   "input_bytes": 26211,
+   "citations": 0,
+   "distinct": 0,
+   "tool_groups": 8,
+   "cpu_ms": 812.5,
+   "peak_commit_mib": 239.984375,
+   "processes": 19,
+   "broker_cpu_ms": 359.375,
+   "combined_cpu_ms": 1171.875,
+   "broker_private_mib": 135.168,
+   "broker_rss_mib": 92.746,
+   "components": {
+    "codex.exe": 25.4,
+    "non_git_mib": 31.09,
+    "conhost.exe": 5.69,
+    "git.exe": 174.67,
+    "git-remote-https.exe": 34.12,
+    "unidentified": 11.61
+   },
+   "non_git_mib": 31.09,
+   "delay": 0.28,
+   "mcp_tools": {
+    "basic_memory": 0,
+    "contextrail": 0
+   },
+   "tool_count": 0,
+   "full_catalog": null,
+   "arrival_ratio": null,
+   "tool_sets_compatible": true
+  }
+ ],
+ "arrivals": {
+  "python": {
+   "requests": 6,
+   "complete_first_requests": 6,
+   "complete_rate": 1.0,
+   "server_complete_rate": {
+    "basic_memory": 1.0,
+    "contextrail": 1.0
+   },
+   "mean_tool_fraction": 1.0
+  },
+  "shared": {
+   "requests": 6,
+   "complete_first_requests": 6,
+   "complete_rate": 1.0,
+   "server_complete_rate": {
+    "basic_memory": 1.0,
+    "contextrail": 1.0
+   },
+   "mean_tool_fraction": 1.0
+  }
+ },
+ "project_required": true
+}
