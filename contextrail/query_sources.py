@@ -64,6 +64,10 @@ class QueryControl:
                 connection.settimeout(max(.001, end - time.monotonic()))
                 module.send(connection, {'token':endpoint['token'], 'message':message}, module.MAX_REQUEST)
                 return module.receive(connection, module.MAX_RESPONSE)
+            except TimeoutError:
+                # The scoped source can have a shorter deadline than the
+                # aggregate query. A socket timeout consumed that budget.
+                raise SourceFailure('deadline_exceeded') from None
             finally:
                 with self.lock:
                     self.sockets.discard(connection)
@@ -184,8 +188,15 @@ def event_selection(binding):
 
 
 def event_revision(db,binding):
-    where,args=event_selection(binding)
-    row=db.execute('SELECT count(*),coalesce(max(n.sequence),0) FROM normalized_events n WHERE '+where,args).fetchone()
+    # Each binding is a unique (client, session) pair. Aggregate the disjoint
+    # ranges on the scope index without SQLite's multi-index OR rowid set.
+    if not binding.native_sessions:
+        return 0, 0
+    _,args=event_selection(binding)
+    arms = ' UNION ALL '.join(
+        'SELECT count(*) AS c,max(sequence) AS m FROM normalized_events '
+        'WHERE workspace=? AND client=? AND native_session=?' for _ in binding.native_sessions)
+    row=db.execute('SELECT sum(c),coalesce(max(m),0) FROM ('+arms+')',args).fetchone()
     return tuple(row)
 
 
@@ -283,8 +294,11 @@ def event_candidates(db, binding, queries, limit, offset, view, since=None, unti
                    THEN CASE WHEN json_type(s.content,'$.final')='object' THEN n.role END END""" if relevance else 'NULL'
     # Retain SQLite's JSON representation (including field names), Julian time
     # comparisons and character limit. Never parse an excluded oversized body.
-    rows = db.execute(f"""SELECT n.sequence, {stamp}, {size}, length(s.content)>4194304,
-                          CASE WHEN length(s.content)<=4194304 THEN json_extract(s.content,'$.final') END, {role}
+    # UTF-8 byte count bounds character count. Avoid counting codepoints on
+    # both branches for common small records, retaining the exact large cutoff.
+    excluded = 'length(CAST(s.content AS BLOB))>4194304 AND length(s.content)>4194304'
+    rows = db.execute(f"""SELECT n.sequence, {stamp}, {size}, CASE WHEN {excluded} THEN 1 ELSE 0 END,
+                          CASE WHEN {excluded} THEN NULL ELSE json_extract(s.content,'$.final') END, {role}
                           FROM normalized_events n JOIN source_events s ON s.id=n.event_id WHERE {where}""", args)
     oversized = 0
     messages = {} if relevance else None

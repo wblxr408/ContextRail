@@ -30,14 +30,26 @@ def _key(path):
 
 
 def repository_identity(workspace):
-    def git(*args):
+    def git(*args, partial=False):
         result = subprocess.run(["git", "-C", str(workspace), "rev-parse", *args],
                                 capture_output=True, timeout=10)
+        if partial:
+            return result.returncode, result.stdout.decode("utf-8").rstrip("\n")
         return result.stdout.decode("utf-8").strip() if result.returncode == 0 else None
     try:
-        top = git("--show-toplevel")
-        common = git("--path-format=absolute", "--git-common-dir") if top else None
-        branch = git("--abbrev-ref", "HEAD") if top else None
+        # Resolve the same worktree, repository and branch in a single Git
+        # invocation. A missing HEAD (unborn branch) can yield partial output.
+        status, output = git("--show-toplevel", "--path-format=absolute", "--git-common-dir",
+                             "--abbrev-ref", "HEAD", partial=True)
+        fields = output.split("\n")
+        if not status and len(fields) == 3 and all(fields) and all(Path(p).is_absolute() for p in fields[:2]):
+            top, common, branch = (field.strip() for field in fields)
+        elif status and not output:
+            top = common = branch = None
+        else:
+            top = git("--show-toplevel")
+            common = git("--path-format=absolute", "--git-common-dir") if top else None
+            branch = git("--abbrev-ref", "HEAD") if top else None
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
         top = common = branch = None
     root = Path(top).resolve() if top else workspace

@@ -1,6 +1,7 @@
 """One set of authorized tools shared by managed and general MCP readers."""
 
 import asyncio
+import os
 import sqlite3
 import time
 
@@ -32,8 +33,10 @@ def _handlers(tools, tool_profile):
                 "query": {"type": "string", "minLength": 1, "maxLength": 2048},
                 "prefer_frequent_reads": {"type": "boolean"}},
                 "required": ["snapshot"], "additionalProperties": False}})
-        from . import org_knowledge
-        if org_knowledge.binding(tools.scope):definitions.append(org_knowledge.TOOL)
+        if os.environ.get('RAIL_ORG_BRIDGE'):
+            from . import org_knowledge
+            if org_knowledge.binding(tools.scope):
+                definitions.append(org_knowledge.TOOL)
         result=[]
         for item in definitions:
             schema = item['input_schema']
@@ -121,7 +124,6 @@ async def run_stdio(tools: ContextTools, *, tool_profile="full"):
     # The session name selects only a wire codec. Every call still goes
     # through the very same Store authorization and accounting above.
     if tools.session_id == 'reader-codex-' + tools.scope.key[:16]:
-        import os
         if os.environ.get('CONTEXTRAIL_MCP_SDK') != '1':
             from .codex_stdio import serve
             return await serve(definitions, invoke)

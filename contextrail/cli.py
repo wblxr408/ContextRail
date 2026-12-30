@@ -144,8 +144,8 @@ def parser(*, selected_hook: str | None = None) -> argparse.ArgumentParser:
         action="store_true",
         help="Exit non-zero if any vulnerable host client version is detected",
     )
-    # Each native event launches a fresh interpreter. Build only the requested
-    # hook's project options, sharing the full parser's validators and defaults.
+    # The reader and standalone hooks need only their own project options.
+    # Always share the full parser's validators and defaults.
     for command in (selected_hook,) if selected_hook else PROJECT_COMMANDS:
         sub = commands.add_parser(command)
         sub.add_argument("--workspace", type=Path, default=Path.cwd())
@@ -1091,8 +1091,8 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     tokens = sys.argv[1:] if argv is None else argv
-    hook = tokens[0] if tokens and tokens[0] in ("host-hook", "existing-memory-hook") else None
-    args = parser(selected_hook=hook).parse_args(tokens)
+    selected = tokens[0] if tokens and tokens[0] in ("host-hook", "existing-memory-hook", "mcp") else None
+    args = parser(selected_hook=selected).parse_args(tokens)
     try:
         if args.command == "project-lifecycle":
             from .project_lifecycle import read_project_lifecycle, lifecycle_event_envelope

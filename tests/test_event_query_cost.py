@@ -97,6 +97,31 @@ class Events(unittest.TestCase):
         self.assertEqual(rows[0]['hits'][0]['id'],'bound')
         self.assertEqual(self.source_opens,2)  # One snapshot, one fresh delivery check.
 
+    def test_cached_revision_work_is_bounded_across_disjoint_sessions(self):
+        for i in range(500):
+            self.event(str(i),'target','two' if i%2 else 'one')
+        self.ask('target')
+        rows,steps=self.ask('target')
+        source=rows[0]['sources']['events']
+        self.assertTrue(source['cache_hit'])
+        self.assertEqual(source['total'],500)
+        self.assertLess(steps,4500)
+
+    def test_large_multibyte_body_uses_character_cutoff(self):
+        self.event('wide','target '+'界'*1400000)
+        rows,_=self.ask('target')
+        self.assertEqual([hit['id'] for hit in rows[0]['hits']],['wide'])
+        self.assertTrue(rows[0]['sources']['events']['coverage']['complete'])
+
+    def test_rank_budget_includes_metadata_of_every_match(self):
+        self.event('older','alpha',message=True)
+        self.event('newer','alpha '+'noise '*20,'two',message=True)
+        self.db.execute("UPDATE normalized_events SET metadata=json_set(metadata,'$.padding',?) WHERE event_id='older'",
+                        ('x'*1048576,))
+        rows,_=self.ask('alpha',limits={'events':1})
+        self.assertEqual(rows[0]['hits'][0]['id'],'newer')
+        self.assertEqual(rows[0]['sources']['events']['coverage']['ranking'],'matched_lexical_terms')
+
     def test_concurrent_knowledge_change_prevents_stale_delivery_and_reuse(self):
         from contextrail import federation
         self.db.execute('PRAGMA journal_mode=WAL')

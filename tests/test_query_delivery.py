@@ -140,6 +140,15 @@ class QueryDelivery(unittest.TestCase):
         self.assertTrue(started.is_set())
         self.assertTrue(closed.wait(.5), "unfinished recall connection was retained after its deadline")
 
+    def test_bound_memory_timeout_does_not_report_a_connection_failure(self):
+        started, closed = self.slow_server()
+        self.binding['timeout_seconds'] = .25
+        result = self.ask(queries=['ORBIT', '配置项'], sources=['task', 'memory'], deadline_ms=2500)
+        first, second = result['queries']
+        self.assertEqual({h['origin'] for h in first['hits']}, {'task', 'memory'})
+        self.assertTrue(started.is_set() and closed.wait(.5))
+        self.assertEqual(second['sources']['memory']['error']['code'], 'deadline_exceeded')
+
     def test_task_quote_expiring_while_waiting_cannot_be_delivered_from_cache(self):
         self.slow_server()
         self.store.put(self.scope,self.lease,"expiring",b"ORBIT scheduled private repair",
