@@ -205,6 +205,17 @@ def _code_mode_arguments(value):
     except (ValueError,IndexError,RecursionError):return None
 
 
+# An intentionally small subset of file_literal_path.ps1. Match the whole
+# command, excluding escapes, interpolation, wildcards and statement syntax.
+# Nine decimal digits always fit the AST adapter's signed Int32 count.
+_SIMPLE_READ = re.compile(
+    r'[ \t]*Get-Content[ \t]+(?:-(?:LiteralPath|Path)[ \t]+)?'
+    r'''(?:(['"])([a-z0-9 _./:\\\-\u3400-\u9fff]+)\1'''
+    r'|((?:[a-z_]|\.{1,2}[/\\])[a-z0-9_./\\-]*\.[a-z][a-z0-9]*))'
+    r'(?:[ \t]+-(?:Raw|(?:TotalCount|Head|Tail)[ \t]+[0-9]{1,9}))?[ \t]*',
+    re.ASCII | re.IGNORECASE)
+
+
 def literal_paths(payload, query):
     tool=payload.get('tool_name','');args=payload.get('tool_input',{})
     if not isinstance(tool,str):return []
@@ -221,12 +232,14 @@ def literal_paths(payload, query):
         if 'cmd' in args and 'command' in args:return []
         command=args.get('cmd',args.get('command'))
         if not isinstance(command,str) or len(command)>16384:return []
-        # This adapter accepts only Get-Content. All positive candidates
-        # still go through the PowerShell AST, never through shell execution.
+        # This adapter accepts only Get-Content and never executes the command.
         if 'get-content' not in command.casefold() and '`' not in command:return []
         if 'workdir' in args and 'cwd' in args and args['workdir']!=args['cwd']:return []
         cwd=args.get('workdir',args.get('cwd')) or payload['cwd']
         directory,_=resolved(query,cwd,payload['cwd'])
+        simple=_SIMPLE_READ.fullmatch(command)
+        if simple:
+            return [str(directory/(simple[2] or simple[3]))]
         try:
             r=subprocess.run(['pwsh.exe','-NoProfile','-NonInteractive','-File',str(Path(__file__).with_name('file_literal_path.ps1'))],
                 input=json.dumps({'command':command}).encode('utf-8'),capture_output=True,timeout=3,shell=False,

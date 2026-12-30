@@ -215,7 +215,9 @@ def _assist(binding, query, client, payload, *, optional=False):
                 code=result['reason'].split(':',1)[0].replace('ContextRail ','')
                 raise RequiredContextFailure(code,result['reason'])
             output=result['hookSpecificOutput'];context=json.loads(output['additionalContext'])
-            if len(canonical(result).encode('utf-8'))>binding['hook_bytes'] or (client=='claude' and len(output['additionalContext'].encode('utf-16-le'))//2>10000):
+            if (len(canonical(result).encode('utf-8'))>binding['hook_bytes'] or
+                    ((client=='claude' or getattr(binding,'inline_units',None)) and
+                     len(output['additionalContext'].encode('utf-16-le'))//2>10000)):
                 raise RequiredContextFailure('budget_exceeded','Compaction recovery envelope exceeds the native byte/inline budget.')
             with store.transaction():
                 store._lease(scope,owner)

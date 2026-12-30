@@ -215,7 +215,10 @@ class ResidentHooks(unittest.TestCase):
         self.broker.config['native_user_root'] = str(users)
         binary = self.home/'app'/('native-hook.exe' if os.name=='nt' else 'native-hook')
         binary.parent.mkdir()
-        subprocess.run(['go','build','-trimpath','-o',binary,'./native-hook/main.go'],
+        inputs=['./native-hook/main.go']
+        if (APP.parent/'native-hook/mcp.go').is_file():
+            inputs.append('./native-hook/mcp.go')
+        subprocess.run(['go','build','-trimpath','-o',binary,*inputs],
                        cwd=APP.parent,check=True,timeout=90)
         files = {'codex':users/'.codex/hooks.json','claude':users/'.claude/settings.json'}
         originals = {}

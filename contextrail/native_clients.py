@@ -772,7 +772,8 @@ def _memory_only(binding, client, original):
     def fits(output):
         text = output['hookSpecificOutput']['additionalContext']
         return (len(canonical(output).encode('utf-8')) <= binding['hook_bytes']
-                and (client != 'claude' or len(text.encode('utf-16-le')) // 2 <= 10000))
+                and ((client != 'claude' and not getattr(binding,'inline_units',None))
+                     or len(text.encode('utf-16-le')) // 2 <= 10000))
 
     from .packet_armor import defang_exfiltration_urls, escape_delimiter_collisions, prepare_rendered_context
 
@@ -876,7 +877,7 @@ def _task_context(binding, payload, client, original, memory_status, *, recovery
         result = copy.deepcopy(original)
         if not isinstance(result, MemoryHookResult):
             result = _TaskOutput(result)
-        inline_characters = 10000 if client == "claude" else None
+        inline_characters = 10000 if client == "claude" else getattr(binding,'inline_units',None)
         last_prefix = {}
         def render(length):
             nonlocal last_prefix

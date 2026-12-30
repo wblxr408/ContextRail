@@ -53,7 +53,11 @@ def fallback(path, client, payload, home, rail_only):
             event.pop(key,None)
         result = existing_memory_hook(home,event)
         return dict(output=result,receipt=result.memory_receipt)
-    resident = Resident(dict(registry=str(path),client=client,workspace=match['workspace']),home,fetch)
+    import os
+    # The fixed relay fallback may only tighten the client's inline budget.
+    cap = 10000 if os.environ.get('CONTEXTRAIL_MCP_HOOK') == '1' else None
+    resident = Resident(dict(registry=str(path),client=client,workspace=match['workspace'],
+                             mcp_inline_units=cap),home,fetch)
     return host_hook(path,client,payload,native_memory=rail_only,resident=resident)
 
 
@@ -75,6 +79,11 @@ def installed(user_root, home, name, client):
                 replaces_bridge=bool(item.get('bridge_submit')))
 
 
+class _MCPBinding(dict):
+    """Runtime formatting metadata, never part of the registry or its identity."""
+    inline_units = 10000
+
+
 class Resident:
     def __init__(self, route, home, prepare):
         self.home = Path(home).resolve()
@@ -94,6 +103,13 @@ class Resident:
             raise AccessDenied('Unexpected memory service.')
         if 'approved' in route and {k:v for k,v in self.binding.items() if k!='enabled'} != route['approved']:
             raise AccessDenied('The task binding changed since registration.')
+        if route['client']=='codex' and route.get('mcp_inline_units')==10000:
+            # A transport limit is not part of the on-disk authorization.
+            # Check the unmodified registry again at delivery time.
+            selected = self.binding
+            self.binding = _MCPBinding(selected)
+            self.registry = dict(self.registry, bindings=[
+                self.binding if item is selected else item for item in self.registry['bindings']])
 
     def check_query(self, query):
         if query and query.memory_home and query.memory_home.resolve() != self.home:

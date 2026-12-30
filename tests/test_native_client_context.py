@@ -145,6 +145,36 @@ class NativeContextTests(unittest.TestCase):
         self.assertEqual(result, self.memory_output)
         self.assertEqual(len(self.calls.read_text().splitlines()), 1)
 
+    def test_codex_relay_keeps_whole_packet_inline_and_never_confirms_a_cut_note(self):
+        from contextrail.resident import dispatch
+        self.prepare('--hook-bytes','24576')
+        self.registry.pop('memory',None)
+        for entry in self.registry['bindings']:
+            entry.pop('memory',None)
+        self.registry_path.write_text(json.dumps(self.registry),encoding='utf-8')
+        route=dict(client='codex',workspace=str(self.workspace),registry=str(self.registry_path),
+                   rail_only=False,mcp_inline_units=10000)
+        data=dict(hook_event_name='UserPromptSubmit',session_id='relay-test',cwd=str(self.workspace),
+                  prompt='读取任务包并找回日志末尾。')
+        note='Q'*14500+'🙂'
+        def fetch(event):
+            return dict(output=dict(hookSpecificOutput=dict(hookEventName='UserPromptSubmit',
+                       additionalContext=note)),receipt='whole-note')
+        receipts=[]
+        for initial in (True,False):
+            output,confirm=dispatch(route,self.root,data,fetch)
+            text=output['hookSpecificOutput']['additionalContext']
+            self.assertLessEqual(len(text.encode('utf-16-le'))//2,10000)
+            packet=json.loads(text)
+            if initial:
+                self.assertEqual(packet['task']['context']['task']['objective'],self.statement)
+            else:
+                self.assertNotIn('task',packet)
+            self.assertTrue(packet['memory']['truncated'])
+            if confirm:
+                self.assertTrue(confirm(receipts.append))
+            self.assertEqual(receipts,[])
+
     def test_claude_context_stays_inline_instead_of_native_file_preview(self):
         self.prepare()
         result = self.hook("claude")
