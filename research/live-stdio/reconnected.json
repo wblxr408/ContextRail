@@ -1,0 +1,24 @@
+{
+ "codex": {
+  "visible_entries": 8,
+  "task_ms": 48.43,
+  "task": 4,
+  "indexed": 114,
+  "verified_task_reads": 4,
+  "memory_ms": 95.43,
+  "memory": 5,
+  "events_ms": 451.59,
+  "events": 5
+ },
+ "claude": {
+  "visible_entries": 8,
+  "task_ms": 37.15,
+  "task": 4,
+  "indexed": 114,
+  "verified_task_reads": 4,
+  "memory_ms": 101.5,
+  "memory": 5,
+  "events_ms": 139.13,
+  "events": 5
+ }
+}

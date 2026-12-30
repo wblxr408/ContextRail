@@ -1,0 +1,54 @@
+{
+ "duration": 30.015,
+ "one_core": 3.332,
+ "samples": [
+  {
+   "pending": 0,
+   "working": 181.195,
+   "private": 267.16,
+   "peak_working": 557.492
+  },
+  {
+   "pending": 0,
+   "working": 180.195,
+   "private": 266.16,
+   "peak_working": 557.492,
+   "one_core": 10.0
+  },
+  {
+   "pending": 0,
+   "working": 180.195,
+   "private": 266.16,
+   "peak_working": 557.492,
+   "one_core": 8.44
+  },
+  {
+   "pending": 0,
+   "working": 180.195,
+   "private": 266.16,
+   "peak_working": 557.492,
+   "one_core": 0.62
+  },
+  {
+   "pending": 0,
+   "working": 180.195,
+   "private": 266.16,
+   "peak_working": 557.492,
+   "one_core": 0.31
+  },
+  {
+   "pending": 0,
+   "working": 180.195,
+   "private": 266.16,
+   "peak_working": 557.492,
+   "one_core": 0.31
+  },
+  {
+   "pending": 0,
+   "working": 180.195,
+   "private": 266.16,
+   "peak_working": 557.492,
+   "one_core": 0.31
+  }
+ ]
+}
