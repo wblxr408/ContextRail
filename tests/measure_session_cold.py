@@ -1,6 +1,8 @@
-"""Compare one-shot ranking with the previous full-index cold query, at equal top five.
+"""Compare one-shot ranking with a full-index cold query at equal top five.
 
 Run with the local LongMemEval-S cleaned JSON. No text or labels are stored.
+Use --strategy fusion for the frozen historical baseline or personal for the
+current strategy. Each uses its own independently recorded top-five reference.
 """
 import argparse
 import json
@@ -66,11 +68,21 @@ def summary(rows):
     return out
 
 
-def run(dataset, output):
+def arms_for(strategy):
+    if strategy == "fusion":
+        full = reference()
+    elif strategy == "personal":
+        full = lambda docs, query: SessionIndex(docs, strategy=strategy).search(query)
+    else:
+        raise ValueError("Unknown benchmark strategy")
+    return {"full": full, "once": lambda docs, query: SessionIndex.rank_once(docs, query, strategy=strategy)}
+
+
+def run(dataset, output, strategy="fusion"):
     import ijson
-    ref = json.loads((ROOT/"research/session-upgrade-20261230/fusion.json").read_bytes())["rows"]
+    arms = arms_for(strategy)
+    ref = json.loads((ROOT / "research/session-upgrade-20261230" / f"{strategy}.json").read_bytes())["rows"]
     rows = []
-    arms = {"full": reference(), "once": SessionIndex.rank_once}
     with dataset.open("rb") as stream:
         for i, (case, old) in enumerate(zip(ijson.items(stream, "item"), ref, strict=True)):
             if i != old["ordinal"]:
@@ -79,11 +91,12 @@ def run(dataset, output):
                     for s in case["haystack_sessions"]]
             names = ("full", "once") if i % 2 else ("once", "full")
             rows.append(dict(ordinal=i, **{
-                name: timed(arms[name], docs, case["question"], old["fusion"]["indices"], i % 25 == 0)
+                name: timed(arms[name], docs, case["question"], old[strategy]["indices"], i % 25 == 0)
                 for name in names}))
             if (i + 1) % 100 == 0:
                 print("complete", i + 1, flush=True)
-    result = dict(reference=BASE, exact_top5=len(rows), measurements=summary(rows))
+    result = dict(strategy=strategy, reference=BASE if strategy == "fusion" else "personal.json",
+                  exact_top5=len(rows), measurements=summary(rows))
     print(json.dumps(result), flush=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(dict(**result, rows=rows), separators=(",", ":")), encoding="utf8")
@@ -93,5 +106,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--strategy", choices=("fusion", "personal"), default="fusion")
     opts = parser.parse_args()
-    run(opts.dataset, opts.output)
+    run(opts.dataset, opts.output, opts.strategy)

@@ -61,6 +61,31 @@ def marker(binding,client,session,operation):
     root=Path(binding['workspace']).resolve()
     control=target(root,'.context-rail')
     key=canonical([Scope(**binding['scope']).key,client,session,binding['base_snapshot']])
+    if client == 'codex':
+        from datetime import datetime, timezone
+        from hashlib import sha256
+        # Same JSON-array key and on-disk protocol as session-marker-files.ts.
+        # The marker is a hint. The transactional receipt remains authoritative.
+        name = 'sha256-' + sha256(key.encode('utf-8')).hexdigest()
+        directory = control / 'state/codex-compaction-pending'
+        if operation == 'has' and not (directory / name).exists():
+            return {'pending': False}
+        path = target(control, Path('state/codex-compaction-pending') / name)
+        result = {}
+        if operation == 'mark':
+            directory.mkdir(parents=True, exist_ok=True)
+            try:
+                with path.open('x', encoding='ascii') as stream:
+                    stream.write(datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z'))
+            except FileExistsError:
+                pass
+        elif operation == 'take':
+            try:
+                path.unlink()
+                result['taken'] = True
+            except FileNotFoundError:
+                result['taken'] = False
+        return dict(result, pending=path.is_file())
     if operation=='has':
         from hashlib import sha256
         # The host key is always a JSON array (never SAFE_MARKER_KEY). Match

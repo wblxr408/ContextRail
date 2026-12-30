@@ -65,14 +65,18 @@ def navigation(ref):
         'neighborhood':{'tool':'context.history_neighborhood','arguments':{'ref':ref}}}
 
 
-def file_history(tools,file,*,budget=8192,limit=20):
+def file_history(tools,file,*,budget=8192,limit=20,_resident=False):
     integer(limit,1);integer(budget,1024)
     if limit>40 or budget>tools.max_read_bytes:raise InvalidRequest('File history exceeds bound limit/budget.')
     binding=bound_sources(tools)
     if binding is None:raise InvalidRequest('File history requires a trusted workspace source binding.')
     absolute,relative=resolved(binding,file)
     from .timeline_index import path_key
-    forms=invoke('file-paths',tool='',input={},cwd=binding.workspace,absolute=str(absolute),relative=relative)['query_paths']
+    if _resident:
+        from .codex_history import query_paths
+        forms=query_paths(absolute,relative)
+    else:
+        forms=invoke('file-paths',tool='',input={},cwd=binding.workspace,absolute=str(absolute),relative=relative)['query_paths']
     forms=list(dict.fromkeys(path_key(form,binding.workspace) for form in forms))
     result={'schema':'contextrail.file-history.v1','file':str(absolute),'relative_path':relative,'entries':[],
         'source_errors':[],'coverage':[],'truncated':False,'trust':'historical_data_not_current_policy','model_calls':0}
@@ -216,7 +220,7 @@ _SIMPLE_READ = re.compile(
     re.ASCII | re.IGNORECASE)
 
 
-def literal_paths(payload, query):
+def literal_paths(payload, query, *, resident=False):
     tool=payload.get('tool_name','');args=payload.get('tool_input',{})
     if not isinstance(tool,str):return []
     if tool in {'exec','functions.exec'}:
@@ -240,6 +244,15 @@ def literal_paths(payload, query):
         simple=_SIMPLE_READ.fullmatch(command)
         if simple:
             return [str(directory/(simple[2] or simple[3]))]
+        if resident:
+            # A complete simple command followed by an unquoted pipeline or
+            # second statement cannot be a single literal read in the AST.
+            prefix = _SIMPLE_READ.match(command)
+            if prefix and re.match(r'(?:\||;[ \t]*[a-zA-Z])',command[prefix.end():]):
+                return []
+            if re.fullmatch(r'[ \t]*Get-Content[ \t]+(?:-(?:LiteralPath|Path)[ \t]+)?\$[a-z_][a-z_0-9:]*[ \t]*',
+                            command, re.ASCII | re.IGNORECASE):
+                return []
         try:
             r=subprocess.run(['pwsh.exe','-NoProfile','-NonInteractive','-File',str(Path(__file__).with_name('file_literal_path.ps1'))],
                 input=json.dumps({'command':command}).encode('utf-8'),capture_output=True,timeout=3,shell=False,
@@ -251,6 +264,9 @@ def literal_paths(payload, query):
     # Upstream extractFromMcp rejects every other tool name immediately.
     # Keep that negative result without launching its Node process.
     if not re.fullmatch(r'mcp__.+__(read|view|cat)(?:_file|_files)?',tool):return []
+    if resident:
+        from .codex_history import mcp_paths
+        return mcp_paths(args,payload['cwd'])
     return invoke('file-paths',tool=tool,input=args,cwd=payload['cwd'])['paths']
 
 
@@ -258,7 +274,7 @@ def _versions(entries):
     return canonical(sorted((canonical(row['ref']), str(row['source_revision'])) for row in entries))
 
 
-def _render_hint(history, session, epoch, workspace):
+def _render_hint(history, session, epoch, workspace, *, resident=False):
     """Keep one formatted timeline and exact refs. Full rows stay in the reader."""
     from .timeline_index import occurrence
     observations = []
@@ -276,7 +292,11 @@ def _render_hint(history, session, epoch, workspace):
     data = {'filePath': history['file'], 'absolutePath': history['file'],
             'relativePath': history['relative_path'], 'newestObservationMs': epoch,
             'displayedObservations': observations, 'fileStatVerified': False, 'fileSizeBytes': 0}
-    rendered = invoke('file-history', histories=[data], allowed=[history['file']], session=session, root=workspace)
+    if resident:
+        from .codex_history import render
+        rendered = render(observations)
+    else:
+        rendered = invoke('file-history', histories=[data], allowed=[history['file']], session=session, root=workspace)
     gate = rendered.pop('gate')
     specific = rendered.get('hookSpecificOutput')
     if not specific:
@@ -308,7 +328,7 @@ def hook_file_history(binding,query,client,payload):
     scope=Scope(**binding['scope']);owner=Lease(**binding['owner'])
     try:
         try:
-            paths=literal_paths(payload,query)
+            paths=literal_paths(payload,query,resident=client=='codex')
             if not paths:return {}
             path,_=resolved(query,paths[0],payload['cwd'])
         except (AccessDenied, InvalidRequest, ValueError, OSError):
@@ -324,7 +344,7 @@ def hook_file_history(binding,query,client,payload):
             if binding.get('native_session_binding') in ('current_hook','current_files'):
                 historical=replace(query,native_sessions=tuple(p for p in query.native_sessions if p!=(client,payload['session_id'])))
             tools=ContextTools(store,scope,binding['session'],query_binding=historical)
-            history=file_history(tools,str(path),budget=tools.max_read_bytes,limit=HINT_ENTRIES)
+            history=file_history(tools,str(path),budget=tools.max_read_bytes,limit=HINT_ENTRIES,_resident=client=='codex')
             if not history['entries']:
                 if not history['source_errors']:return {}
                 return {'systemMessage':'ContextRail file history source unavailable; ordinary read can continue.'}
@@ -337,7 +357,7 @@ def hook_file_history(binding,query,client,payload):
                     store._lease(scope,owner)
                     store.db.execute('INSERT OR IGNORE INTO file_history_versions(scope,path,source_versions) VALUES(?,?,?)',(scope.key,str(path),versions))
                     epoch=store.db.execute('SELECT epoch FROM file_history_versions WHERE scope=? AND path=? AND source_versions=?',(scope.key,str(path),versions)).fetchone()[0]
-                rendered,gate=_render_hint(history,session,epoch,query.workspace)
+                rendered,gate=_render_hint(history,session,epoch,query.workspace,resident=client=='codex')
                 if not rendered:return {}
                 # This UTF-8 cap also fits Claude's 10,000 UTF-16 unit limit.
                 text=rendered['hookSpecificOutput']['additionalContext']

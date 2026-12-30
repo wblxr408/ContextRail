@@ -17,6 +17,48 @@ def turn(text, role="user", **meta):
 
 
 class SessionRanking(unittest.TestCase):
+    def test_advice_can_recover_a_personal_constraint_without_losing_the_first_four(self):
+        query = "Can you recommend a pottery studio after work for my first day?"
+        sessions = [[turn("Pottery studio " + color, "assistant")] for color in
+                    ("red", "blue", "pink", "grey", "green", "white", "yellow")]
+        history = ["I only have time after work.", "For my first day I prefer silence."]
+        sessions.append([turn(text) for text in history])
+        ranked = SessionIndex(sessions).search(query)
+        self.assertEqual(ranked, [0, 1, 2, 3, 7])
+        old = SessionIndex(sessions, strategy="fusion").search(query)
+        self.assertEqual(old, [0, 1, 2, 3, 4])
+        self.assertEqual(SessionIndex.rank_once(sessions, query, strategy="fusion"), old)
+        self.assertEqual(ranked[:4], old[:4])
+        self.assertEqual(SessionIndex.rank_once(sessions, query), ranked)
+        self.assertEqual(SessionIndex(sessions).search(query, limit=2), ranked[:2])
+        self.assertEqual(SessionIndex(sessions).search(query, limit=10), [0, 1, 2, 3, 7, 4, 5, 6])
+        for other in ([turn(text, "assistant") for text in history],
+                      [turn("Can you recommend a place?")] * 3,
+                      [turn("For my first day after work.")]):
+            with self.subTest(other=other):
+                sessions[-1] = other
+                self.assertEqual(SessionIndex(sessions).search(query), old)
+                self.assertEqual(SessionIndex.rank_once(sessions, query), old)
+
+    def test_unseen_compound_can_find_a_user_stem_but_not_an_assistant_guess(self):
+        query = "Any ideas for a handpainted birthday card after work?"
+        sessions = [[turn("Birthday card " + color, "assistant")] for color in
+                    ("red", "blue", "pink", "grey", "green", "white")]
+        sessions += [[turn("I like to draw by hand.")],
+                     [turn("I paint in watercolor."), turn("Try this card.", "assistant")]]
+        ranked = SessionIndex(sessions).search(query)
+        self.assertEqual(ranked, [0, 1, 2, 3, 7])
+        self.assertEqual(SessionIndex.rank_once(iter(sessions), query), ranked)
+        self.assertEqual(SessionIndex(sessions).search(query, limit=8), [0, 1, 2, 3, 7, 4, 5])
+        # Decomposition requires two attested parts and a user-authored stem.
+        for replacement in ([], [turn("I draw by hand.")]):
+            sessions[6] = replacement
+            if replacement:
+                sessions[7][0] = turn("I paint in watercolor.", "assistant")
+            with self.subTest(replacement=replacement):
+                self.assertEqual(SessionIndex.rank_once(sessions, query), [0, 1, 2, 3, 4])
+                self.assertEqual(SessionIndex(sessions).search(query), [0, 1, 2, 3, 4])
+
     def test_choice_does_not_lose_work_and_time_constraints_in_top_five(self):
         sessions = [[turn("I like the " + name + " pottery studio.")] for name in
                     ("red","green","big","blue","old","family")]
@@ -197,6 +239,18 @@ class HistoricalRanking(RailTest):
         self.assertEqual([hit["source_session"] for hit in hits], ["visible"] * 3)
         self.assertEqual([self.page(i, 1)[0]["ref"] for i in range(3)], [h["ref"] for h in hits])
         self.assertEqual(self.page(3, 1), [])
+
+    def test_compound_advice_preserves_event_scope_and_pagination(self):
+        self.question = "Any ideas for a handpainted birthday card after work?"
+        for day in range(5, 11):
+            self.capture(day, turn(f"Birthday card by hand, design {day}.", "assistant"))
+        target = "I paint watercolor card designs. " + "Cerulean wash and pigment. " * 20
+        self.capture(11, turn(target))
+        self.capture(12, turn("I paint a birthday card by hand."), session="other")
+        hits = self.page()
+        self.assertEqual(self.body(hits[4]), target)
+        self.assertEqual([self.page(i, 1)[0]["ref"] for i in range(5)], [h["ref"] for h in hits])
+        self.assertTrue(all(h["source_session"] == "visible" for h in hits))
 
     def test_history_order_and_exclusive_date_boundaries_are_preserved(self):
         timeline = self.page(view="timeline")

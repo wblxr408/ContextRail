@@ -86,6 +86,47 @@ def _penalties(lengths):
     return [1.2 * (.25 + .75 * length / average) for length in lengths]
 
 
+def _compounds(terms):
+    """Possible splits only. The authorized view must attest both terms."""
+    for word in terms:
+        if not (8 <= len(word) <= 32 and word.isascii() and word.isalpha()):
+            continue
+        for mid in range(4, len(word) - 3):
+            left, right = word[:mid], word[mid:]
+            if left in _FILLER or right in _FILLER:
+                continue
+            yield word, left, right
+            for ending in ("ing", "ed", "en", "n", "er", "ly"):
+                if len(right) >= 4 + len(ending) and right.endswith(ending):
+                    yield word, left, right[:-len(ending)]
+
+
+class TurnCounts:
+    """Frequency tables for one batch of overlapping, already visible turns.
+
+    Text alone determines token counts. Speaker, document positions, support
+    masks and scores must be recomputed for each separately filtered view.
+    """
+    def __init__(self):
+        self._counts = {}
+        self._terms = {}
+        self._chars_left = 262144
+        self._terms_left = 24576
+
+    def count(self, text, plurals):
+        if not isinstance(text, str):
+            raise InvalidRequest("Session queries and turn content must be text.")
+        if text in self._counts:
+            return self._counts[text]
+        counts = Counter(_tokens(text, plurals=plurals))
+        if len(text) <= self._chars_left and len(counts) <= self._terms_left and len(self._counts) < 256:
+            # Intern only within the authorized batch, never at process scope.
+            self._counts[text] = {self._terms.setdefault(word, word): count for word, count in counts.items()}
+            self._chars_left -= len(text)
+            self._terms_left -= len(counts)
+        return counts
+
+
 class SessionIndex:
     """BM25 with role weighting and a bonus for coverage within one turn.
 
@@ -93,15 +134,17 @@ class SessionIndex:
     of relevance. Metadata and model judgements are deliberately not indexed.
     """
 
-    def __init__(self, sessions, *, strategy="fusion"):
-        if strategy not in ("fusion", "topic", "role"):
+    def __init__(self, sessions, *, strategy="personal"):
+        if strategy not in ("personal", "fusion", "topic", "role"):
             raise InvalidRequest("Unknown session ranking strategy.")
-        self._fusion = strategy == "fusion"
+        self._personal = strategy == "personal"
+        self._multi_user = False
+        self._fusion = self._personal or strategy == "fusion"
         self._topic = strategy != "role"
-        lengths = []
+        lengths, user_lengths = [], []
         self._postings = defaultdict(bytearray)
         for document, turns in enumerate(sessions):
-            length = 0
+            length = user_length = 0
             for i, turn in enumerate(turns):
                 if not isinstance(turn, dict) or not isinstance(turn.get("role"), str):
                     raise InvalidRequest("Each turn needs a role and text content.")
@@ -109,12 +152,19 @@ class SessionIndex:
                 # retaining copies of message text or per-posting role strings.
                 position = i + 1 if turn["role"] == "user" else -(i + 1)
                 counts = Counter(_tokens(turn.get("content"), normalize=self._topic))
+                if self._personal and position > 0:
+                    if user_length and counts:
+                        self._multi_user = True
+                    user_length += sum(counts.values())
                 for term, count in counts.items():
                     if not self._topic or term not in _FILLER:
                         length += count
                     self._postings[term].extend(_POSTING.pack(document, position, count))
             lengths.append(length)
+            if self._personal:
+                user_lengths.append(user_length)
         self._penalty = _penalties(lengths)
+        self._user_penalty = _penalties(user_lengths)
         # Terms with identical document sets have identical IDF and support.
         # A single mask per group avoids storing a second copy of the corpus.
         # Bound mask size on arbitrarily large views. In small views there
@@ -131,28 +181,49 @@ class SessionIndex:
                     self._groups[mask] += 1
 
     @classmethod
-    def rank_once(cls, sessions, question: str, *, limit: int = 5) -> list[int]:
+    def rank_once(cls, sessions, question: str, *, limit: int = 5, turn_counts=None,
+                  strategy="personal") -> list[int]:
         """Rank one authorized view without retaining a reusable index."""
         integer(limit)
+        if strategy == "role":
+            # The legacy literal strategy predates normalized turn counts.
+            return cls(sessions, strategy=strategy).search(question, limit=limit)
+        index = cls((), strategy=strategy)
         raw = set(_tokens(question, normalize=True))
-        index = cls(())
+        terms = raw - _FILLER
+        personal = bool(index._personal and terms and 2 * len(terms) <= len(raw) <= 64
+                        and _ADVICE.search(question))
+        wanted = raw
+        if personal:
+            wanted = raw | {part for _, left, right in _compounds(terms) for part in (left, right)}
         plurals = _PluralMap()
-        lengths = []
+        lengths, user_lengths = [], []
         # Keep exact speaker, turn and frequency for both the subject and
         # literal question. Other words need only session-level membership.
         masks = {} if not hasattr(sessions, "__len__") or 12 <= len(sessions) <= 256 else None
         for doc, turns in enumerate(sessions):
             counts = Counter()
+            user_length = 0
             for i, turn in enumerate(turns):
                 if not isinstance(turn, dict) or not isinstance(turn.get("role"), str):
                     raise InvalidRequest("Each turn needs a role and text content.")
                 position = i + 1 if turn["role"] == "user" else -(i + 1)
-                words = _tokens(turn.get("content"), plurals=plurals)
-                if not isinstance(words, list):
-                    words = list(words)
-                counts.update(words)
-                for term, n in Counter(word for word in words if word in raw).items():
-                    index._postings[term].extend(_POSTING.pack(doc, position, n))
+                text = turn.get("content")
+                current = turn_counts.count(text, plurals) if turn_counts is not None else Counter(_tokens(text, plurals=plurals))
+                if personal and position > 0:
+                    if user_length and current:
+                        index._multi_user = True
+                    user_length += sum(current.values())
+                # The common one-message view can use the frequency table as
+                # is. A multi-turn document must never mutate a shared table.
+                if i == 0:
+                    counts = current
+                else:
+                    if i == 1 and turn_counts is not None:
+                        counts = Counter(counts)
+                    counts.update(current)
+                for term in current.keys() & wanted:
+                    index._postings[term].extend(_POSTING.pack(doc, position, current[term]))
             if doc == 256:
                 masks = None
             bit = 1 << doc if masks is not None else 0
@@ -163,7 +234,10 @@ class SessionIndex:
                     if masks is not None:
                         masks[term] = masks.get(term, 0) | bit
             lengths.append(length)
+            if personal:
+                user_lengths.append(user_length)
         index._penalty = _penalties(lengths)
+        index._user_penalty = _penalties(user_lengths)
         if masks and 12 <= len(lengths) <= 256:
             index._groups.update(mask for mask in masks.values() if 2 <= mask.bit_count() < len(lengths) // 4)
         return index.search(question, limit=limit)
@@ -197,34 +271,91 @@ class SessionIndex:
             self._support(scores, excluded)
         ranking = sorted(scores, key=lambda doc: (-scores[doc], doc))
         # For advice, apparent filler can be a constraint ("after work").
-        # Fuse only direct subject matches. Never vary the order with page size.
+        # Fuse direct subject matches. Never vary the order with page size.
         if self._fusion and len(ranking)>2 and len(terms)*2<=len(raw) and _ADVICE.search(question):
-            literal, _ = self._score(raw)
+            personal = self._personal and len(ranking) >= 5 and len(raw) <= 64
+            user_posts = {} if personal and self._multi_user else None
+            literal, _ = self._score(raw, collect=user_posts)
             second = sorted(ranking, key=lambda d: (-literal[d], d))
             score = {d: 1/(60+i) for i,d in enumerate(second,1)}
             for i,d in enumerate(ranking,1):
                 score[d] += 1/(60+i)
             ranking[1:] = sorted(ranking[1:], key=score.get, reverse=True)
+            if personal:
+                self._personal_evidence(ranking, terms, user_posts)
         return ranking[:limit]
 
-    def _score(self, terms):
+    def _personal_evidence(self, ranking, terms, user_posts):
+        """Reserve at most fifth place for an independently supported user cue."""
+        present = self._postings
+        stems = {right for word, left, right in _compounds(terms)
+                 if word not in present and left in present and right in present}
+        # A split can improve an existing topical result only. A generic
+        # substring or an assistant response alone cannot add a new source.
+        if stems:
+            matches = {doc for stem in stems for doc, pos, _ in _POSTING.iter_unpack(present[stem]) if pos > 0}
+            if len(matches) == 1 and next(iter(matches)) in ranking:
+                doc = matches.pop()
+                if doc not in ranking[:5]:
+                    ranking.remove(doc)
+                    ranking.insert(4, doc)
+                return
+        # Single messages cannot attest independent constraints across turns.
+        if not user_posts:
+            return
+        # Repeating the same boilerplate must not count twice. At least two
+        # rare words must occur, with no one turn containing all of them.
+        shared = {}
+        for term, posts in user_posts.items():
+            if len(term) < 4:
+                continue
+            found = defaultdict(set)
+            for doc, pos, _ in posts:
+                found[doc].add(pos)
+            if 4 * len(found) <= len(self._user_penalty):
+                for doc, turns in found.items():
+                    if doc in shared:
+                        shared[doc].intersection_update(turns)
+                    else:
+                        shared[doc] = turns
+        evidence = {d for d, turns in shared.items() if not turns}
+        if not evidence:
+            return
+        scores, _ = self._score(user_posts, users=True)
+        for doc in sorted(scores, key=lambda d: (-scores[d], d))[:2]:
+            if doc in ranking[:4]:
+                continue
+            if doc not in evidence:
+                continue
+            if doc in ranking:
+                ranking.remove(doc)
+            ranking.insert(4, doc)
+            return
+
+    def _score(self, terms, *, collect=None, users=False):
         scores = defaultdict(float)
-        coverage = defaultdict(Counter)
+        coverage = defaultdict(dict)
         excluded = Counter()
+        penalties = self._user_penalty if users else self._penalty
         for term in sorted(terms):
-            postings = self._postings.get(term)
+            postings = terms[term] if users else self._postings.get(term)
             if not postings:
                 continue
             frequencies = defaultdict(int)
-            for doc, position, count in _POSTING.iter_unpack(postings):
+            if collect is not None:
+                collect[term] = []
+            for doc, position, count in postings if users else _POSTING.iter_unpack(postings):
+                if collect is not None and position > 0:
+                    collect[term].append((doc, position, count))
                 frequencies[doc] += count * (3 if position > 0 else 1)
-            idf = math.log((len(self._penalty) + 1) / (len(frequencies) + .5))
-            if self._groups and term not in _FILLER:
+            idf = math.log((len(penalties) + 1) / (len(frequencies) + .5))
+            if not users and self._groups and term not in _FILLER:
                 excluded[sum(1 << doc for doc in frequencies)] += 1
-            for doc, position, _ in _POSTING.iter_unpack(postings):
-                coverage[doc][position] += idf if position > 0 else .5 * idf
+            for doc, position, _ in postings if users else _POSTING.iter_unpack(postings):
+                turns = coverage[doc]
+                turns[position] = turns.get(position, 0) + (idf if position > 0 else .5 * idf)
             for doc, frequency in frequencies.items():
-                scores[doc] += idf * frequency * 2.2 / (frequency + self._penalty[doc])
+                scores[doc] += idf * frequency * 2.2 / (frequency + penalties[doc])
         for doc in scores:
             scores[doc] += max(coverage[doc].values())
         return scores, excluded

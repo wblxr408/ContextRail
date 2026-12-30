@@ -1,5 +1,6 @@
 """Trusted source bindings and existing-memory adapters. No new service."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from heapq import heappush, heappushpop
 import importlib.util
 import json
 import math
@@ -172,10 +173,14 @@ def connect_events(binding,deadline):
 
 
 def event_selection(binding):
+    # Keep the composite key in each arm. Factoring out workspace lets SQLite
+    # scan every session in the workspace even for a tiny authorized subset.
+    workspace = workspace_key(binding.workspace)
     clauses=[];args=[]
     for client,session in binding.native_sessions:
-        clauses.append('(n.client=? AND n.native_session=?)');args.extend((client,session))
-    return 'n.workspace=? AND ('+' OR '.join(clauses)+')',[workspace_key(binding.workspace),*args]
+        clauses.append('(n.workspace=? AND n.client=? AND n.native_session=?)')
+        args.extend((workspace, client, session))
+    return ('('+' OR '.join(clauses)+')' if clauses else '0'),args
 
 
 def event_revision(db,binding):
@@ -184,23 +189,34 @@ def event_revision(db,binding):
     return tuple(row)
 
 
-def _rank_dialogue(rows, query):
+def _event_rows(db, binding, selected, columns):
+    where, args = event_selection(binding)
+    ids = [seq for _, seq, _ in selected]
+    sql = f"""SELECT n.sequence,{columns}
+              FROM normalized_events n JOIN source_events s ON s.id=n.event_id
+              WHERE n.sequence IN ({','.join('?' for _ in ids)}) AND {where}"""
+    return db.execute(sql, [*ids, *args])
+
+
+def _rank_dialogue(db, binding, rows, query, turn_counts):
     """Rerank already matched message bodies, preserving other events' positions."""
     from .session_retrieval import SessionIndex
 
-    positions = []
-    messages = []
-    for index, row in enumerate(rows):
-        if row["event_type"] not in ("user.message", "assistant.message", "assistant.final"):
+    columns = """n.role,CASE WHEN n.event_type IN ('user.message','assistant.message','assistant.final')
+                 THEN s.content END AS body"""
+    by_seq = {}
+    for seq, role, body in _event_rows(db, binding, rows, columns):
+        if body is None:
             continue
-        content = json.loads(row["content"])["final"]
+        content = json.loads(body)["final"]
         if not isinstance(content, dict) or not isinstance(content.get("text"), str):
             continue
-        positions.append(index)
-        messages.append([{"role": row["role"], "content": content["text"]}])
-    if len(messages) < 2:
+        by_seq[seq] = [{"role": role, "content": content["text"]}]
+    if len(by_seq) < 2:
         return False
-    ranked = SessionIndex.rank_once(messages, query, limit=len(messages))
+    positions = [i for i, (_, seq, _) in enumerate(rows) if seq in by_seq]
+    messages = [by_seq[rows[i][1]] for i in positions]
+    ranked = SessionIndex.rank_once(messages, query, limit=len(messages), turn_counts=turn_counts)
     if not ranked:
         return False
     # SQL also matches substrings and JSON fields. Retain those candidates
@@ -212,40 +228,98 @@ def _rank_dialogue(rows, query):
     return True
 
 
-def events_search(db,binding,query,limit,offset,view,since=None,until=None):
-    where,args=event_selection(binding)
-    terms=[term for term in _terms(query) if len(term.encode("utf-8"))<=512][:16]
-    if not terms:raise SourceFailure('unsupported_query_terms')
-    # The deadline progress handler bounds scanning old, already processed bodies.
-    # No second FTS index/store is introduced for this read facade.
-    db.create_function('rail_fold',1,lambda text:str(text or '').casefold())
-    body="rail_fold(json_extract(s.content,'$.final'))"
-    score='+'.join('(instr('+body+',?)>0)' for _ in terms)
-    joins=' FROM normalized_events n JOIN source_events s ON s.id=n.event_id WHERE '+where+' AND length(s.content)<=4194304 AND ('+' OR '.join('instr('+body+',?)>0' for _ in terms)+')'
-    filtered=[*args,*terms]
-    for value,op in ((since,'>='),(until,'<')):
-        if value is not None:joins+=' AND julianday(json_extract(n.metadata,\'$.occurred_at\'))'+op+'julianday(?)';filtered.append(value)
-    # Only the relevance view can reorder messages. Bound both candidate count
-    # and cumulative bytes before fetching any additional bodies. Always reorder
-    # the same complete set before pagination, never an offset-dependent page.
+@dataclass
+class _EventMatches:
+    terms: tuple
+    best: list = field(default_factory=list)
+    total: int = 0
+    size: int = 0
+
+    def rerank(self, view):
+        return view == 'relevance' and 2 <= self.total <= 256 and self.size <= 1_048_576
+
+
+@dataclass
+class _EventBatch:
+    matches: dict
+    oversized: int = 0
+    turn_counts: object = None
+
+
+def event_candidates(db, binding, queries, limit, offset, view, since=None, until=None, expired=None):
+    """Scan the authorized snapshot once. Keep only bounded numeric keys per query."""
+    matches = {q: _EventMatches(tuple(t for t in _terms(q) if len(t.encode('utf-8')) <= 512)[:16])
+               for q in queries}
+    active = [item for item in matches.values() if item.terms]
+    if not active:
+        return _EventBatch(matches)
+    where, args = event_selection(binding)
     relevance = view == 'relevance'
-    size = ',sum(length(CAST(s.content AS BLOB))+length(CAST(n.metadata AS BLOB)))' if relevance else ''
-    counts = db.execute('SELECT count(*)'+size+joins,filtered).fetchone()
-    total = counts[0]
-    rerank = relevance and 2 <= total <= 256 and counts[1] <= 1_048_576
-    ordering='julianday(json_extract(n.metadata,\'$.occurred_at\')) IS NULL,julianday(json_extract(n.metadata,\'$.occurred_at\')),n.sequence'
-    if relevance:ordering='matched DESC,n.sequence DESC'
-    page = (total, 0) if rerank else (limit, offset)
-    rows=db.execute('SELECT n.event_id,n.metadata,n.role,n.event_type,s.content,('+score+') AS matched'+joins+' ORDER BY '+ordering+' LIMIT ? OFFSET ?',(*terms,*filtered,*page)).fetchall()
+    capacity = max(offset + limit, 256 if relevance else 0)
+    dated = since is not None or until is not None
+    low, high = db.execute('SELECT julianday(?), julianday(?)', (since, until)).fetchone()
+    stamp = "julianday(json_extract(n.metadata,'$.occurred_at'))" if dated or not relevance else 'NULL'
+    size = 'length(CAST(s.content AS BLOB))+length(CAST(n.metadata AS BLOB))' if relevance else '0'
+    # Retain SQLite's JSON representation (including field names), Julian time
+    # comparisons and character limit. Never parse an excluded oversized body.
+    rows = db.execute(f"""SELECT n.sequence, {stamp}, {size}, length(s.content)>4194304,
+                          CASE WHEN length(s.content)<=4194304 THEN json_extract(s.content,'$.final') END
+                          FROM normalized_events n JOIN source_events s ON s.id=n.event_id WHERE {where}""", args)
+    oversized = 0
+    for seq, at, nbytes, excluded, body in rows:
+        if expired and expired():
+            raise SourceFailure('deadline_exceeded')
+        if excluded:
+            oversized += 1
+            continue
+        if dated and (at is None or (since is not None and (low is None or at < low))
+                      or (until is not None and (high is None or at >= high))):
+            continue
+        folded = str(body or '').casefold()
+        for item in active:
+            score = sum(term in folded for term in item.terms)
+            if not score:
+                continue
+            item.total += 1
+            item.size += nbytes
+            # Highest key wins. Dates sort earliest first, with missing times last.
+            key = (score, seq) if relevance else (at is not None, -(at or 0), -seq)
+            push = heappush if len(item.best) < capacity else heappushpop
+            push(item.best, (key, seq, score))
+    batch = _EventBatch(matches, oversized)
+    if sum(item.rerank(view) for item in active) > 1:
+        from .session_retrieval import TurnCounts
+        batch.turn_counts = TurnCounts()
+    return batch
+
+
+def events_search(db,binding,query,limit,offset,view,since=None,until=None,*,batch=None):
+    if batch is None:
+        batch = event_candidates(db, binding, [query], limit, offset, view, since, until)
+    oversized = batch.oversized
+    item = batch.matches[query]
+    terms, total = item.terms, item.total
+    if not terms:
+        raise SourceFailure('unsupported_query_terms')
+    # Only fetch full event records for the page, after any bounded rerank.
+    # The caller holds one read transaction across selection and page hydration.
+    relevance = view == 'relevance'
+    rerank = item.rerank(view)
+    selected = sorted(item.best, reverse=True)
     ranking = 'matched_lexical_terms' if relevance else 'matching_events_by_occurrence'
-    if rerank:
-        if _rank_dialogue(rows, query):
-            ranking = 'matched_lexical_terms_with_message_reranking'
-        rows = rows[offset:offset+limit]
+    if rerank and _rank_dialogue(db, binding, selected, query, batch.turn_counts):
+        ranking = 'matched_lexical_terms_with_message_reranking'
+    selected = selected[offset:offset+limit]
+    rows = []
+    if selected:
+        records = {r['sequence']:r for r in _event_rows(db,binding,selected,'n.metadata,s.content')}
+        rows = [dict(records[seq], matched=score) for _, seq, score in selected]
     hits=[]
     for row in rows:
         event=json.loads(row['metadata']);content=json.loads(row['content'])['final']
-        text=canonical(content);position=min((text.casefold().find(t) for t in terms if t in text.casefold()),default=0)
+        text=canonical(content)
+        folded=text.casefold()
+        position=min((p for term in terms if (p:=folded.find(term))>=0),default=0)
         preview=text[max(0,position-100):position+420]
         hits.append({'origin':'events','id':event['id'],'title':event['event_type'],'preview':preview,'preview_truncated':len(text)>len(preview),
             'task':None,'source_session':event['native_session'],'client':event['client'],
@@ -253,7 +327,6 @@ def events_search(db,binding,query,limit,offset,view,since=None,until=None):
             'time':{'occurred_at':event.get('occurred_at'),'state':event.get('source_time_state','missing'),'basis':'native_event'},
             'ref':{'reader':'memory.stream_get','workspace':binding.workspace,'client':event['client'],'native_session':event['native_session'],'event_id':event['id']},
             'current_task_membership':False,'evidence_role':'historical_event','source_score':row['matched']})
-    oversized=db.execute('SELECT count(*) FROM normalized_events n JOIN source_events s ON s.id=n.event_id WHERE '+where+' AND length(s.content)>4194304',args).fetchone()[0]
     return hits,total,{'scope':'bound_workspace_and_exact_sessions','oversized_excluded':oversized,'complete':oversized==0,'ranking':ranking}
 
 

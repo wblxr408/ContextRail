@@ -1,8 +1,26 @@
 # 会话来源检索复测
 
-最终默认策略在 470 个有答案问题上的来源召回率为 **95.06%**。30 道偏好题的前五命中由词法 26 题、原角色 23 题提高到 **28 题**。逐题比较，两个基线此前能命中的偏好题都保住了。还有两题没有找到正确来源。偏好子集单独比较的样本仍不足，不能宣称显著。
+当前默认 `strategy="personal"` 在 470 个有答案问题上的来源召回率为 **95.49%**，偏好题的前五命中为 **30/30**。该轮检查过原先两道遗漏，属于事后修复和回归验证。还没有独立数据支持泛化或显著提升的结论。
 
-## 最终默认与统计边界
+## 当前默认与上一版的逐题复测
+
+此前有一题的正确来源完全没有命中主题词。另一题的原文使用不同词形，排在第 18 位。直接增加主题候选数无法同时找回两者。新版沿用原来的建议类问句过滤条件，最多处理 64 个不同词。原先已有五项候选时，保留前四位，最多调整第五位。
+
+- 对未登录的英语复合词，仅尝试可见会话同时出现过的两部分。后半词干必须由唯一一个会话中的用户说出，且该会话已在主题候选中。助手单独提到的词干无法补位。
+- 否则按完整问句只统计用户发言的长度、词频和同轮覆盖，查看最强的两个匹配。补位要求至少两个不同的稀有词分布在不同发言，且没有一条发言包含全部稀有词。每个稀有词至少四个字符，在不超过四分之一的会话中由用户说出。重复同一句套话不会形成两条独立线索。
+- 索引不接收类别、答案、编号、时间或证据标签。单次查询复用分词，索引复用时从完整问句的倒排扫描中保留本次查询的用户匹配。原生单消息事件仍按原范围筛选，单条消息不能通过多轮条件。会话基准没有测量真实问答质量。
+
+[逐题数据](personal.json)对照保留的 `strategy="fusion"`。500 题中 8 题的顺序或候选变化，全部保留前四名。零起算的 134 和 142 题各增加一个正确来源。原有正确来源连同前五以外的已命中来源，均未降位。完整索引与单次查询的全排名逐题相同。95.06% 提高至 95.49%，首位召回保持 58.92%，全部来源命中从 424 升至 426。30 个无答案问题仍有 29 个返回候选，不能据此判断拒答能力。
+
+本机轮换执行三个分支，计时不含数据集解析和读取原文。下表为毫秒，中位数 / P95。新版完整索引查询的 P95 仍多用约 0.61 毫秒。单次查询只保留这次需要的倒排项，其全部返回位置与当前完整索引相同。这些数字只比较本轮测量，不代表客户端的端到端时延。
+
+| 路径 | 建索引并查询 | 已建索引查询 |
+| --- | ---: | ---: |
+| 上一版融合 | 95.55 / 118.05 | 1.169 / 2.574 |
+| 当前完整索引 | 96.99 / 119.56 | 1.246 / 3.185 |
+| 当前单次查询 | 78.51 / 97.88 | 不复用索引 |
+
+## 上一版融合策略与统计边界
 
 第一阶段按[预定协议](protocol.md)冻结主题排序，在内部留出的 354 道有答案题上达到 93.87%，相对两个历史基线的提升均显著。该阶段用 `strategy="topic"` 复现。下方主实验和资源表均指这一阶段。
 
@@ -86,13 +104,16 @@ Recall@k 先算每题正确来源的找回比例，再对有答案题平均。�
 
 没有足够证据声称内存显著下降。历史词法在已准备好的 Store 中单查中位数为 6.06 毫秒，未计入入库成本，不能将其与建索引并查询等同。这里的时延不包含宿主进程启动，也不代表 Hook 端到端时间。
 
-使用现有带 ijson 的 Python 环境，从仓库根目录执行。第二条复核冻结版逐题前五，第三条复测最终默认。
+使用现有带 ijson 的 Python 环境，从仓库根目录执行。第三条复测历史融合策略，第四条将当前策略与该历史记录逐题对齐。冷查询的两种模式各自核对本策略的归档前五名次。
 
 ```powershell
 python tests/measure_session_upgrade.py $dataset --output primary-local.json
 python tests/measure_session_upgrade.py $dataset --sensitivity --output exploratory-local.json
 python tests/measure_qualifier_fusion.py $dataset fusion-local.json
-python -m unittest tests.test_session_retrieval tests.test_query_stage tests.test_integrated_query tests.test_query_delivery tests.test_query_selection
+python tests/measure_personal_retrieval.py $dataset --output personal-local.json
+python tests/measure_session_cold.py $dataset --strategy fusion --output cold-fusion.json
+python tests/measure_session_cold.py $dataset --strategy personal --output cold-personal.json
+python -m unittest tests.test_session_retrieval tests.test_event_query_cost tests.test_query_stage tests.test_integrated_query tests.test_query_delivery tests.test_query_selection
 ```
 
 [主结果](results.json)、[直接补位](sensitivity.json)与[最终融合](fusion.json)仅保存匿名候选位置和统计。45 项功能回归通过，覆盖真实的 context.query、stdio MCP、时间线、分页、日期边界、工具事件、超限回退、受限来源回读、中文、角色权重和空查询结果。

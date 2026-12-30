@@ -1,5 +1,7 @@
 """Explicitly bound task adapter for a trusted, already running Bridge."""
+from contextvars import ContextVar
 from pathlib import Path
+from threading import get_ident
 import json
 import sqlite3
 import sys
@@ -8,6 +10,22 @@ from .errors import AccessDenied, Unavailable
 from .native_clients import (MemoryHookResult, delivered_memory_receipt, host_hook,
                              read_registry)
 from .native_assistance import acknowledge_return
+
+
+# Only a negative decision may cross this in-process boundary. The Bridge can
+# still consult other registries and never receives permission to read a task.
+_personal_turn = ContextVar('rail_personal_turn', default=None)
+
+
+def _turn_key(registry, client, event):
+    return (get_ident(), str(registry), client, event.get('hook_event_name'), event.get('cwd'),
+            event.get('session_id'), event.get('turn_id'), event.get('agent_id'))
+
+
+def unbound_personal_turn(registry, event):
+    """True only inside the synchronous fetch for this unbound Codex turn."""
+    active = _personal_turn.get()
+    return bool(active and active['key'] == _turn_key(registry, event.get('_native_hook_client'), event))
 
 
 def _offline_window(path, client, payload, home, name):
@@ -125,7 +143,18 @@ class Resident:
     def personal(self, client, payload):
         if not self.replaces_bridge or payload.get('agent_id') not in (None,payload['session_id']):
             return {}
-        return self.prepare(dict(payload, _native_hook_client=client))[0]
+        event = dict(payload, _native_hook_client=client)
+        if client != 'codex' or event.get('hook_event_name') != 'UserPromptSubmit':
+            return self.prepare(event)[0]
+        # host_hook already found no task binding for this turn. Suppress
+        # only the optional re-read of the very same registry during prepare.
+        active = {'key': _turn_key(self.path, client, event)}
+        token = _personal_turn.set(active)
+        try:
+            return self.prepare(event)[0]
+        finally:
+            active.clear()  # A copied context must not outlive the fetch.
+            _personal_turn.reset(token)
 
 
 def dispatch(route, home, payload, prepare):

@@ -13,7 +13,7 @@ from uuid import uuid4
 from .errors import AccessDenied,BudgetExceeded,InvalidRequest,RailError,StaleSnapshot,Unavailable
 from .models import canonical,digest,identifier,unicode_text
 from .project_lifecycle import INACTIVE, lifecycle_cache_token
-from .query_sources import QueryBinding,QueryControl,SourceFailure,ExistingMemory,connect_events,event_revision,events_search
+from .query_sources import QueryBinding,QueryControl,SourceFailure,ExistingMemory,connect_events,event_revision,event_candidates,events_search
 from ._vendor.context_mode_unified import merge_sources
 
 BASE_SOURCES=('task','events','memory')
@@ -368,6 +368,11 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                 return
             if source=='events':
                 db=connect_events(binding,min(deadline,time.monotonic()+4));revision=event_revision(db,binding)
+                event_cache = {} if refresh else {
+                    text: state.get((source,canonical(revision),text,options,True)) for text in unique
+                }
+                pending = [text for text in unique if event_cache.get(text) is None]
+                batch = None
             elif source=='memory':
                 memory=ExistingMemory(binding,control);revision=memory.revision(deadline)
             elif source in {'documents','native_memory'}:
@@ -381,7 +386,10 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                     break
                 adaptive_allowed=source!='memory' or adaptive_left>0
                 key=(source,canonical(revision),text,options,adaptive_allowed)
-                cached=None if refresh or full or (materials is not None and not materials.complete) else state.get(key)
+                if source=='events':
+                    cached=event_cache.get(text)
+                else:
+                    cached=None if refresh or full or (materials is not None and not materials.complete) else state.get(key)
                 if cached is not None:
                     cached['revision_checked_at']=time.time();publish(source,text,cached);continue
                 try:
@@ -390,8 +398,12 @@ def query_steps(tools,*,queries,view='relevance',limits=None,offsets=None,budget
                         hits,total,coverage=task_search(task_tools,text,limits[source],offsets[source],source_bytes)
                         stable=task_revision(task_tools)==revision
                     elif source=='events':
-                        db.set_progress_handler(lambda:int(control.expired() or time.monotonic()>source_deadline),1000)
-                        hits,total,coverage=events_search(db,binding,text,limits[source],offsets[source],view,since,until)
+                        if batch is None:
+                            def expired():
+                                return control.expired() or time.monotonic()>source_deadline
+                            db.set_progress_handler(expired,1000)
+                            batch=event_candidates(db,binding,pending,limits[source],offsets[source],view,since,until,expired)
+                        hits,total,coverage=events_search(db,binding,text,limits[source],offsets[source],view,batch=batch)
                         stable=True
                     elif materials is not None:
                         hits,total,coverage=materials.search(text,limits[source],offsets[source],source_deadline)
