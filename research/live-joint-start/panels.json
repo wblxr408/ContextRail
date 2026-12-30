@@ -1,0 +1,318 @@
+{
+ "release": {
+  "codex": {
+   "native": {
+    "request_ms": {
+     "statistic": -2.3485412261396443,
+     "raw_p": 0.0009765625,
+     "adjusted_p": 0.0283203125,
+     "significant": true
+    },
+    "wall_ms": {
+     "statistic": -1.0592828612510823,
+     "raw_p": 0.322265625,
+     "adjusted_p": 0.6474609375,
+     "significant": false
+    },
+    "cpu_ms": {
+     "statistic": -3.1683205183960377,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.0009765625,
+     "significant": true
+    },
+    "combined_cpu_ms": {
+     "statistic": -2.7556759606310752,
+     "raw_p": 0.0009765625,
+     "adjusted_p": 0.0078125,
+     "significant": true
+    },
+    "peak_commit_mib": {
+     "statistic": -3.2136627548107546,
+     "raw_p": 0.0009765625,
+     "adjusted_p": 0.0009765625,
+     "significant": true
+    },
+    "processes": {
+     "statistic": -3.4256898478520723,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    }
+   },
+   "split": {
+    "request_ms": {
+     "statistic": -1.2317122737420503,
+     "raw_p": 0.2216796875,
+     "adjusted_p": 0.57177734375,
+     "significant": false
+    },
+    "wall_ms": {
+     "statistic": -1.1649942943726135,
+     "raw_p": 0.10546875,
+     "adjusted_p": 0.646484375,
+     "significant": false
+    },
+    "cpu_ms": {
+     "statistic": 1.2812121817053022,
+     "raw_p": 0.2138671875,
+     "adjusted_p": 0.5302734375,
+     "significant": false
+    },
+    "combined_cpu_ms": {
+     "statistic": 1.3352060214128847,
+     "raw_p": 0.193359375,
+     "adjusted_p": 0.47998046875,
+     "significant": false
+    },
+    "peak_commit_mib": {
+     "statistic": 2.6786768518083055,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00927734375,
+     "significant": true
+    },
+    "processes": {
+     "statistic": 3.4641016151377544,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    }
+   }
+  },
+  "claude": {
+   "native": {
+    "request_ms": {
+     "statistic": -1.0417642357338162,
+     "raw_p": 0.3212890625,
+     "adjusted_p": 0.78857421875,
+     "significant": false
+    },
+    "wall_ms": {
+     "statistic": -0.9899442830646022,
+     "raw_p": 0.341796875,
+     "adjusted_p": 0.8125,
+     "significant": false
+    },
+    "cpu_ms": {
+     "statistic": 1.3523225260618463,
+     "raw_p": 0.1904296875,
+     "adjusted_p": 0.54248046875,
+     "significant": false
+    },
+    "combined_cpu_ms": {
+     "statistic": -0.6174819379871982,
+     "raw_p": 0.580078125,
+     "adjusted_p": 0.9501953125,
+     "significant": false
+    },
+    "peak_commit_mib": {
+     "statistic": 2.010764111030188,
+     "raw_p": 0.03173828125,
+     "adjusted_p": 0.13134765625,
+     "significant": false
+    },
+    "processes": {
+     "statistic": -3.464101615137755,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    }
+   },
+   "split": {
+    "request_ms": {
+     "statistic": 0.8093622590517174,
+     "raw_p": 0.4267578125,
+     "adjusted_p": 0.8828125,
+     "significant": false
+    },
+    "wall_ms": {
+     "statistic": 0.7888345959545581,
+     "raw_p": 0.4404296875,
+     "adjusted_p": 0.89111328125,
+     "significant": false
+    },
+    "cpu_ms": {
+     "statistic": 1.8563941324553714,
+     "raw_p": 0.06298828125,
+     "adjusted_p": 0.21044921875,
+     "significant": false
+    },
+    "combined_cpu_ms": {
+     "statistic": 1.7288538359972445,
+     "raw_p": 0.08056640625,
+     "adjusted_p": 0.34326171875,
+     "significant": false
+    },
+    "peak_commit_mib": {
+     "statistic": 0.34947435484428746,
+     "raw_p": 0.73193359375,
+     "adjusted_p": 0.99609375,
+     "significant": false
+    },
+    "processes": {
+     "statistic": 3.464101615137755,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    }
+   }
+  }
+ },
+ "active": {
+  "codex": {
+   "native": {
+    "request_ms": {
+     "statistic": -3.1094262962271997,
+     "raw_p": 0.0009765625,
+     "adjusted_p": 0.00146484375,
+     "significant": true
+    },
+    "wall_ms": {
+     "statistic": 0.6696762258076953,
+     "raw_p": 0.5234375,
+     "adjusted_p": 0.86669921875,
+     "significant": false
+    },
+    "cpu_ms": {
+     "statistic": -3.299114050791797,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.0009765625,
+     "significant": true
+    },
+    "combined_cpu_ms": {
+     "statistic": -3.080223013937203,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.001953125,
+     "significant": true
+    },
+    "peak_commit_mib": {
+     "statistic": -3.2610997784959146,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.0009765625,
+     "significant": true
+    },
+    "processes": {
+     "statistic": -3.415062313107865,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    }
+   },
+   "split": {
+    "request_ms": {
+     "statistic": 2.1292658458329052,
+     "raw_p": 0.01904296875,
+     "adjusted_p": 0.09228515625,
+     "significant": false
+    },
+    "wall_ms": {
+     "statistic": -0.03011600215043432,
+     "raw_p": 0.98046875,
+     "adjusted_p": 1.0,
+     "significant": false
+    },
+    "cpu_ms": {
+     "statistic": 3.321364741832793,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    },
+    "combined_cpu_ms": {
+     "statistic": 2.8744346013333133,
+     "raw_p": 0.0009765625,
+     "adjusted_p": 0.00634765625,
+     "significant": true
+    },
+    "peak_commit_mib": {
+     "statistic": 2.926920063758232,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.0009765625,
+     "significant": true
+    },
+    "processes": {
+     "statistic": 3.4641016151377544,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    }
+   }
+  },
+  "claude": {
+   "native": {
+    "request_ms": {
+     "statistic": -3.1862416182941735,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    },
+    "wall_ms": {
+     "statistic": -3.1792966866008676,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    },
+    "cpu_ms": {
+     "statistic": -1.1986531584496927,
+     "raw_p": 0.25537109375,
+     "adjusted_p": 0.59765625,
+     "significant": false
+    },
+    "combined_cpu_ms": {
+     "statistic": -1.7720414828113729,
+     "raw_p": 0.0791015625,
+     "adjusted_p": 0.2275390625,
+     "significant": false
+    },
+    "peak_commit_mib": {
+     "statistic": -0.25471417879663627,
+     "raw_p": 0.80908203125,
+     "adjusted_p": 1.0,
+     "significant": false
+    },
+    "processes": {
+     "statistic": -3.464101615137755,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    }
+   },
+   "split": {
+    "request_ms": {
+     "statistic": 0.6903664992425561,
+     "raw_p": 0.90869140625,
+     "adjusted_p": 0.99169921875,
+     "significant": false
+    },
+    "wall_ms": {
+     "statistic": 0.6608437526838206,
+     "raw_p": 0.93994140625,
+     "adjusted_p": 0.99560546875,
+     "significant": false
+    },
+    "cpu_ms": {
+     "statistic": 0.5625686771261945,
+     "raw_p": 0.60400390625,
+     "adjusted_p": 1.0,
+     "significant": false
+    },
+    "combined_cpu_ms": {
+     "statistic": -0.2677097925641019,
+     "raw_p": 0.8115234375,
+     "adjusted_p": 1.0,
+     "significant": false
+    },
+    "peak_commit_mib": {
+     "statistic": -0.6454650336087332,
+     "raw_p": 0.53125,
+     "adjusted_p": 0.9970703125,
+     "significant": false
+    },
+    "processes": {
+     "statistic": 3.464101615137755,
+     "raw_p": 0.00048828125,
+     "adjusted_p": 0.00048828125,
+     "significant": true
+    }
+   }
+  }
+ }
+}
