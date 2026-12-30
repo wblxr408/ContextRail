@@ -318,12 +318,19 @@ class NativeContextTests(unittest.TestCase):
         (codex / "hooks.json").write_text(json.dumps(existing), encoding="utf-8")
         (self.workspace / ".mcp.json").write_text(json.dumps({"mcpServers": {"user_owned": {"command": "old"}}}), encoding="utf-8")
         (claude / "settings.local.json").write_text(json.dumps({**existing, "env": {"USER_VALUE": "preserve-this"}}), encoding="utf-8")
-        first = self.cli("client-apply", "--layout", Path(self.layout["entry"]).parent)
+        install = (
+            "client-apply", "--layout", Path(self.layout["entry"]).parent,
+            "--target-scope", "repo", "--allow-repo-local",
+            "--trust-attestation-actor", "human:test-fixture",
+            "--trust-attestation-reason", "Isolated project with test servers and hooks",
+            "--codex-version", "0.23.1", "--claude-version", "1.0.111",
+        )
+        first = self.cli(*install)
         self.assertCountEqual([Path(p) for p in first["applied"]], [
             codex / "config.toml", codex / "hooks.json", self.workspace / ".mcp.json",
             claude / "settings.local.json", self.workspace / ".context-rail/client-install.json"])
         self.assertEqual(set(json.loads(Path(first["receipt"]).read_bytes())["clients"]), {"codex", "claude"})
-        second = self.cli("client-apply", "--layout", Path(self.layout["entry"]).parent)
+        second = self.cli(*install)
         self.assertEqual(second["applied"], [])
         self.assertTrue((codex / "config.toml").read_text(encoding="utf-8").startswith(original_toml))
         self.assertEqual(tomllib.loads((codex / "config.toml").read_text(encoding="utf-8"))["mcp_servers"]["user_owned"]["command"], "some-existing-command")

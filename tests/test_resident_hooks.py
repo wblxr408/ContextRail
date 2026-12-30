@@ -151,6 +151,50 @@ class ResidentHooks(unittest.TestCase):
         self.assertNotIn(self.f.statement,text)
         self.assertNotIn('foreign',text)
 
+    def test_joint_start_preserves_windows_inside_and_outside_approved_scope(self):
+        route = self.broker.config['native_bindings']['primary']
+        route.update(replaces_bridge=True, joint_start=True)
+        query = self.f.root/'query.json'
+        query.write_text(json.dumps(dict(schema=1, workspace=str(self.f.workspace),task=self.f.scope.task,
+            memory_home=str(self.home), native_sessions=[dict(client='claude',session='another')])),encoding='utf8')
+        registry = json.loads(self.registry.read_bytes())
+        for b in registry['bindings']:
+            b.update(context_assistance=True,native_session_binding='current_files',query_binding=str(query))
+        self.registry.write_text(json.dumps(registry),encoding='utf8')
+        for cwd,word in [(self.f.workspace,'one business effect'),(self.f.root/'other','foreign')]:
+            fields = dict(cwd=str(cwd))
+            def start(source,**extra):
+                self.assertEqual(self.text(hook_event_name='SessionStart',source=source,**fields,**extra),'')
+            start('startup')
+            self.assertIn(word,self.text(**fields))
+            start('resume')
+            self.assertFalse(self.text(**fields))
+            start('compact',agent_id='another')
+            self.assertFalse(self.text(**fields))
+            start('compact')
+            self.assertIn(word,self.text(**fields))
+            self.assertFalse(self.text(**fields))
+            start('clear')
+            self.assertIn(word,self.text(**fields))
+
+    def test_detached_joint_start_reopens_personal_delivery_after_reconnect(self):
+        from contextrail.resident import fallback
+        registry = json.loads(self.registry.read_bytes())
+        b, = [b for b in registry['bindings'] if b['client']=='claude']
+        b['resident'] = dict(name='primary',home=str(self.home),rail_only=False)
+        self.registry.write_text(json.dumps(registry),encoding='utf8')
+        route = self.broker.config['native_bindings']['primary']
+        route.update(replaces_bridge=True,joint_start=True,approved={k:v for k,v in b.items() if k!='enabled'})
+        (self.home/'config.json').write_text(json.dumps(dict(knowledge_context=dict(
+            native_bindings={'primary':route}))),encoding='utf8')
+        other = dict(cwd=str(self.f.root/'other'))
+        self.assertFalse(self.text(binding='',hook_event_name='SessionStart',source='startup',**other))
+        self.assertIn('foreign',self.text(**other))
+        self.assertFalse(self.text(**other))
+        start = dict(self.payload,**other,hook_event_name='SessionStart',source='clear')
+        self.assertEqual(fallback(self.registry,'claude',start,self.home,False),{})
+        self.assertIn('foreign',self.text(**other))
+
     def test_concurrent_sessions_do_not_consume_each_others_results(self):
         from concurrent.futures import ThreadPoolExecutor
         sessions = ['independent-'+str(n) for n in range(4)]

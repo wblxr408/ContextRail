@@ -1,11 +1,40 @@
 """Explicitly bound task adapter for a trusted, already running Bridge."""
 from pathlib import Path
+import json
 import sqlite3
+import sys
 
 from .errors import AccessDenied, Unavailable
 from .native_clients import (MemoryHookResult, delivered_memory_receipt, host_hook,
                              read_registry)
 from .native_assistance import acknowledge_return
+
+
+def _offline_window(path, client, payload, home, name):
+    """Only the user-owned service config can opt a route into joint startup."""
+    try:
+        settings = json.loads((home/'config.json').read_text(encoding='utf-8-sig'))['knowledge_context']
+        route = settings['native_bindings'][name]
+        if (route.get('joint_start') is not True or route.get('replaces_bridge') is not True
+                or route.get('client') != client or route.get('rail_only') is not False
+                or Path(route['registry']).resolve() != Path(path).resolve()):
+            return
+        sys.path.insert(0, str(home/'app'))
+        try:
+            from native_event_stream import begin_hook_window
+            from memory_cli import _native_path
+            event = dict(payload)
+            for field in ('cwd','transcript_path'):
+                if field in event and event[field] is not None:
+                    event[field] = _native_path(event[field])
+                    if not isinstance(event[field], str):
+                        return
+            begin_hook_window(home,client,event)
+        finally:
+            sys.path.pop(0)
+    except (OSError, KeyError, ValueError, ImportError, sqlite3.Error):
+        # As in standalone startup, an optional window must not block recovery.
+        return
 
 
 def fallback(path, client, payload, home, rail_only):
@@ -16,6 +45,8 @@ def fallback(path, client, payload, home, rail_only):
     route = match.get('resident',{})
     if route.get('rail_only') is not rail_only or Path(route['home']).resolve()!=home.resolve():
         raise AccessDenied('Fallback must use the original listener.')
+    if not rail_only and payload.get('hook_event_name') == 'SessionStart':
+        _offline_window(path, client, payload, home.resolve(), route['name'])
     def fetch(event):
         event = dict(event)
         for key in ('_context_hint','_native_hook_client','_native_codex_hook'):

@@ -113,11 +113,15 @@ class CompactAssistance(unittest.TestCase):
         self.prepare();folder=self.workspace/'.codex';folder.mkdir()
         mine={'hooks':[{'type':'command','command':'my-audit','timeout':5}]}
         (folder/'hooks.json').write_text(json.dumps({'hooks':{'PostToolUse':[mine]}}),encoding='utf-8')
-        self.cli('client-apply','--layout',self.registry.parent,'--client','codex')
+        self.cli('client-apply','--layout',self.registry.parent,'--client','codex',
+                 '--target-scope','repo','--allow-repo-local',
+                 '--trust-attestation-actor','human:test-fixture',
+                 '--trust-attestation-reason','Isolated project with test hooks',
+                 '--codex-version','0.23.1')
         configured=json.loads((folder/'hooks.json').read_text(encoding='utf-8'))
         self.assertIn('PostCompact',configured['hooks'])
         self.assertIn(mine,configured['hooks']['PostToolUse'])
-        self.cli('client-remove','--client','codex')
+        self.cli('client-remove','--client','codex','--target-scope','repo')
         remaining=json.loads((folder/'hooks.json').read_text(encoding='utf-8'))
         self.assertEqual(remaining['hooks']['PostToolUse'],[mine])
         self.assertFalse(remaining['hooks'].get('PostCompact'))
