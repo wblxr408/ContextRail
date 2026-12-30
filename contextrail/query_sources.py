@@ -200,7 +200,7 @@ def _rank_dialogue(rows, query):
         messages.append([{"role": row["role"], "content": content["text"]}])
     if len(messages) < 2:
         return False
-    ranked = SessionIndex(messages).search(query, limit=len(messages))
+    ranked = SessionIndex.rank_once(messages, query, limit=len(messages))
     if not ranked:
         return False
     # SQL also matches substrings and JSON fields. Retain those candidates

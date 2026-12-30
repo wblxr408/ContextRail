@@ -118,6 +118,40 @@ class SessionRanking(unittest.TestCase):
             SessionIndex([[{"role": "user", "content": None}]])
 
 
+class SingleRanking(unittest.TestCase):
+    def test_single_view_matches_reusable_order_at_every_boundary(self):
+        phrases = ["work class 1986", "classes after work", "mice parties", "mouse party",
+                   "lunch pottery 首选陶器", "pottery ceramic", "pottery ceramic", "cars bus",
+                   "CARS glass business", "123456", "first time", ""]
+        for count in (0, 1, 2, 11, 12, 32, 256, 257):
+            sessions = [[turn(phrases[i % len(phrases)]), turn(str(i % 5), "assistant")]
+                        for i in range(count)]
+            for question in ("pottery", "陶器", "mouse party", "class bus glass", "the first time",
+                             "Can you recommend a pottery class after work?", "123456", "unknown", ""):
+                with self.subTest(count=count, question=question):
+                    ranked = SessionIndex(sessions).search(question, limit=count)
+                    self.assertEqual(SessionIndex.rank_once(sessions, question, limit=count), ranked)
+                    self.assertEqual(SessionIndex.rank_once(iter(sessions), question, limit=3), ranked[:3])
+
+    def test_single_lookup_retains_no_positional_index_for_unrelated_words(self):
+        import tracemalloc
+        # Twenty-four repetitive transcripts make a large reusable index even
+        # though this consumer will only ever ask one question of this view.
+        text = " ".join(f"marker{i}" for i in range(80))
+        sessions = [[turn(text)] * 22 + [turn(f"topic{i}")] for i in range(24)]
+
+        def peak(search):
+            tracemalloc.start()
+            try:
+                self.assertEqual(search(sessions, "topic17"), [17])
+                return tracemalloc.get_traced_memory()[1]
+            finally:
+                tracemalloc.stop()
+
+        full = peak(lambda docs, q: SessionIndex(docs).search(q))
+        self.assertLess(peak(SessionIndex.rank_once), full // 2)
+
+
 class HistoricalRanking(RailTest):
     question = "I'm thinking about trying a new coffee blend. Any suggestions?"
     target = "I love strong black coffees, especially espresso."

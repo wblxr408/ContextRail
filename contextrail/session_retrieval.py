@@ -50,11 +50,22 @@ def _singular(term):
     return term if term.endswith(("ss", "us", "is")) else term[:-1]
 
 
-def _tokens(text, *, normalize=False):
+class _PluralMap(dict):
+    """Bounded to one request. Never retain user tokens in a global cache."""
+    def __missing__(self, term):
+        normalized = _singular(term)
+        if len(self) < 2048:
+            self[term] = normalized
+        return normalized
+
+
+def _tokens(text, *, normalize=False, plurals=None):
     if not isinstance(text, str):
         raise InvalidRequest("Session queries and turn content must be text.")
     words = _WORD.findall(text.casefold())
-    if normalize:
+    if plurals is not None:
+        words = [plurals[word] if word[-1] == "s" else word for word in words]
+    elif normalize:
         words = [_singular(word) if word[-1] == "s" else word for word in words]
     if not text.isascii() and _HAN.search(text):
         return _bigrams(words)
@@ -68,6 +79,11 @@ def _bigrams(words):
                 yield word[i:i + 2]
         else:
             yield word
+
+
+def _penalties(lengths):
+    average = max(1, sum(lengths) / max(1, len(lengths)))
+    return [1.2 * (.25 + .75 * length / average) for length in lengths]
 
 
 class SessionIndex:
@@ -98,8 +114,7 @@ class SessionIndex:
                         length += count
                     self._postings[term].extend(_POSTING.pack(document, position, count))
             lengths.append(length)
-        average = max(1, sum(lengths) / max(1, len(lengths)))
-        self._penalty = [1.2 * (.25 + .75 * length / average) for length in lengths]
+        self._penalty = _penalties(lengths)
         # Terms with identical document sets have identical IDF and support.
         # A single mask per group avoids storing a second copy of the corpus.
         # Bound mask size on arbitrarily large views. In small views there
@@ -114,6 +129,44 @@ class SessionIndex:
                     mask |= 1 << doc
                 if 2 <= mask.bit_count() < len(lengths) // 4:
                     self._groups[mask] += 1
+
+    @classmethod
+    def rank_once(cls, sessions, question: str, *, limit: int = 5) -> list[int]:
+        """Rank one authorized view without retaining a reusable index."""
+        integer(limit)
+        raw = set(_tokens(question, normalize=True))
+        index = cls(())
+        plurals = _PluralMap()
+        lengths = []
+        # Keep exact speaker, turn and frequency for both the subject and
+        # literal question. Other words need only session-level membership.
+        masks = {} if not hasattr(sessions, "__len__") or 12 <= len(sessions) <= 256 else None
+        for doc, turns in enumerate(sessions):
+            counts = Counter()
+            for i, turn in enumerate(turns):
+                if not isinstance(turn, dict) or not isinstance(turn.get("role"), str):
+                    raise InvalidRequest("Each turn needs a role and text content.")
+                position = i + 1 if turn["role"] == "user" else -(i + 1)
+                words = _tokens(turn.get("content"), plurals=plurals)
+                if not isinstance(words, list):
+                    words = list(words)
+                counts.update(words)
+                for term, n in Counter(word for word in words if word in raw).items():
+                    index._postings[term].extend(_POSTING.pack(doc, position, n))
+            if doc == 256:
+                masks = None
+            bit = 1 << doc if masks is not None else 0
+            length = 0
+            for term, n in counts.items():
+                if term not in _FILLER:
+                    length += n
+                    if masks is not None:
+                        masks[term] = masks.get(term, 0) | bit
+            lengths.append(length)
+        index._penalty = _penalties(lengths)
+        if masks and 12 <= len(lengths) <= 256:
+            index._groups.update(mask for mask in masks.values() if 2 <= mask.bit_count() < len(lengths) // 4)
+        return index.search(question, limit=limit)
 
     def _support(self, scores, excluded):
         """Boost direct hits sharing distinctive terms with two or more top hits."""

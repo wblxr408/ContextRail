@@ -82,6 +82,16 @@ class ResidentHooks(unittest.TestCase):
         self.assertFalse(self.text())
         self.assertEqual(self.broker.stats()['starts'],0)
 
+    def test_managed_release_routes_are_revocable_and_workspace_scoped(self):
+        settings = {'native_bindings': self.broker.config.pop('native_bindings')}
+        self.broker.config['knowledge_context'] = settings
+        self.assertFalse(self.text(cwd=str(self.f.root/'other')))
+        result = json.loads(self.text(change=settings['native_bindings'].clear, accepted=False))
+        self.assertEqual(result['task']['task_id'], self.f.scope.task)
+        self.assertIn('one business effect', result['memory']['text'])
+        self.assertNotIn('foreign', result['memory']['text'])
+        self.assertIn('broker_error', self.exchange())
+
     def test_independent_bridge_and_rail_no_double_injection(self):
         self.assertFalse(self.text(binding='', hook_event_name='SessionStart', source='startup'))
         self.assertIn('one business effect',self.text(binding=''))
